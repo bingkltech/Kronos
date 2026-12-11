@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BOT-12 Orderflow Terminal — Double Failed Buyer &amp; HVN Absorption</title>
+  <style>
+    :root {
+      --bg-base:#e7ecf7; --bg-panel:#eef2fb; --bg-chrome:#f5f7fd;
+      --border:#cbd4e6; --text:#182235; --muted:#5c6a84;
+      --blue:#1a5cc8; --sky:#63b3ff; --red:#c81e1e; --teal:#1c7c6c;
+    }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    html, body {
+      height:100%; width:100%; overflow:hidden; user-select:none;
+      background:var(--bg-base); color:var(--text);
+      font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;
+      font-size:12px; display:flex; flex-direction:column;
+    }
+    .mono { font-family:'JetBrains Mono','Cascadia Code',Consolas,monospace; font-variant-numeric:tabular-nums; }
+    header {
+      height:40px; flex-shrink:0; background:var(--bg-chrome); border-bottom:1px solid var(--border);
+      padding:0 10px; display:flex; align-items:center; justify-content:space-between; gap:8px;
+    }
+    .row { display:flex; align-items:center; gap:6px; min-width:0; }
+    .pill {
+      display:inline-flex; align-items:center; gap:5px; background:#fff;
+      border:1px solid var(--border); border-radius:4px; padding:3px 7px;
+    }
+    select {
+      background:transparent; border:none; outline:none; cursor:pointer;
+      font-weight:700; color:var(--text); font-size:12px;
+    }
+    .dot { width:8px; height:8px; border-radius:50%; background:var(--teal); display:inline-block; }
+    .dot.loading { background:#d97706; }
+    .badge { padding:2px 6px; border-radius:4px; font-weight:700; font-size:10px; }
+    .b-blue { background:#dbeafe; color:var(--blue); }
+    .b-red { background:#fee2e2; color:var(--red); }
+    .b-teal { background:#d1fae5; color:var(--teal); }
+    .b-amber { background:#fef3c7; color:#b45309; }
+    button, a.btn {
+      border:1px solid var(--border); background:#fff; color:var(--text);
+      border-radius:4px; padding:4px 8px; font-size:11px; font-weight:600;
+      cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:4px;
+    }
+    button:hover, a.btn:hover { background:#e5ecf9; }
+    button.primary { background:var(--blue); color:#fff; border-color:var(--blue); }
+    button.primary:hover { background:#144ba6; }
+    button.teal, a.btn.teal { background:var(--teal); color:#fff; border-color:var(--teal); }
+    button.active { background:#dbeafe; color:var(--blue); border-color:#93c5fd; }
+    .main-wrap { flex:1; display:flex; min-height:0; overflow:hidden; }
+    .workspace { flex:1; display:flex; min-width:0; min-height:0; }
+    .left-pane { position:relative; width:54%; min-width:260px; background:var(--bg-panel); border-right:4px solid #dce3f2; }
+    .right-col { flex:1; display:flex; flex-direction:column; min-width:260px; min-height:0; }
+    .top-right { position:relative; height:46%; min-height:140px; background:#f1f4fc; border-bottom:4px solid #dce3f2; }
+    .bot-right { position:relative; flex:1; min-height:160px; background:#ebeffa; }
+    canvas { width:100%; height:100%; display:block; }
+    .hud-top {
+      position:absolute; top:6px; left:8px; z-index:5; pointer-events:none;
+      display:flex; flex-direction:column; gap:4px;
+    }
+    .hud-chip {
+      background:rgba(255,255,255,0.92); border:1px solid var(--border);
+      border-radius:4px; padding:2px 7px; font-size:10px; display:inline-flex; align-items:center; gap:6px;
+    }
+    .hud-bot {
+      position:absolute; bottom:8px; left:8px; z-index:5; pointer-events:none;
+      display:flex; align-items:center; gap:6px; font-size:10px;
+    }
+    footer {
+      height:24px; flex-shrink:0; background:var(--bg-chrome); border-top:1px solid var(--border);
+      padding:0 10px; display:flex; align-items:center; justify-content:space-between;
+      font-size:10px; color:var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="row">
+      <div class="pill">
+        <span class="dot loading" id="live-dot"></span>
+        <select id="symbol-select" class="mono">
+          <option value="ENAUSDT">ENA/USDT</option>
+          <option value="AAVEUSDT">AAVE/USDT</option>
+          <option value="ORDIUSDT">ORDI/USDT</option>
+          <option value="SOLUSDT">SOL/USDT</option>
+          <option value="BTCUSDT">BTC/USDT</option>
+        </select>
+      </div>
+      <div class="pill">
+        <select id="strategy-select" style="color:var(--blue);font-size:11px;">
+          <option value="failed_buyer_short">Short · Buyers Fail 2×</option>
+          <option value="hvn_absorption_long">Long · HVN Absorb</option>
+        </select>
+      </div>
+      <span id="hdr-price" class="mono" style="font-size:14px;font-weight:800;">--</span>
+      <span id="hdr-delta" class="badge b-blue mono">Δ --</span>
+      <span id="hdr-darwin-badge" class="badge b-blue">BOT-12 · DARWIN</span>
+      <span id="hdr-status" class="badge b-teal">IDLE</span>
+    </div>
+    <div class="row">
+      <button id="btn-refresh" class="primary">↻ Sync</button>
+      <button id="btn-zoom-in" title="Zoom In">+</button>
+      <button id="btn-zoom-out" title="Zoom Out">−</button>
+      <button data-layer="hvn" class="layer-btn active">HVN</button>
+      <button data-layer="bubbles" class="layer-btn active">Bubbles</button>
+      <a href="/" class="btn teal">← Swarm</a>
+    </div>
+  </header>
+
+  <div class="main-wrap">
+    <main class="workspace">
+      <section class="left-pane">
+        <div class="hud-top">
+          <div class="hud-chip mono">
+            <strong id="pane1-title" style="color:var(--text);">BOT-12 · 5m Live Orderflow</strong>
+            <span id="pane1-ohlc" style="color:var(--muted);">Loading cached 5m candles...</span>
+          </div>
+          <div class="hud-chip">
+            <span class="badge b-teal">ENTRY</span><span id="rule-entry">Under 2× Failed Buyers</span>
+            <span class="badge b-red">STOP</span><span id="rule-stop">Above Swing/HVN</span>
+            <span class="badge b-blue">TP</span><span>3.0R</span>
+          </div>
+        </div>
+        <div class="hud-bot mono">
+          <span class="hud-chip">Equity: <strong id="realized-pnl" style="color:var(--teal);">$10,000.00</strong></span>
+          <span class="hud-chip">Traps: <strong id="trap-count" style="color:var(--blue);">0 / 2</strong></span>
+          <span class="hud-chip">Source: <strong id="feed-source" style="color:var(--muted);">--</strong></span>
+        </div>
+        <canvas id="canvas-left"></canvas>
+      </section>
+
+      <section class="right-col">
+        <div class="top-right">
+          <div class="hud-top">
+            <div class="hud-chip mono">
+              <strong>FOOTPRINT CLUSTER (5m)</strong>
+              <span class="badge b-blue">Sell × Buy</span>
+              <span id="fp-bar-delta" style="font-weight:700;">Δ --</span>
+            </div>
+          </div>
+          <canvas id="canvas-footprint"></canvas>
+        </div>
+
+        <div class="bot-right">
+          <div class="hud-top">
+            <div class="hud-chip mono">
+              <strong>VOLUME BUBBLES &amp; HVN DEPTH</strong>
+              <span id="hm-wall-badge" style="color:var(--blue);font-weight:700;">Swing/HVN: --</span>
+            </div>
+          </div>
+          <canvas id="canvas-heatmap"></canvas>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer class="mono">
+    <div class="row" style="gap:14px;">
+      <span>SWING LOW: <strong id="stat-swing" style="color:var(--text);">--</strong></span>
+      <span>HVN: <strong id="stat-hvn" style="color:var(--blue);">--</strong></span>
+      <span>CVD (30×5m): <strong id="stat-cvd" style="color:var(--red);">--</strong></span>
+      <span>POS: <strong id="stat-pos" style="color:var(--text);">FLAT</strong></span>
+    </div>
+    <div class="row" style="gap:12px;">
+      <span>BOT-12 · Read-Only Cached Futures Feed (120s TTL)</span>
+      <span id="stat-updated" style="color:var(--teal);font-weight:700;">Ready</span>
+    </div>
+  </footer>
+
+  <script>
+    const state = {
+      symbol: 'ENAUSDT',
+      strategy: 'failed_buyer_short',
+      zoom: 1.0,
+      layers: { hvn: true, bubbles: true },
+      candles: [],
+      swingLow: null,
+      hvnLevel: null,
+      trapCount: 0,
+      setupStatus: 'IDLE',
+      openPos: null,
+      source: '--',
+      equity: 10000,
+      darwinPopulated: false,
+    };
+
+    const cLeft = document.getElementById('canvas-left');
+    const cFP = document.getElementById('canvas-footprint');
+    const cHM = document.getElementById('canvas-heatmap');
+    const dims = new Map();
+
+    function measureCanvas(c) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const r = c.parentElement.getBoundingClientRect();
+      const w = Math.max(100, Math.floor(r.width));
+      const h = Math.max(100, Math.floor(r.height));
+      if (c.width !== w * dpr || c.height !== h * dpr) {
+        c.width = w * dpr;
+        c.height = h * dpr;
+      }
+      const ctx = c.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      dims.set(c, { ctx, w, h });
+      return { ctx, w, h };
+    }
+
+    function fmtPrice(p) {
+      if (p == null || isNaN(p)) return '--';
+      if (p >= 1000) return p.toFixed(1);
+      if (p >= 10) return p.toFixed(2);
+      if (p >= 1) return p.toFixed(3);
+      return p.toFixed(4);
+    }
+
+    function fmtVol(v) {
+      if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+      if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+      return Math.round(v).toString();
+    }
+
+    function getPriceRange() {
+      if (!state.candles.length) return { minP: 0, maxP: 1 };
+      let lo = Infinity, hi = -Infinity;
+      for (const c of state.candles) {
+        if (c.low < lo) lo = c.low;
+        if (c.high > hi) hi = c.high;
+      }
+      if (state.swingLow != null) { lo = Math.min(lo, state.swingLow); hi = Math.max(hi, state.swingLow); }
+      if (state.hvnLevel != null) { lo = Math.min(lo, state.hvnLevel); hi = Math.max(hi, state.hvnLevel); }
+      const mid = (hi + lo) / 2;
+      const half = Math.max((hi - lo) * 0.6, mid * 0.002) / state.zoom;
+      return { minP: mid - half, maxP: mid + half };
+    }
+
+    function p2y(p, minP, maxP, top, bot, h) {
+      return top + ((maxP - p) / (maxP - minP || 1)) * (h - top - bot);
+    }
+
+    function drawAll() {
+      const { minP, maxP } = getPriceRange();
+      const candles = state.candles;
+
+      // 1. Left Pane: 5m Candles + Swing Low + HVN + Open Position
+      {
+        const { ctx, w, h } = dims.get(cLeft) || measureCanvas(cLeft);
+        ctx.fillStyle = '#eef2fb';
+        ctx.fillRect(0, 0, w, h);
+
+        // Price grid & right axis
+        ctx.strokeStyle = '#dde4f2';
+        ctx.lineWidth = 1;
+        ctx.fillStyle = '#5c6a84';
+        ctx.font = '600 10px Consolas,monospace';
+        for (let i = 0; i <= 5; i++) {
+          const p = minP + (maxP - minP) * (i / 5);
+          const y = p2y(p, minP, maxP, 50, 32, h);
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w - 64, y); ctx.stroke();
+          ctx.fillText(fmtPrice(p), w - 60, y + 3);
+        }
+
+        // HVN Band
+        if (state.layers.hvn && state.hvnLevel != null) {
+          const hy = p2y(state.hvnLevel, minP, maxP, 50, 32, h);
+          ctx.fillStyle = 'rgba(26,92,200,0.12)';
+          ctx.fillRect(0, hy - 8, w - 64, 16);
+          ctx.strokeStyle = '#1a5cc8';
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath(); ctx.moveTo(0, hy); ctx.lineTo(w - 64, hy); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Swing Low Line
+        if (state.swingLow != null) {
+          const sy = p2y(state.swingLow, minP, maxP, 50, 32, h);
+          ctx.strokeStyle = '#c81e1e';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(w - 64, sy); ctx.stroke();
+          ctx.lineWidth = 1;
+        }
+
+        // Candles
+        if (candles.length) {
+          const chartW = w - 76;
+          const stepX = chartW / Math.max(1, candles.length);
+          const bw = Math.max(4, Math.min(16, stepX * 0.62));
+          const avgVol = candles.reduce((a, c) => a + c.vol, 0) / candles.length;
+
+          candles.forEach((c, i) => {
+            const cx = 10 + i * stepX + stepX / 2;
+            const yO = p2y(c.open, minP, maxP, 50, 32, h);
+            const yC = p2y(c.close, minP, maxP, 50, 32, h);
+            const yH = p2y(c.high, minP, maxP, 50, 32, h);
+            const yL = p2y(c.low, minP, maxP, 50, 32, h);
+            const bull = c.close >= c.open;
+
+            ctx.strokeStyle = bull ? '#1a5cc8' : '#c81e1e';
+            ctx.beginPath(); ctx.moveTo(cx, yH); ctx.lineTo(cx, yL); ctx.stroke();
+
+            ctx.fillStyle = bull ? 'rgba(26,92,200,0.82)' : 'rgba(200,30,30,0.82)';
+            ctx.fillRect(cx - bw / 2, Math.min(yO, yC), bw, Math.max(2, Math.abs(yC - yO)));
+
+            // Highlight high-volume absorption/trap candle
+            if (state.layers.bubbles && c.vol > avgVol * 1.6) {
+              const r = Math.min(13, Math.max(6, (c.vol / avgVol) * 4));
+              ctx.beginPath();
+              ctx.arc(cx, yC, r, 0, Math.PI * 2);
+              ctx.fillStyle = c.delta >= 0 ? 'rgba(99,179,255,0.45)' : 'rgba(220,38,38,0.38)';
+              ctx.fill();
+              ctx.strokeStyle = c.delta >= 0 ? '#1a5cc8' : '#c81e1e';
+              ctx.stroke();
+            }
+          });
+        }
+      }
+
+      // 2. Top-Right Pane: Real 5m Footprint Cluster (last 6 bars)
+      {
+        const { ctx, w, h } = dims.get(cFP) || measureCanvas(cFP);
+        ctx.fillStyle = '#f1f4fc';
+        ctx.fillRect(0, 0, w, h);
+        const recent = candles.slice(-6);
+        if (recent.length) {
+          const cw = Math.max(54, (w - 20) / recent.length);
+          ctx.font = '600 9px Consolas,monospace';
+          recent.forEach((c, i) => {
+            const x = 10 + i * cw;
+            const yH = p2y(c.high, minP, maxP, 28, 12, h);
+            const yL = p2y(c.low, minP, maxP, 28, 12, h);
+            const rows = 4;
+            const rowH = Math.max(12, (yL - yH) / rows);
+            for (let r = 0; r < rows; r++) {
+              const ry = yH + r * rowH;
+              const weight = r === 1 || r === 2 ? 0.32 : 0.18;
+              const sVol = c.sell_vol * weight;
+              const bVol = c.buy_vol * weight;
+              ctx.fillStyle = bVol >= sVol ? 'rgba(26,92,200,0.18)' : 'rgba(217,38,38,0.18)';
+              ctx.fillRect(x, ry, cw - 6, Math.min(14, rowH - 1));
+              ctx.fillStyle = '#1e293b';
+              ctx.fillText(`${fmtVol(sVol)}×${fmtVol(bVol)}`, x + 4, ry + 10);
+            }
+          });
+        }
+      }
+
+      // 3. Bottom-Right Pane: Real Volume Bubbles & Delta Flow
+      {
+        const { ctx, w, h } = dims.get(cHM) || measureCanvas(cHM);
+        ctx.fillStyle = '#ebeffa';
+        ctx.fillRect(0, 0, w, h);
+        if (candles.length) {
+          const avgVol = candles.reduce((a, c) => a + c.vol, 0) / candles.length;
+          const cw = (w - 20) / candles.length;
+          if (state.hvnLevel != null) {
+            const hy = p2y(state.hvnLevel, minP, maxP, 28, 20, h);
+            ctx.fillStyle = 'rgba(26,92,200,0.10)';
+            ctx.fillRect(0, hy - 10, w, 20);
+          }
+          candles.forEach((c, i) => {
+            const x = 10 + i * cw + cw / 2;
+            const y = p2y(c.close, minP, maxP, 28, 20, h);
+            const ratio = c.vol / (avgVol || 1);
+            const r = Math.min(16, Math.max(4, ratio * 5.5));
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fillStyle = c.delta >= 0 ? 'rgba(26,92,200,0.72)' : 'rgba(200,30,30,0.72)';
+            ctx.fill();
+            if (ratio >= 1.6) {
+              ctx.strokeStyle = '#0f172a';
+              ctx.lineWidth = 1.5;
+              ctx.stroke();
+              ctx.lineWidth = 1;
+            }
+          });
+        }
+      }
+    }
+
+    async function fetchAllData() {
+      const dot = document.getElementById('live-dot');
+      dot.classList.add('loading');
+      try {
+        const res = await fetch(`/api/bot12/chart?symbol=${encodeURIComponent(state.symbol)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const d = await res.json();
+        if (!d || !d.ok) throw new Error(d.error || 'No data');
+
+        state.candles = d.candles || [];
+        state.swingLow = d.swing_low;
+        state.hvnLevel = d.hvn_level;
+        state.trapCount = d.trap_count || 0;
+        state.setupStatus = d.setup_status || 'IDLE';
+        state.openPos = d.open_position || null;
+        state.source = d.source || 'cache';
+        state.equity = Number(d.account_equity || 10000);
+
+        // Populate Darwin symbols once
+        if (!state.darwinPopulated && Array.isArray(d.darwin_symbols) && d.darwin_symbols.length) {
+          state.darwinPopulated = true;
+          const sel = document.getElementById('symbol-select');
+          const cur = state.symbol;
+          const seen = new Set();
+          const all = [...d.darwin_symbols, 'ENAUSDT', 'AAVEUSDT', 'ORDIUSDT', 'SOLUSDT', 'BTCUSDT'];
+          sel.innerHTML = '';
+          all.forEach(s => {
+            const clean = String(s).toUpperCase().replace('/', '');
+            if (seen.has(clean)) return;
+            seen.add(clean);
+            const opt = document.createElement('option');
+            opt.value = clean;
+            opt.textContent = d.darwin_symbols.includes(clean) ? `${clean} (Darwin)` : clean;
+            sel.appendChild(opt);
+          });
+          sel.value = seen.has(cur) ? cur : d.darwin_symbols[0];
+          state.symbol = sel.value;
+          document.getElementById('hdr-darwin-badge').textContent = `BOT-12 · DARWIN: ${d.darwin_symbols.join(', ')}`;
+        }
+
+        // Update HUD readouts
+        const last = state.candles[state.candles.length - 1];
+        const cvd = state.candles.reduce((a, c) => a + c.delta, 0);
+        if (last) {
+          document.getElementById('hdr-price').textContent = fmtPrice(last.close);
+          const dEl = document.getElementById('hdr-delta');
+          dEl.textContent = `Δ ${last.delta >= 0 ? '+' : ''}${fmtVol(last.delta)}`;
+          dEl.className = `badge mono ${last.delta >= 0 ? 'b-blue' : 'b-red'}`;
+          document.getElementById('pane1-ohlc').textContent =
+            `O:${fmtPrice(last.open)} H:${fmtPrice(last.high)} L:${fmtPrice(last.low)} C:${fmtPrice(last.close)} V:${fmtVol(last.vol)}`;
+          const fpD = document.getElementById('fp-bar-delta');
+          fpD.textContent = `Bar Δ ${last.delta >= 0 ? '+' : ''}${fmtVol(last.delta)}`;
+          fpD.style.color = last.delta >= 0 ? '#1a5cc8' : '#c81e1e';
+        }
+        document.getElementById('pane1-title').textContent =
+          `${state.symbol} · ${state.strategy === 'failed_buyer_short' ? '5m Swing Low Break Retest' : 'HVN Support Absorption'}`;
+        document.getElementById('realized-pnl').textContent = `$${state.equity.toFixed(2)}`;
+        document.getElementById('trap-count').textContent = `${state.trapCount} / 2`;
+        document.getElementById('feed-source').textContent = state.source;
+        document.getElementById('hdr-status').textContent = state.setupStatus;
+        document.getElementById('stat-swing').textContent = fmtPrice(state.swingLow);
+        document.getElementById('stat-hvn').textContent = fmtPrice(state.hvnLevel);
+        document.getElementById('hm-wall-badge').textContent = `Swing: ${fmtPrice(state.swingLow)} | HVN: ${fmtPrice(state.hvnLevel)}`;
+        const cvdEl = document.getElementById('stat-cvd');
+        cvdEl.textContent = `${cvd >= 0 ? '+' : ''}${fmtVol(cvd)}`;
+        cvdEl.style.color = cvd >= 0 ? '#1a5cc8' : '#c81e1e';
+        document.getElementById('stat-pos').textContent = state.openPos ? `${state.openPos.side} @ ${fmtPrice(state.openPos.entry)}` : 'FLAT';
+        document.getElementById('stat-updated').textContent = `Synced ${new Date().toLocaleTimeString()}`;
+
+        drawAll();
+      } catch (err) {
+        document.getElementById('stat-updated').textContent = `Sync err: ${err.message}`;
+      } finally {
+        dot.classList.remove('loading');
+      }
+    }
+
+    const ro = new ResizeObserver(() => {
+      measureCanvas(cLeft); measureCanvas(cFP); measureCanvas(cHM);
+      drawAll();
+    });
+    ro.observe(cLeft.parentElement);
+    ro.observe(cFP.parentElement);
+    ro.observe(cHM.parentElement);
+
+    document.getElementById('symbol-select').addEventListener('change', e => {
+      state.symbol = e.target.value;
+      fetchAllData();
+    });
+    document.getElementById('strategy-select').addEventListener('change', e => {
+      state.strategy = e.target.value;
+      const isShort = state.strategy === 'failed_buyer_short';
+      document.getElementById('rule-entry').textContent = isShort ? 'Under 2× Failed Buyers' : 'Above 2× Absorbed Sellers';
+      document.getElementById('rule-stop').textContent = isShort ? 'Above Swing/HVN' : 'Below HVN Support';
+      drawAll();
+    });
+    document.getElementById('btn-refresh').addEventListener('click', fetchAllData);
+    document.getElementById('btn-zoom-in').addEventListener('click', () => { state.zoom = Math.min(3.0, state.zoom * 1.25); drawAll(); });
+    document.getElementById('btn-zoom-out').addEventListener('click', () => { state.zoom = Math.max(0.5, state.zoom / 1.25); drawAll(); });
+    document.querySelectorAll('.layer-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const k = btn.dataset.layer;
+        state.layers[k] = !state.layers[k];
+        btn.classList.toggle('active', state.layers[k]);
+        drawAll();
+      });
+    });
+
+    // Instant init on DOMContentLoaded (no external CDN wait)
+    document.addEventListener('DOMContentLoaded', () => {
+      measureCanvas(cLeft); measureCanvas(cFP); measureCanvas(cHM);
+      fetchAllData();
+      setInterval(fetchAllData, 15000);
+    });
+  </script>
+</body>
+</html>

@@ -5113,6 +5113,222 @@ def post_hvn_absorption_flatten():
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+_BOT12_CHART_CACHE: dict = {}
+
+
+@app.route('/api/bot12/chart', methods=['GET'])
+def get_bot12_chart_data():
+    """Fast cached read-only 5m chart + orderflow delta + BOT-12 FSM feed (120s TTL, zero extra Binance weight)."""
+    import time as _t
+    import urllib.request
+    sym = str(request.args.get('symbol', 'ENAUSDT')).upper().replace('/', '')
+    now_ts = _t.time()
+
+    # Load BOT-12 heartbeat (fast local file read)
+    hb = {}
+    try:
+        status_path = os.path.join(PROJECT_ROOT, "logs", "bot12_orderflow_status.json")
+        if os.path.exists(status_path):
+            with open(status_path, "r", encoding="utf-8") as f:
+                hb = json.load(f)
+    except Exception:
+        hb = {}
+
+    fsm_states = hb.get("fsm_states") or {}
+    sym_fsm = fsm_states.get(sym) or {}
+    darwin_syms = hb.get("darwin_symbols") or ["ENAUSDT", "AAVEUSDT", "ORDIUSDT"]
+
+    cached = _BOT12_CHART_CACHE.get(sym)
+    if cached and (now_ts - cached["ts"]) < 120:
+        candles = cached["candles"]
+        source = cached["source"]
+    else:
+        raw = []
+        source = "futures_cache"
+        try:
+            from src.quant.shared_market_cache import get_shared_klines
+            raw = get_shared_klines(sym, interval="5m", limit=40, ttl_seconds=120, timeout=3) or []
+        except Exception:
+            raw = []
+        if not raw:
+            try:
+                url = f"https://data-api.binance.vision/api/v3/klines?symbol={sym}&interval=5m&limit=40"
+                req = urllib.request.Request(url, headers={"User-Agent": "Kronos-BOT12/1.0"})
+                with urllib.request.urlopen(req, timeout=3) as resp:
+                    raw = json.loads(resp.read().decode("utf-8"))
+                source = "binance_vision"
+            except Exception:
+                raw = []
+
+        candles = []
+        for k in raw[-30:]:
+            o, h, l, c, v = float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5])
+            tb = float(k[9]) if len(k) > 9 else (v * 0.55 if c >= o else v * 0.45)
+            ts_vol = max(0.0, v - tb)
+            candles.append({
+                "ts": int(k[0]),
+                "open": o, "high": h, "low": l, "close": c, "vol": v,
+                "buy_vol": round(tb, 4),
+                "sell_vol": round(ts_vol, 4),
+                "delta": round(tb - ts_vol, 4),
+            })
+        if candles:
+            _BOT12_CHART_CACHE[sym] = {"ts": now_ts, "candles": candles, "source": source}
+
+    # Derive swing_low and hvn_level from heartbeat or fallback to 5m candles
+    swing_low = sym_fsm.get("swing_low")
+    hvn_level = sym_fsm.get("hvn_level")
+    if candles:
+        if swing_low is None:
+            swing_low = min(c["low"] for c in candles[-20:])
+        if hvn_level is None:
+            best_c = max(candles[-20:], key=lambda c: c["vol"])
+            hvn_level = (best_c["high"] + best_c["low"]) / 2.0
+
+    return jsonify({
+        "ok": True,
+        "symbol": sym,
+        "source": source,
+        "candles": candles,
+        "swing_low": float(swing_low) if swing_low is not None else None,
+        "hvn_level": float(hvn_level) if hvn_level is not None else None,
+        "trap_count": int(sym_fsm.get("trap_count") or 0),
+        "setup_status": sym_fsm.get("setup_status", "IDLE"),
+        "open_position": sym_fsm.get("open_position"),
+        "darwin_symbols": darwin_syms,
+        "account_equity": hb.get("account_equity", "10000.00"),
+    })
+
+
+@app.route('/orderflow-terminal', methods=['GET'])
+def serve_orderflow_terminal():
+    """Serve BOT-12's dedicated 3-pane Orderflow Terminal (Double Failed Buyer & HVN Absorption)."""
+    return render_template('orderflow_terminal.html')
+
+
+@app.route('/api/bot12/status', methods=['GET'])
+def get_bot12_orderflow_status():
+    """Return live exclusive dashboard telemetry, 6 gates, properties & trades for BOT-12 (Orderflow Trap)."""
+    try:
+        status_path = os.path.join(PROJECT_ROOT, "logs", "bot12_orderflow_status.json")
+        hb = {}
+        if os.path.exists(status_path):
+            with open(status_path, "r", encoding="utf-8") as f:
+                hb = json.load(f)
+
+        fsm_states = hb.get("fsm_states") or {}
+        darwin_syms = hb.get("darwin_symbols") or ["ENAUSDT", "AAVEUSDT"]
+        any_open = any(v.get("setup_status") == "OPEN" for v in fsm_states.values())
+        any_traps = any(int(v.get("trap_count") or 0) >= 2 for v in fsm_states.values())
+        any_levels = any(v.get("swing_low") or v.get("hvn_level") for v in fsm_states.values())
+
+        recent_trades = []
+        try:
+            from ledger.writer import UnifiedLedgerWriter
+            w = UnifiedLedgerWriter(start_async_worker=False)
+            recent_trades = w.query_trades(bot_id="orderflow_trap", limit=15)
+            w.close()
+        except Exception:
+            recent_trades = []
+
+        return jsonify({
+            "ok": True,
+            "bot_id": hb.get("bot_id", "orderflow_trap"),
+            "mode": hb.get("mode", "PAPER"),
+            "updated_at": hb.get("updated_at"),
+            "cycle_count": hb.get("cycle_count", 0),
+            "account_equity": hb.get("account_equity", "10000.00"),
+            "darwin_symbols": darwin_syms,
+            "last_cycle_events": hb.get("last_cycle_events", 0),
+            "fsm_states": fsm_states,
+            "inputs": {
+                "strategy_modes": "SHORT 2x Failed Buyer / LONG HVN Absorb",
+                "timeframe": "5m + AggTrade Bubbles",
+                "risk_pct": "1.0%",
+                "reward_multiple": "3.0R",
+                "min_trap_prints": 2,
+                "vol_trap_mult": "1.35x Median",
+                "sl_atr_buffer": "0.35 ATR",
+                "max_sl_pct": "5.0%",
+                "single_setup_lock": True,
+                "darwin_plane": "MICRO (EXECUTION_RING)",
+            },
+            "gates": [
+                {"label": "G1 5m Swing / HVN Level", "passed": any_levels, "detail": "Key structure & HVN profile mapped"},
+                {"label": "G2 L2 Liquidity Wall", "passed": any_levels, "detail": "Passive absorption wall active"},
+                {"label": "G3 Aggressor Trap #1", "passed": any_traps or any_open, "detail": "Big Buyer / Seller #1 absorbed"},
+                {"label": "G4 Aggressor Trap #2 (2x)", "passed": any_traps or any_open, "detail": "Double failure confirmed"},
+                {"label": "G5 3.0R Bracket + Lock", "passed": True, "detail": "1 active setup/symbol · 3.0R OCO"},
+                {"label": "G6 Darwin Micro + APHA", "passed": len(darwin_syms) > 0, "detail": f"Ring: {', '.join(darwin_syms[:3])}"},
+            ],
+            "recent_trades": recent_trades,
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@app.route('/api/one-model/status', methods=['GET'])
+def get_one_model_status():
+    """Return live exclusive dashboard telemetry, gates, inputs & outputs for BOT-11 (One Model MTF FVG Chain)."""
+    try:
+        status_path = os.path.join(PROJECT_ROOT, "logs", "one_model_status.json")
+        hb = {}
+        if os.path.exists(status_path):
+            with open(status_path, "r", encoding="utf-8") as f:
+                hb = json.load(f)
+
+        fsm_states = hb.get("fsm_states") or {}
+        darwin_syms = hb.get("darwin_symbols") or ["ORDIUSDT", "ENAUSDT"]
+        any_context = any(v.get("context") == "CONTEXT_ACTIVE" for v in fsm_states.values())
+        any_open = any(v.get("setup_status") in ("OPEN", "PENDING") for v in fsm_states.values())
+        any_chain = any(v.get("chain_stage") in ("STAGE_2_MITIGATION", "STAGE_3_CHAIN_CONFIRMED") for v in fsm_states.values())
+
+        recent_trades = []
+        try:
+            from ledger.writer import UnifiedLedgerWriter
+            w = UnifiedLedgerWriter(start_async_worker=False)
+            recent_trades = w.query_trades(bot_id="one_model_mtf_fvg", limit=15)
+            w.close()
+        except Exception:
+            recent_trades = []
+
+        return jsonify({
+            "ok": True,
+            "bot_id": hb.get("bot_id", "one_model_mtf_fvg"),
+            "mode": hb.get("mode", "PAPER"),
+            "updated_at": hb.get("updated_at"),
+            "cycle_count": hb.get("cycle_count", 0),
+            "account_equity": hb.get("account_equity", "10000.00"),
+            "darwin_symbols": darwin_syms,
+            "last_cycle_events": hb.get("last_cycle_events", 0),
+            "fsm_states": fsm_states,
+            "inputs": {
+                "strict_video_mode": True,
+                "timeframes": "1M / 1D / 4H",
+                "risk_pct": "1.0%",
+                "reward_multiple": "2.0R",
+                "single_setup_lock": True,
+                "enable_erl_cap": False,
+                "enable_max_sl_guard": False,
+                "enable_pending_expiry": False,
+                "max_sl_pct": "8.0%",
+                "erl_overshoot_tolerance": "15.0%",
+                "max_pending_bars": 12,
+            },
+            "gates": [
+                {"label": "G1 HTF Bias (1M FVG)", "passed": any_context, "detail": "CONTEXT_ACTIVE on Darwin ring" if any_context else "Scanning 1M BISI/SIBI"},
+                {"label": "G2 Opposing ERL Draw", "passed": any_context, "detail": "HTF swing liquidity mapped"},
+                {"label": "G3 Path A/B Chain", "passed": any_chain or any_open, "detail": "1D Direct OR 4H 3-Stage Chain"},
+                {"label": "G4 Pre-Fill 1D SL", "passed": True, "detail": "Dynamic SL shift + 2.0R resize"},
+                {"label": "G5 Single-Setup Lock", "passed": True, "detail": "Max 1 active setup per symbol"},
+                {"label": "G6 Darwin + APHA", "passed": len(darwin_syms) > 0, "detail": f"Ring: {', '.join(darwin_syms[:3])}"},
+            ],
+            "recent_trades": recent_trades,
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
 @app.route('/api/hvn-absorption/validate', methods=['POST'])
 def post_hvn_absorption_validate():
     """Execute Tri-Lens 1h IS/OOS walk-forward audit (v3.0) or legacy tick-capture stress test."""

@@ -75,7 +75,7 @@
       role: 'Trend Hunter',
       strategyKey: 'neon-trend',
       accent: '#22d3ee',
-      pair: 'BTC/USDT',
+      pair: 'AVAX/USDT',
       pnlText: '+$9.40',
       pnlPositive: true,
       winRateText: '56.7% WR'
@@ -97,7 +97,7 @@
       role: 'Order Flow Reversion',
       strategyKey: 'hvn-absorption',
       accent: '#10b981',
-      pair: 'BTC/USDT',
+      pair: 'SUI/USDT',
       pnlText: '0% READY',
       pnlPositive: true,
       winRateText: '3-Gate'
@@ -108,7 +108,7 @@
       role: 'Pure Neural 1H',
       strategyKey: 'kronos-ai',
       accent: '#38bdf8',
-      pair: 'BTC/USDT',
+      pair: 'NEAR/USDT',
       pnlText: '$200.00',
       pnlPositive: true,
       winRateText: '1H PAPER'
@@ -119,7 +119,7 @@
       role: 'Fast Neural 15M',
       strategyKey: 'kronos-15m',
       accent: '#06b6d4',
-      pair: 'BTC/USDT',
+      pair: 'RENDER/USDT',
       pnlText: '$200.00',
       pnlPositive: true,
       winRateText: '15M PAPER'
@@ -130,7 +130,7 @@
       role: 'Pulse Neural 5M',
       strategyKey: 'kronos-5m',
       accent: '#a855f7',
-      pair: 'BTC/USDT',
+      pair: 'APT/USDT',
       pnlText: '$200.00',
       pnlPositive: true,
       winRateText: '5M PAPER'
@@ -141,10 +141,21 @@
       role: 'MTF FVG Chain',
       strategyKey: 'one-model-fvg',
       accent: '#f59e0b',
-      pair: 'BTC/USDT',
+      pair: 'ORDI/USDT',
       pnlText: '0% READY',
       pnlPositive: true,
       winRateText: '2.0R MTF'
+    },
+    {
+      id: 'BOT-12',
+      name: 'ORDERFLOW',
+      role: 'Double-Trap Absorb',
+      strategyKey: 'orderflow-trap',
+      accent: '#1a5cc8',
+      pair: 'ENA/USDT',
+      pnlText: '0% READY',
+      pnlPositive: true,
+      winRateText: '3.0R FLOW'
     }
   ];
 
@@ -152,7 +163,7 @@
   const DEFAULT_BOTS_4 = DEFAULT_BOTS_7.slice(0, 4);
   const DEFAULT_BOTS_3 = DEFAULT_BOTS_7.slice(0, 3);
 
-  const CANDIDATE_ASSETS = ['BTC', 'ETH', 'SOL', 'BNB', 'LINK', 'AVAX', 'SUI', 'NEAR', 'RENDER', 'APT'];
+  const CANDIDATE_ASSETS = ['BTC', 'ETH', 'SOL', 'BNB', 'LINK', 'AVAX', 'SUI', 'NEAR', 'RENDER', 'APT', 'ORDI', 'ENA', 'AAVE', 'XRP', 'DOGE'];
 
   // --- 2. ENGINE & INTERACTION STATE ---
   let canvas, ctx;
@@ -235,6 +246,8 @@
       this.strategyKey = cfg.strategyKey || 'standard';
       this.isNeon = this.strategyKey === 'neon-trend' || this.strategyKey === 'neon-maker';
       this.isHvn = this.strategyKey === 'hvn-absorption' || this.id === 'BOT-07';
+      this.isOneModel = this.strategyKey === 'one-model-fvg' || this.id === 'BOT-11';
+      this.isOrderflow = this.strategyKey === 'orderflow-trap' || this.id === 'BOT-12';
       this.accent = cfg.accent || '#38bdf8';
       this.pair = cfg.pair || 'BTC/USDT';
       this.x = targetX;
@@ -598,6 +611,246 @@
     }
   }
 
+  function dedupeBotPairs() {
+    const used = new Set();
+    bots.forEach((b) => {
+      let sym = String(b.pair || '').toUpperCase();
+      if (!sym || used.has(sym)) {
+        const nextAsset = CANDIDATE_ASSETS.find((a) => !used.has(`${a}/USDT`));
+        sym = nextAsset ? `${nextAsset}/USDT` : sym || 'BTC/USDT';
+        b.pair = sym;
+      }
+      used.add(sym);
+    });
+  }
+
+  let cachedOneModelStatus = null;
+
+  async function syncOneModelTelemetry() {
+    try {
+      const res = await fetch('/api/one-model/status');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.ok) return;
+      cachedOneModelStatus = data;
+      const bot = bots.find((b) => b.isOneModel || b.id === 'BOT-11');
+      if (!bot) return;
+      const eq = Number(data.account_equity || 10000);
+      const pnl = eq - 10000;
+      bot.pnlText = `${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`;
+      bot.pnlPositive = pnl >= 0;
+      bot.winRateText = `${data.mode || 'PAPER'} · 2.0R`;
+      if (Array.isArray(data.darwin_symbols) && data.darwin_symbols.length > 0) {
+        const raw = String(data.darwin_symbols[0]).replace(/USDT$/i, '');
+        bot.pair = `${raw}/USDT`;
+        dedupeBotPairs();
+      }
+      if (Array.isArray(data.gates) && data.gates.length === 6) {
+        bot.gates = data.gates.map((g) => ({ label: g.label, passed: Boolean(g.passed), detail: g.detail || '' }));
+      }
+      renderFleetRoster();
+      if (selectedBotId === bot.id) renderInspector();
+    } catch (_err) {
+      // Fail-open if daemon offline
+    }
+  }
+
+  async function openOneModelDashboard() {
+    await syncOneModelTelemetry();
+    const d = cachedOneModelStatus || {};
+    const inp = d.inputs || {};
+    const gates = d.gates || [];
+    const fsm = d.fsm_states || {};
+    const trades = d.recent_trades || [];
+
+    let modal = document.getElementById('oneModelExclusiveDash');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'oneModelExclusiveDash';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(4,8,18,0.86);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:20px;';
+      document.body.appendChild(modal);
+    }
+
+    const gatesHtml = gates.map((g) => `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:rgba(15,23,42,0.8);border:1px solid rgba(245,158,11,0.25);border-radius:8px;">
+        <div><strong style="color:#f8fafc;font-size:12px;">${g.label}</strong><div style="color:#94a3b8;font-size:11px;">${g.detail}</div></div>
+        <span style="padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:${g.passed ? 'rgba(34,197,94,0.18)' : 'rgba(248,113,113,0.18)'};color:${g.passed ? '#4ade80' : '#f87171'};">${g.passed ? 'PASS' : 'WAIT'}</span>
+      </div>`).join('');
+
+    const fsmHtml = Object.keys(fsm).length
+      ? Object.entries(fsm).map(([sym, st]) => `
+          <div style="padding:8px 10px;background:rgba(15,23,42,0.8);border:1px solid rgba(56,189,248,0.22);border-radius:8px;font-size:12px;">
+            <strong style="color:#f59e0b;">${sym}</strong> · Context: <span style="color:#38bdf8;">${st.context}</span> · Stage: <span>${st.chain_stage}</span> · Setup: <strong style="color:#4ade80;">${st.setup_status}</strong> (${st.entry_path || 'NONE'})
+          </div>`).join('')
+      : '<div style="color:#94a3b8;font-size:12px;">Waiting for next Darwin scan cycle...</div>';
+
+    const tradesHtml = trades.length
+      ? trades.slice(0, 6).map((t) => `
+          <div style="display:flex;justify-content:space-between;padding:6px 8px;border-bottom:1px solid rgba(148,163,184,0.12);font-size:11px;">
+            <span>${t.symbol} · ${t.side} · ${t.strategy_tag}</span>
+            <strong style="color:${Number(t.net_pnl) >= 0 ? '#4ade80' : '#f87171'};">${Number(t.net_pnl) >= 0 ? '+' : ''}$${Number(t.net_pnl).toFixed(2)} (${t.outcome})</strong>
+          </div>`).join('')
+      : '<div style="color:#94a3b8;font-size:12px;">No closed trades recorded yet.</div>';
+
+    modal.innerHTML = `
+      <div style="width:min(920px,96vw);max-height:88vh;overflow:auto;background:#0b1220;border:1px solid rgba(245,158,11,0.45);border-radius:14px;padding:20px;color:#e2e8f0;font-family:'JetBrains Mono',monospace;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(148,163,184,0.2);padding-bottom:12px;margin-bottom:16px;">
+          <div>
+            <div style="color:#f59e0b;font-size:11px;font-weight:700;letter-spacing:1px;">BOT-11 · EXCLUSIVE MTF FVG CHAIN DASHBOARD</div>
+            <h2 style="margin:4px 0 0;font-size:18px;color:#fff;">ONE-MODEL (${d.mode || 'PAPER'}) · Equity: $${Number(d.account_equity || 10000).toFixed(2)}</h2>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="btnRefreshOneModelDash" style="background:rgba(245,158,11,0.18);color:#fbbf24;border:1px solid rgba(245,158,11,0.45);border-radius:8px;padding:6px 12px;cursor:pointer;">Refresh</button>
+            <button id="btnCloseOneModelDash" style="background:rgba(148,163,184,0.15);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:8px;padding:6px 12px;cursor:pointer;">Close</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+          <div>
+            <div style="color:#38bdf8;font-size:11px;font-weight:700;margin-bottom:8px;">INPUT PARAMETERS & GUARDRAILS</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;background:rgba(15,23,42,0.8);padding:12px;border-radius:8px;border:1px solid rgba(148,163,184,0.18);">
+              <div>Timeframes: <strong>${inp.timeframes || '1M / 1D / 4H'}</strong></div>
+              <div>Strict Video: <strong>${inp.strict_video_mode ? 'TRUE' : 'FALSE'}</strong></div>
+              <div>Risk / Trade: <strong>${inp.risk_pct || '1.0%'}</strong></div>
+              <div>Reward Target: <strong>${inp.reward_multiple || '2.0R'}</strong></div>
+              <div>Single-Setup Lock: <strong>${inp.single_setup_lock !== false ? 'ON' : 'OFF'}</strong></div>
+              <div>Max SL Guard: <strong>${inp.max_sl_pct || '8.0%'}</strong></div>
+              <div>ERL Overshoot: <strong>${inp.erl_overshoot_tolerance || '15.0%'}</strong></div>
+              <div>Pending Expiry: <strong>${inp.max_pending_bars || 12} bars</strong></div>
+            </div>
+            <div style="color:#38bdf8;font-size:11px;font-weight:700;margin:14px 0 8px;">LIVE OUTPUTS · DARWIN RING FSM</div>
+            <div style="display:flex;flex-direction:column;gap:8px;">${fsmHtml}</div>
+          </div>
+          <div>
+            <div style="color:#f59e0b;font-size:11px;font-weight:700;margin-bottom:8px;">6 EXCLUSIVE MTF FVG GATES</div>
+            <div style="display:flex;flex-direction:column;gap:8px;">${gatesHtml}</div>
+            <div style="color:#4ade80;font-size:11px;font-weight:700;margin:14px 0 8px;">RECENT PAPER/LIVE TRADES (UNIFIED LEDGER)</div>
+            <div style="background:rgba(15,23,42,0.8);border-radius:8px;padding:8px;border:1px solid rgba(148,163,184,0.18);">${tradesHtml}</div>
+          </div>
+        </div>
+      </div>`;
+
+    modal.style.display = 'flex';
+    const btnClose = document.getElementById('btnCloseOneModelDash');
+    if (btnClose) btnClose.onclick = () => { modal.style.display = 'none'; };
+    const btnRef = document.getElementById('btnRefreshOneModelDash');
+    if (btnRef) btnRef.onclick = () => openOneModelDashboard();
+  }
+
+  let cachedBot12Status = null;
+
+  async function syncBot12Telemetry() {
+    try {
+      const res = await fetch('/api/bot12/status');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.ok) return;
+      cachedBot12Status = data;
+      const bot = bots.find((b) => b.isOrderflow || b.id === 'BOT-12');
+      if (!bot) return;
+      const eq = Number(data.account_equity || 10000);
+      const pnl = eq - 10000;
+      bot.pnlText = `${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`;
+      bot.pnlPositive = pnl >= 0;
+      bot.winRateText = `${data.mode || 'PAPER'} · 3.0R`;
+      if (Array.isArray(data.darwin_symbols) && data.darwin_symbols.length > 0) {
+        const raw = String(data.darwin_symbols[0]).replace(/USDT$/i, '');
+        bot.pair = `${raw}/USDT`;
+        dedupeBotPairs();
+      }
+      if (Array.isArray(data.gates) && data.gates.length === 6) {
+        bot.gates = data.gates.map((g) => ({ label: g.label, passed: Boolean(g.passed), detail: g.detail || '' }));
+      }
+      renderFleetRoster();
+      if (selectedBotId === bot.id) renderInspector();
+    } catch (_err) {
+      // Fail-open
+    }
+  }
+
+  async function openBot12Dashboard() {
+    await syncBot12Telemetry();
+    const d = cachedBot12Status || {};
+    const inp = d.inputs || {};
+    const gates = d.gates || [];
+    const fsm = d.fsm_states || {};
+    const trades = d.recent_trades || [];
+
+    let modal = document.getElementById('bot12OrderflowDash');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'bot12OrderflowDash';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(4,8,18,0.88);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:20px;';
+      document.body.appendChild(modal);
+    }
+
+    const gatesHtml = gates.map((g) => `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:rgba(15,23,42,0.85);border:1px solid rgba(26,92,200,0.35);border-radius:8px;">
+        <div><strong style="color:#f8fafc;font-size:12px;">${g.label}</strong><div style="color:#94a3b8;font-size:11px;">${g.detail}</div></div>
+        <span style="padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:${g.passed ? 'rgba(34,197,94,0.18)' : 'rgba(248,113,113,0.18)'};color:${g.passed ? '#4ade80' : '#f87171'};">${g.passed ? 'PASS' : 'WAIT'}</span>
+      </div>`).join('');
+
+    const fsmHtml = Object.keys(fsm).length
+      ? Object.entries(fsm).map(([sym, st]) => `
+          <div style="padding:8px 10px;background:rgba(15,23,42,0.85);border:1px solid rgba(99,179,255,0.28);border-radius:8px;font-size:11px;">
+            <strong style="color:#63b3ff;">${sym}</strong> · Mode: <span style="color:#fbbf24;">${st.mode}</span> · Status: <strong style="color:#4ade80;">${st.setup_status}</strong> · Traps: <strong>${st.trap_count || 0}×</strong>
+            <div style="color:#94a3b8;margin-top:3px;">5m Swing: ${st.swing_low || '--'} · HVN: ${st.hvn_level || '--'}</div>
+          </div>`).join('')
+      : '<div style="color:#94a3b8;font-size:12px;">Scanning Darwin MICRO ring...</div>';
+
+    const tradesHtml = trades.length
+      ? trades.slice(0, 6).map((t) => `
+          <div style="display:flex;justify-content:space-between;padding:6px 8px;border-bottom:1px solid rgba(148,163,184,0.12);font-size:11px;">
+            <span>${t.symbol} · ${t.side} · ${t.strategy_tag}</span>
+            <strong style="color:${Number(t.net_pnl) >= 0 ? '#4ade80' : '#f87171'};">${Number(t.net_pnl) >= 0 ? '+' : ''}$${Number(t.net_pnl).toFixed(2)} (${t.outcome})</strong>
+          </div>`).join('')
+      : '<div style="color:#94a3b8;font-size:12px;">No closed trades recorded yet.</div>';
+
+    modal.innerHTML = `
+      <div style="width:min(960px,96vw);max-height:90vh;overflow:auto;background:#0b1220;border:1px solid rgba(26,92,200,0.6);border-radius:14px;padding:20px;color:#e2e8f0;font-family:'JetBrains Mono',monospace;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(148,163,184,0.2);padding-bottom:12px;margin-bottom:16px;">
+          <div>
+            <div style="color:#63b3ff;font-size:11px;font-weight:700;letter-spacing:1px;">BOT-12 · EXCLUSIVE ORDERFLOW DOUBLE-TRAP & HVN ABSORPTION DASHBOARD</div>
+            <h2 style="margin:4px 0 0;font-size:18px;color:#fff;">ORDERFLOW (${d.mode || 'PAPER'}) · Equity: $${Number(d.account_equity || 10000).toFixed(2)}</h2>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <a href="/orderflow-terminal" target="_blank" style="background:#1a5cc8;color:#fff;text-decoration:none;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;">Open 3-Pane Orderflow Terminal ↗</a>
+            <button id="btnRefreshBot12Dash" style="background:rgba(99,179,255,0.18);color:#63b3ff;border:1px solid rgba(99,179,255,0.45);border-radius:8px;padding:6px 12px;cursor:pointer;">Refresh</button>
+            <button id="btnCloseBot12Dash" style="background:rgba(148,163,184,0.15);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:8px;padding:6px 12px;cursor:pointer;">Close</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+          <div>
+            <div style="color:#63b3ff;font-size:11px;font-weight:700;margin-bottom:8px;">ALL BOT-12 PROPERTIES & PARAMETERS</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;background:rgba(15,23,42,0.85);padding:12px;border-radius:8px;border:1px solid rgba(148,163,184,0.18);">
+              <div>Timeframe: <strong>${inp.timeframe || '5m + Bubbles'}</strong></div>
+              <div>Darwin Plane: <strong>${inp.darwin_plane || 'MICRO'}</strong></div>
+              <div>Risk / Trade: <strong>${inp.risk_pct || '1.0%'}</strong></div>
+              <div>Reward Target: <strong>${inp.reward_multiple || '3.0R'}</strong></div>
+              <div>Min Trap Prints: <strong>${inp.min_trap_prints || 2}x</strong></div>
+              <div>Vol Trap Mult: <strong>${inp.vol_trap_mult || '1.35x'}</strong></div>
+              <div>SL ATR Buffer: <strong>${inp.sl_atr_buffer || '0.35 ATR'}</strong></div>
+              <div>Max SL Guard: <strong>${inp.max_sl_pct || '5.0%'}</strong></div>
+              <div style="grid-column:span 2;">Modes: <strong>${inp.strategy_modes || 'SHORT 2x Failed Buyer / LONG HVN Absorb'}</strong></div>
+            </div>
+            <div style="color:#63b3ff;font-size:11px;font-weight:700;margin:14px 0 8px;">LIVE OUTPUTS · DARWIN POOL FSM</div>
+            <div style="display:flex;flex-direction:column;gap:8px;">${fsmHtml}</div>
+          </div>
+          <div>
+            <div style="color:#fbbf24;font-size:11px;font-weight:700;margin-bottom:8px;">6 EXCLUSIVE ORDERFLOW ABSORPTION GATES</div>
+            <div style="display:flex;flex-direction:column;gap:8px;">${gatesHtml}</div>
+            <div style="color:#4ade80;font-size:11px;font-weight:700;margin:14px 0 8px;">RECENT PAPER/LIVE TRADES (UNIFIED LEDGER)</div>
+            <div style="background:rgba(15,23,42,0.85);border-radius:8px;padding:8px;border:1px solid rgba(148,163,184,0.18);">${tradesHtml}</div>
+          </div>
+        </div>
+      </div>`;
+
+    modal.style.display = 'flex';
+    const btnClose = document.getElementById('btnCloseBot12Dash');
+    if (btnClose) btnClose.onclick = () => { modal.style.display = 'none'; };
+    const btnRef = document.getElementById('btnRefreshBot12Dash');
+    if (btnRef) btnRef.onclick = () => openBot12Dashboard();
+  }
+
   // --- 6. TOPOLOGY, CONSTELLATION GEOMETRY & FLEET ROSTER ---
   function initBots(count) {
     const validCount = count === 3 || count === 4 || count === 6 ? count : 7;
@@ -629,6 +882,11 @@
     if (selectedBotId && !bots.some((b) => b.id === selectedBotId)) {
       closeInspector();
     }
+
+    // Enforce unique asset pair per bot (if one bot focuses BTC, others focus distinct assets)
+    dedupeBotPairs();
+    syncOneModelTelemetry();
+    syncBot12Telemetry();
 
     updateFleetControlsUI();
     updateSwarmSummary();
@@ -676,6 +934,23 @@
         { x: w * 0.72, y: h * 0.31 },
         { x: w * 0.28, y: h * 0.69 },
         { x: w * 0.72, y: h * 0.69 }
+      ];
+    }
+    if (count >= 12) {
+      // Balanced 6x2 Constellation for 12 Bots (72 agent workers)
+      return [
+        { x: w * 0.09, y: h * 0.28 },
+        { x: w * 0.254, y: h * 0.28 },
+        { x: w * 0.418, y: h * 0.28 },
+        { x: w * 0.582, y: h * 0.28 },
+        { x: w * 0.746, y: h * 0.28 },
+        { x: w * 0.91, y: h * 0.28 },
+        { x: w * 0.09, y: h * 0.71 },
+        { x: w * 0.254, y: h * 0.71 },
+        { x: w * 0.418, y: h * 0.71 },
+        { x: w * 0.582, y: h * 0.71 },
+        { x: w * 0.746, y: h * 0.71 },
+        { x: w * 0.91, y: h * 0.71 }
       ];
     }
     if (count >= 11) {
@@ -864,10 +1139,14 @@
         ? '6 Institutional NEON Gates'
         : bot.isHvn
         ? '6 HVN-ABS Pipeline Stages'
+        : bot.isOneModel
+        ? '6 MTF FVG Chain Gates'
+        : bot.isOrderflow
+        ? '6 Orderflow Absorption Gates'
         : '6 Satellite Worker Stages';
     }
     if (gatesSummary) {
-      gatesSummary.textContent = (bot.isNeon || bot.isHvn)
+      gatesSummary.textContent = (bot.isNeon || bot.isHvn || bot.isOneModel || bot.isOrderflow)
         ? `${bot.getPassedGateCount()} / 6 Passed`
         : bot.paused
         ? 'Paused'
@@ -878,7 +1157,7 @@
       gatesList.innerHTML = bot.gates
         .map((g) => {
           const stCls = bot.paused ? 'idle' : g.passed ? 'pass' : 'fail';
-          const stTxt = bot.paused ? 'PAUSED' : (bot.isNeon || bot.isHvn) ? (g.passed ? 'PASS' : 'GATED') : 'ACTIVE';
+          const stTxt = bot.paused ? 'PAUSED' : (bot.isNeon || bot.isHvn || bot.isOneModel || bot.isOrderflow) ? (g.passed ? 'PASS' : 'GATED') : 'ACTIVE';
           return `<div class="inspector-gate-row">
             <div class="inspector-gate-left">
               <span class="inspector-gate-name">${g.label}</span>
@@ -935,6 +1214,10 @@
         openNeonBtn.textContent = 'Open Lightning';
       } else if (idUpper.includes('TIGER') || nameUpper.includes('TIGER')) {
         openNeonBtn.textContent = 'Open Tiger';
+      } else if (bot.isOneModel || idUpper.includes('BOT-11') || nameUpper.includes('ONE-MODEL')) {
+        openNeonBtn.textContent = 'Open MTF FVG Dash';
+      } else if (bot.isOrderflow || idUpper.includes('BOT-12') || nameUpper.includes('ORDERFLOW')) {
+        openNeonBtn.textContent = 'Open Orderflow Dash';
       } else if (idUpper.includes('STORM') || nameUpper.includes('STORM')) {
         openNeonBtn.textContent = 'Open Storm';
       } else {
@@ -1419,7 +1702,12 @@
       if (!data || !data.bots || !Array.isArray(data.bots)) return;
       bots = data.bots.map((b) => new BotNode(b, 0, 0));
       botsCount = bots.length;
-      updateFleetControlsUI();
+      // Enforce unique asset pair per bot (if one bot focuses BTC, others focus distinct assets)
+    dedupeBotPairs();
+    syncOneModelTelemetry();
+    syncBot12Telemetry();
+
+    updateFleetControlsUI();
       updateSwarmSummary();
       renderFleetRoster();
       renderInspector();
@@ -2106,6 +2394,10 @@
           window.switchAppView('hvn');
         } else if (idUpper.includes('SCALP') || nameUpper.includes('LIGHTNING')) {
           window.switchAppView('scalper');
+        } else if ((bot && bot.isOneModel) || idUpper.includes('BOT-11') || nameUpper.includes('ONE-MODEL')) {
+          openOneModelDashboard();
+        } else if ((bot && bot.isOrderflow) || idUpper.includes('BOT-12') || nameUpper.includes('ORDERFLOW')) {
+          openBot12Dashboard();
         } else if (idUpper.includes('TIGER') || nameUpper.includes('TIGER')) {
           window.switchAppView('tiger');
         } else {

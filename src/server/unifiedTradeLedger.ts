@@ -97,6 +97,7 @@ const DEFAULT_BOT_CATALOG_ENTRIES: BotCatalogEntry[] = [
   { canonicalId: 'HVN_ABSORPTION', label: 'BOT-07 HVN-ABS', slot: 'BOT-07', aliases: ['HVN_ABSORPTION', 'HVN'], icon: '🧱', color: '#fb923c', bg: 'rgba(251, 146, 60, 0.16)', border: 'rgba(251, 146, 60, 0.48)' },
   { canonicalId: 'KRONOS_AI', label: 'BOT-08 KRONOS-AI', slot: 'BOT-08', aliases: ['KRONOS_AI', 'PURE_KRONOS', 'KRONOS'], icon: '🔮', color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.16)', border: 'rgba(34, 211, 238, 0.50)' },
   { canonicalId: 'ONE_MODEL', label: 'BOT-11 ONE-MODEL', slot: 'BOT-11', aliases: ['ONE_MODEL', 'ONE_MODEL_MTF_FVG', 'MTF_FVG'], icon: '📐', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.16)', border: 'rgba(245, 158, 11, 0.48)' },
+  { canonicalId: 'ORDERFLOW_TRAP', label: 'BOT-12 ORDERFLOW', slot: 'BOT-12', aliases: ['ORDERFLOW_TRAP', 'ORDERFLOW', 'BOT_12', 'DOUBLE_TRAP'], icon: '🫧', color: '#1a5cc8', bg: 'rgba(26, 92, 200, 0.16)', border: 'rgba(26, 92, 200, 0.48)' },
 ];
 
 const BOT_CATALOG_PATH = path.join(DATA_DIR, 'bot_catalog.json');

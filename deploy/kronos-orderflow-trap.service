@@ -1,0 +1,18 @@
+[Unit]
+Description=Kronos BOT-12 Orderflow Double-Trap & HVN Absorption 24/7 Bot
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/Kronos
+Environment=PYTHONUNBUFFERED=1
+Environment=KRONOS_INSTANCE_TAG=AWS
+ExecStart=/home/ubuntu/kronos-env/bin/python scripts/orderflow_trap_daemon.py --live --poll-sec 30
+Restart=always
+RestartSec=5
+StandardOutput=append:/home/ubuntu/Kronos/logs/bot12_orderflow_headless.log
+StandardError=append:/home/ubuntu/Kronos/logs/bot12_orderflow_headless.log
+
+[Install]
+WantedBy=multi-user.target
