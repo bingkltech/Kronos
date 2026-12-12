@@ -5185,6 +5185,18 @@ def get_bot12_chart_data():
             best_c = max(candles[-20:], key=lambda c: c["vol"])
             hvn_level = (best_c["high"] + best_c["low"]) / 2.0
 
+    open_pos = None
+    if sym_fsm.get("setup_status") == "OPEN" and sym_fsm.get("entry") is not None:
+        m_str = str(sym_fsm.get("mode") or "")
+        open_pos = {
+            "side": "SHORT" if "SHORT" in m_str else "LONG",
+            "mode": m_str,
+            "entry": float(sym_fsm["entry"]),
+            "sl": float(sym_fsm["sl"]) if sym_fsm.get("sl") is not None else None,
+            "tp": float(sym_fsm["tp"]) if sym_fsm.get("tp") is not None else None,
+        }
+    active_open_syms = [k for k, v in fsm_states.items() if isinstance(v, dict) and v.get("setup_status") == "OPEN"]
+
     return jsonify({
         "ok": True,
         "symbol": sym,
@@ -5193,8 +5205,9 @@ def get_bot12_chart_data():
         "swing_low": float(swing_low) if swing_low is not None else None,
         "hvn_level": float(hvn_level) if hvn_level is not None else None,
         "trap_count": int(sym_fsm.get("trap_count") or 0),
-        "setup_status": sym_fsm.get("setup_status", "IDLE"),
-        "open_position": sym_fsm.get("open_position"),
+        "setup_status": sym_fsm.get("setup_status", "SCANNING"),
+        "open_position": open_pos,
+        "active_open_symbols": active_open_syms,
         "darwin_symbols": darwin_syms,
         "account_equity": hb.get("account_equity", "10000.00"),
     })

@@ -183,6 +183,10 @@
       source: '--',
       equity: 10000,
       darwinPopulated: false,
+      ws: null,
+      wsConnected: false,
+      liveBubbles: [],   // [{ ts, price, qty, isBuy }] from real-time @aggTrade
+      dirty: true,
     };
 
     const cLeft = document.getElementById('canvas-left');
@@ -279,6 +283,29 @@
           ctx.lineWidth = 1;
         }
 
+        // Live BOT-12 Open Position Lines (ENTRY / SL / TP 3.0R)
+        if (state.openPos) {
+          const drawLvl = (price, color, lbl) => {
+            if (price == null) return;
+            const y = p2y(price, minP, maxP, 50, 32, h);
+            if (y < 40 || y > h - 24) return;
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.6;
+            ctx.setLineDash([6, 3]);
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w - 64, y); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = color;
+            ctx.fillRect(w - 64, y - 8, 62, 16);
+            ctx.fillStyle = '#fff';
+            ctx.font = '700 9px Consolas,monospace';
+            ctx.fillText(lbl, w - 60, y + 3);
+            ctx.lineWidth = 1;
+          };
+          drawLvl(state.openPos.entry, '#1c7c6c', 'ENTRY');
+          drawLvl(state.openPos.sl, '#c81e1e', 'STOP');
+          drawLvl(state.openPos.tp, '#1a5cc8', 'TP 3R');
+        }
+
         // Candles
         if (candles.length) {
           const chartW = w - 76;
@@ -343,19 +370,49 @@
         }
       }
 
-      // 3. Bottom-Right Pane: Real Volume Bubbles & Delta Flow
+      // 3. Bottom-Right Pane: Live Real-Time @aggTrade Bubbles + 5m HVN Depth
       {
         const { ctx, w, h } = dims.get(cHM) || measureCanvas(cHM);
         ctx.fillStyle = '#ebeffa';
         ctx.fillRect(0, 0, w, h);
-        if (candles.length) {
+        if (state.hvnLevel != null) {
+          const hy = p2y(state.hvnLevel, minP, maxP, 28, 20, h);
+          ctx.fillStyle = 'rgba(26,92,200,0.12)';
+          ctx.fillRect(0, hy - 10, w, 20);
+        }
+        if (state.liveBubbles.length) {
+          const bubs = state.liveBubbles;
+          const avgQ = bubs.reduce((a, b) => a + b.qty, 0) / bubs.length || 1;
+          const cw = (w - 24) / Math.max(20, bubs.length);
+          // Connect live trade price path
+          ctx.strokeStyle = 'rgba(100,116,139,0.45)';
+          ctx.beginPath();
+          bubs.forEach((b, i) => {
+            const x = 12 + i * cw + cw / 2;
+            const y = p2y(b.price, minP, maxP, 28, 20, h);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          // Draw real-time trade bubbles
+          bubs.forEach((b, i) => {
+            const x = 12 + i * cw + cw / 2;
+            const y = p2y(b.price, minP, maxP, 28, 20, h);
+            const ratio = b.qty / avgQ;
+            const r = Math.min(17, Math.max(3.5, Math.sqrt(ratio) * 5.2));
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fillStyle = b.isBuy ? 'rgba(26,92,200,0.75)' : 'rgba(200,30,30,0.75)';
+            ctx.fill();
+            if (ratio >= 2.2) {
+              ctx.strokeStyle = '#0f172a';
+              ctx.lineWidth = 1.6;
+              ctx.stroke();
+              ctx.lineWidth = 1;
+            }
+          });
+        } else if (candles.length) {
           const avgVol = candles.reduce((a, c) => a + c.vol, 0) / candles.length;
           const cw = (w - 20) / candles.length;
-          if (state.hvnLevel != null) {
-            const hy = p2y(state.hvnLevel, minP, maxP, 28, 20, h);
-            ctx.fillStyle = 'rgba(26,92,200,0.10)';
-            ctx.fillRect(0, hy - 10, w, 20);
-          }
           candles.forEach((c, i) => {
             const x = 10 + i * cw + cw / 2;
             const y = p2y(c.close, minP, maxP, 28, 20, h);
@@ -365,12 +422,6 @@
             ctx.arc(x, y, r, 0, Math.PI * 2);
             ctx.fillStyle = c.delta >= 0 ? 'rgba(26,92,200,0.72)' : 'rgba(200,30,30,0.72)';
             ctx.fill();
-            if (ratio >= 1.6) {
-              ctx.strokeStyle = '#0f172a';
-              ctx.lineWidth = 1.5;
-              ctx.stroke();
-              ctx.lineWidth = 1;
-            }
           });
         }
       }
@@ -394,13 +445,14 @@
         state.source = d.source || 'cache';
         state.equity = Number(d.account_equity || 10000);
 
-        // Populate Darwin symbols once
-        if (!state.darwinPopulated && Array.isArray(d.darwin_symbols) && d.darwin_symbols.length) {
+        // Populate Darwin + OPEN symbols once
+        if (!state.darwinPopulated) {
           state.darwinPopulated = true;
+          const openSyms = Array.isArray(d.active_open_symbols) ? d.active_open_symbols : [];
+          const darwinList = Array.isArray(d.darwin_symbols) ? d.darwin_symbols : [];
           const sel = document.getElementById('symbol-select');
-          const cur = state.symbol;
           const seen = new Set();
-          const all = [...d.darwin_symbols, 'ENAUSDT', 'AAVEUSDT', 'ORDIUSDT', 'SOLUSDT', 'BTCUSDT'];
+          const all = [...openSyms, ...darwinList, 'ENAUSDT', 'AAVEUSDT', 'ORDIUSDT', 'SOLUSDT', 'BTCUSDT'];
           sel.innerHTML = '';
           all.forEach(s => {
             const clean = String(s).toUpperCase().replace('/', '');
@@ -408,12 +460,19 @@
             seen.add(clean);
             const opt = document.createElement('option');
             opt.value = clean;
-            opt.textContent = d.darwin_symbols.includes(clean) ? `${clean} (Darwin)` : clean;
+            const tag = openSyms.includes(clean) ? ' ★ OPEN' : (darwinList.includes(clean) ? ' (Darwin)' : '');
+            opt.textContent = `${clean}${tag}`;
             sel.appendChild(opt);
           });
-          sel.value = seen.has(cur) ? cur : d.darwin_symbols[0];
-          state.symbol = sel.value;
-          document.getElementById('hdr-darwin-badge').textContent = `BOT-12 · DARWIN: ${d.darwin_symbols.join(', ')}`;
+          // Auto-focus first live OPEN trade if current symbol is not open
+          if (openSyms.length && !openSyms.includes(state.symbol)) {
+            state.symbol = openSyms[0];
+            sel.value = state.symbol;
+            return fetchAllData();
+          }
+          sel.value = state.symbol;
+          document.getElementById('hdr-darwin-badge').textContent =
+            openSyms.length ? `BOT-12 · ${openSyms.length} OPEN (${openSyms.join(', ')})` : `BOT-12 · DARWIN: ${darwinList.join(', ')}`;
         }
 
         // Update HUD readouts
@@ -461,34 +520,89 @@
     ro.observe(cFP.parentElement);
     ro.observe(cHM.parentElement);
 
+    function connectAggTradeWS(symbol) {
+      if (state.ws) {
+        try { state.ws.close(); } catch (_) {}
+        state.ws = null;
+      }
+      state.wsConnected = false;
+      state.liveBubbles = [];
+      const symLow = String(symbol || 'ENAUSDT').toLowerCase().replace('/', '');
+      const ws = new WebSocket(`wss://fstream.binance.com/ws/${symLow}@aggTrade`);
+      state.ws = ws;
+      ws.onopen = () => {
+        state.wsConnected = true;
+        document.getElementById('feed-source').textContent = `${state.source} + WS LIVE`;
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const m = JSON.parse(ev.data);
+          const p = parseFloat(m.p);
+          const q = parseFloat(m.q);
+          if (!p || !q) return;
+          const isBuy = !m.m; // m=true means buyer is maker -> aggressor is SELL
+          state.liveBubbles.push({ ts: m.T || Date.now(), price: p, qty: q, isBuy });
+          if (state.liveBubbles.length > 60) state.liveBubbles.shift();
+
+          // Live-update rightmost 5m candle + header price/delta
+          const last = state.candles[state.candles.length - 1];
+          if (last) {
+            last.close = p;
+            if (p > last.high) last.high = p;
+            if (p < last.low) last.low = p;
+            last.vol += q;
+            if (isBuy) last.buy_vol += q; else last.sell_vol += q;
+            last.delta = last.buy_vol - last.sell_vol;
+            document.getElementById('hdr-price').textContent = fmtPrice(p);
+            const dEl = document.getElementById('hdr-delta');
+            dEl.textContent = `Δ ${last.delta >= 0 ? '+' : ''}${fmtVol(last.delta)}`;
+            dEl.className = `badge mono ${last.delta >= 0 ? 'b-blue' : 'b-red'}`;
+          }
+          state.dirty = true;
+        } catch (_) {}
+      };
+      ws.onclose = () => { state.wsConnected = false; };
+      ws.onerror = () => { state.wsConnected = false; };
+    }
+
     document.getElementById('symbol-select').addEventListener('change', e => {
       state.symbol = e.target.value;
-      fetchAllData();
+      fetchAllData().then(() => connectAggTradeWS(state.symbol));
     });
     document.getElementById('strategy-select').addEventListener('change', e => {
       state.strategy = e.target.value;
       const isShort = state.strategy === 'failed_buyer_short';
       document.getElementById('rule-entry').textContent = isShort ? 'Under 2× Failed Buyers' : 'Above 2× Absorbed Sellers';
       document.getElementById('rule-stop').textContent = isShort ? 'Above Swing/HVN' : 'Below HVN Support';
-      drawAll();
+      state.dirty = true;
     });
     document.getElementById('btn-refresh').addEventListener('click', fetchAllData);
-    document.getElementById('btn-zoom-in').addEventListener('click', () => { state.zoom = Math.min(3.0, state.zoom * 1.25); drawAll(); });
-    document.getElementById('btn-zoom-out').addEventListener('click', () => { state.zoom = Math.max(0.5, state.zoom / 1.25); drawAll(); });
+    document.getElementById('btn-zoom-in').addEventListener('click', () => { state.zoom = Math.min(3.0, state.zoom * 1.25); state.dirty = true; });
+    document.getElementById('btn-zoom-out').addEventListener('click', () => { state.zoom = Math.max(0.5, state.zoom / 1.25); state.dirty = true; });
     document.querySelectorAll('.layer-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const k = btn.dataset.layer;
         state.layers[k] = !state.layers[k];
         btn.classList.toggle('active', state.layers[k]);
-        drawAll();
+        state.dirty = true;
       });
     });
 
-    // Instant init on DOMContentLoaded (no external CDN wait)
+    // Instant init on DOMContentLoaded + 10 FPS dirty-flag render loop (0 wasted CPU)
     document.addEventListener('DOMContentLoaded', () => {
       measureCanvas(cLeft); measureCanvas(cFP); measureCanvas(cHM);
-      fetchAllData();
-      setInterval(fetchAllData, 15000);
+      fetchAllData().then(() => connectAggTradeWS(state.symbol));
+      setInterval(fetchAllData, 30000);
+      let lastDraw = 0;
+      function loop(now) {
+        if (state.dirty && now - lastDraw >= 100) {
+          drawAll();
+          state.dirty = false;
+          lastDraw = now;
+        }
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
     });
   </script>
 </body>
