@@ -83,6 +83,8 @@ We release a family of pre-trained models with varying capacities to suit differ
 
 ## ⚡ Institutional Quant Terminal & Multi-Agent Futures Platform
 
+> **Latest Audit & Strategy Upgrade (2026-12-19):** See [NEON v2.0 & Fleet Realism Audit](docs/NEON_V2_PATIENT_SNIPER_AND_FLEET_AUDIT.md) for the **Earn-Your-Capital APHA v2** policy ladder, cleansed `unified_trade_ledger.db` (40,977 → 1,729 unique rows), realistic slippage/fee accounting across BOT-09/10/11/12, **Alpha Brain** ledger hydration (1,551 trades), and **NEON v2.0 ("Patient Sniper, Zero Revenge")**. AWS live execution remains **stopped & disabled**; all bots run locally in 24/7 PAPER mode until earning promotion (`N ≥ 50`, `PF ≥ 1.25`, `MaxDD < 10%`).
+
 Kronos has been extended into a complete **Institutional Multi-Agent Algorithmic Trading Platform** designed for Binance USDⓈ-M Perpetual Futures and Spot markets.
 
 ### Key Capabilities

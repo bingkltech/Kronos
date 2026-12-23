@@ -96,6 +96,36 @@ body#alpha-brain {
 
 #elo-canvas { width: 100%; height: 190px; background: #0d1320; border-radius: 6px; border: 1px solid var(--border); }
 
+.alpha-octopus-wrap {
+  position: relative;
+  width: 100%;
+  height: 420px;
+  background: radial-gradient(circle at 50% 50%, #11162a 0%, #070b14 78%);
+  border-radius: 8px;
+  border: 1px solid rgba(232, 121, 249, 0.32);
+  overflow: hidden;
+}
+#alphaOctopusCanvas { width: 100%; height: 100%; display: block; }
+.alpha-octopus-inspector {
+  background: #0d1320;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 11px;
+  font-size: 0.76rem;
+  color: var(--text);
+}
+.octo-ctrl-btn {
+  background: var(--panel-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-family: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.octo-ctrl-btn:hover { border-color: #e879f9; color: #f5d0fe; }
+
 .param-bars { display: flex; flex-direction: column; gap: 10px; }
 .param-label { display: flex; justify-content: space-between; font-size: 0.78rem; margin-bottom: 4px; }
 .bar-track { height: 8px; background: #0d1320; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }

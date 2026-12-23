@@ -349,7 +349,9 @@ class RealisticPaperBroker:
         slip_gap = (mean_live_slip - mean_paper_slip).quantize(Q6, rounding=ROUND_HALF_UP)
 
         denom = max(mean_live_cost, Decimal("0.0010"))
-        penalty_ratio = (abs(optimism_bias) + max(ZERO, slip_gap)) / denom
+        # Only penalize dangerous OPTIMISM bias (paper > live) and worse real slippage;
+        # conservative paper (paper < live) must not collapse parity to 0.00%.
+        penalty_ratio = (max(ZERO, optimism_bias) + max(ZERO, slip_gap)) / denom
         parity = (Decimal("100") * max(ZERO, ONE - penalty_ratio)).quantize(Q2, rounding=ROUND_HALF_UP)
 
         drift_flagged = (

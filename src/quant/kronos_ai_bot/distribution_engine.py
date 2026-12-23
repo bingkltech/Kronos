@@ -359,6 +359,15 @@ def evaluate_paths_to_signal(
     rr_ratio = q_dec(reward_pct / risk_pct, Q4) if risk_pct > ZERO and reward_pct > ZERO else ZERO
 
     # 5. First-passage barrier replay across all N paths
+    # Convert bar horizon to true hours using configured timeframe (fixes 12x funding error on 5m & 4x on 15m!)
+    _tf_str = str(getattr(cfg, "timeframe", "1h") or "1h").strip().lower()
+    _bar_hrs = (
+        Decimal(str(int(_tf_str[:-1]))) / Decimal("60") if _tf_str.endswith("m") and _tf_str[:-1].isdigit()
+        else Decimal(str(int(_tf_str[:-1]))) if _tf_str.endswith("h") and _tf_str[:-1].isdigit()
+        else Decimal("24") if _tf_str.endswith("d")
+        else ONE
+    )
+    true_horizon_hours = max(Decimal("0.25"), Decimal(horizon) * _bar_hrs)
     fp: Optional[FirstPassageStats] = None
     if direction in ("LONG", "SHORT") and risk_pct > ZERO and reward_pct > ZERO:
         fp = simulate_first_passage(
@@ -369,7 +378,7 @@ def evaluate_paths_to_signal(
             take_profit=take_profit,
             cfg=cfg,
             funding_rate_8h=funding_rate_8h,
-            horizon_hours=horizon,
+            horizon_hours=true_horizon_hours,
         )
 
     # 6. The 6 Hard Entry Gates

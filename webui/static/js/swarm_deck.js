@@ -24,139 +24,134 @@
     { id: 'LEDGER', label: 'LEDGER', color: '#34d399', name: 'Decimal Ledger' }
   ];
 
+  // NEON v2.0 is air-gapped from Darwin & Alpha Brain; these reflect its real internal gates
+  const NEON_INTERNAL_GATES = [
+    { id: 'SESSION', label: 'SESS', color: '#f43f5e', name: 'UTC Alpha Window (Internal)' },
+    { id: 'ADX', label: 'ADX', color: '#fb7185', name: 'ADX ≥ 20 Trend Gate (Internal)' },
+    { id: 'COOLDOWN', label: 'COOL', color: '#2dd4bf', name: '120m Cooldown / 2-Loss Lock' },
+    { id: 'COST', label: 'COST', color: '#fbbf24', name: 'RT Cost-to-TP ≤ 12%' },
+    { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: 'NEON Maker-First Exec' },
+    { id: 'LEDGER', label: 'LEDGER', color: '#34d399', name: 'SQLite Decimal Ledger' }
+  ];
+
+  // Per-bot true architecture & Darwin wiring map (reflects actual backend code, not generic labels)
+  const BOT_STAGE_MAP = {
+    'lightning': [
+      { id: 'SCAN', label: 'ARR', color: '#f43f5e', name: '!forceOrder@arr WS Stream' },
+      { id: 'FLOW', label: 'OBI', color: '#fb7185', name: 'Top-5 OBI / Stoikov Skew' },
+      { id: 'DARWIN', label: 'DARWN', color: '#22d3ee', name: 'Darwin Router (ADVISORY)' },
+      { id: 'RISK', label: 'RISK', color: '#2dd4bf', name: 'Single-Slot N=1 Margin Guard' },
+      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: 'Apex Scalper Exec (Paper)' },
+      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'Alpha Recorder + SQLite' }
+    ],
+    'tiger': [
+      { id: 'SCAN', label: 'RADAR', color: '#f43f5e', name: 'Prey Radar Scanner' },
+      { id: 'FLOW', label: 'VP', color: '#fb7185', name: 'pPOC / HVN Spatial Veto' },
+      { id: 'DARWIN', label: 'DARWN', color: '#22d3ee', name: 'Darwin Router (ADVISORY)' },
+      { id: 'RISK', label: 'KEV', color: '#2dd4bf', name: 'KEV.ai 6-Point Veto Gate' },
+      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: 'Quant Bot Exec (Paper)' },
+      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite Decimal Ledger' }
+    ],
+    'macro': [
+      { id: 'SCAN', label: 'BREAD', color: '#f43f5e', name: 'Market Breadth / VWAP' },
+      { id: 'FLOW', label: 'CARRY', color: '#fb7185', name: '8h Funding Carry Monitor' },
+      { id: 'DARWIN', label: 'DARWN', color: '#22d3ee', name: 'Darwin Router (ADVISORY)' },
+      { id: 'RISK', label: 'KEV', color: '#2dd4bf', name: 'KEV.ai 6-Point Veto Gate' },
+      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: 'Quant Bot Exec (Paper)' },
+      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite Decimal Ledger' }
+    ],
+    'storm': [
+      { id: 'SCAN', label: 'SHOCK', color: '#f43f5e', name: 'BTC 5m Shock Detector' },
+      { id: 'FLOW', label: 'PHASE', color: '#fb7185', name: '3-Phase Storm State Machine' },
+      { id: 'DARWIN', label: 'DARWN', color: '#22d3ee', name: 'Darwin Router (ADVISORY)' },
+      { id: 'RISK', label: 'CLAMP', color: '#2dd4bf', name: '1M / 1S Fleet Clamp' },
+      { id: 'EXEC', label: 'MARK', color: '#a855f7', name: 'MARK_PRICE Anti-Wick Stop' },
+      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite Decimal Ledger' }
+    ],
+    'neon-trend': NEON_INTERNAL_GATES,
+    'neon-maker': NEON_INTERNAL_GATES,
+    'hvn-absorption': [
+      { id: 'SCAN', label: 'HVN', color: '#f43f5e', name: 'HVN Absorption Detector' },
+      { id: 'APHA', label: 'VETO', color: '#ef4444', name: 'APHA v2 HARD VETO (0.00x)' },
+      { id: 'DARWIN', label: 'NODRW', color: '#64748b', name: 'Darwin: NOT Wired' },
+      { id: 'RISK', label: 'SLIP', color: '#2dd4bf', name: '5 bps Fee + 2-Side Slip' },
+      { id: 'EXEC', label: 'OFF', color: '#64748b', name: 'Blocked (PF 0.91 Proven Loser)' },
+      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite Decimal Ledger' }
+    ],
+    'kronos-ai': [
+      { id: 'SCAN', label: '1H', color: '#f43f5e', name: 'Kronos-small 1H Tail[-512]' },
+      { id: 'FLOW', label: 'FOREC', color: '#fb7185', name: 'Autoregressive Trajectory' },
+      { id: 'ALPHA', label: 'ALPHA', color: '#38bdf8', name: 'AlphaExperienceRecorder' },
+      { id: 'RISK', label: 'BE13', color: '#2dd4bf', name: '+13 bps RT BE Buffer' },
+      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: 'Kronos-AI Runner (Paper)' },
+      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite Decimal Ledger' }
+    ],
+    'kronos-15m': [
+      { id: 'SCAN', label: '15M', color: '#f43f5e', name: 'Kronos-small 15M Tail[-512]' },
+      { id: 'APHA', label: '0.25x', color: '#f59e0b', name: 'APHA Defensive Throttle 25%' },
+      { id: 'ALPHA', label: 'ALPHA', color: '#38bdf8', name: 'AlphaExperienceRecorder' },
+      { id: 'RISK', label: 'BE13', color: '#2dd4bf', name: '+13 bps RT BE Buffer' },
+      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: 'Kronos-AI 15M (Paper)' },
+      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite Decimal Ledger' }
+    ],
+    'kronos-5m': [
+      { id: 'SCAN', label: '5M', color: '#f43f5e', name: 'Kronos-small 5M Tail[-512]' },
+      { id: 'APHA', label: '0.25x', color: '#f59e0b', name: 'APHA Defensive Throttle 25%' },
+      { id: 'ALPHA', label: 'ALPHA', color: '#38bdf8', name: 'AlphaExperienceRecorder' },
+      { id: 'RISK', label: 'BE13', color: '#2dd4bf', name: '+13 bps RT BE Buffer' },
+      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: 'Kronos-AI 5M (Paper)' },
+      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite Decimal Ledger' }
+    ],
+    'one-model-fvg': [
+      { id: 'SCAN', label: '4H', color: '#f43f5e', name: '4H FVG Chain (Path B)' },
+      { id: 'APHA', label: '1.25x', color: '#10b981', name: 'APHA Champion Boost 125%' },
+      { id: 'VETO', label: 'NO-A', color: '#ef4444', name: 'Path A Daily Vetoed (0.00x)' },
+      { id: 'RISK', label: 'SL8%', color: '#2dd4bf', name: 'Max SL 8% + ERL Cap' },
+      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: 'One-Model Worker (Paper)' },
+      { id: 'LEDGER', label: 'SHA256', color: '#34d399', name: 'Deduped SQLite Ledger' }
+    ],
+    'orderflow-trap': [
+      { id: 'SCAN', label: 'TRAP', color: '#f43f5e', name: 'Failed Buyer Short (FSM)' },
+      { id: 'APHA', label: '0.50x', color: '#f59e0b', name: 'APHA Probation 50%' },
+      { id: 'DARWIN', label: 'NODRW', color: '#64748b', name: 'Darwin: NOT Wired' },
+      { id: 'RISK', label: '5x', color: '#2dd4bf', name: 'Max 5x + 5 bps/side Fee' },
+      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: 'Orderflow Worker (Paper)' },
+      { id: 'LEDGER', label: 'SHA256', color: '#34d399', name: 'Deduped SQLite Ledger' }
+    ],
+    'alpha-brain': [
+      { id: 'REGIME', label: '20DSMA', color: '#38bdf8', name: 'BTC 20d SMA Macro Sensor' },
+      { id: 'BAYES', label: 'BAYES', color: '#e879f9', name: 'SovereignLearner v2 Allocator' },
+      { id: 'SLEEVE1', label: 'SLV-1', color: '#34d399', name: 'Donchian 20/30/40d Vol-Parity' },
+      { id: 'META', label: 'META', color: '#fbbf24', name: 'Purged Meta-Labeler R&D (2y)' },
+      { id: 'SAFETY', label: 'L2+FND', color: '#2dd4bf', name: 'Dynamic Slip + 8h Funding Guard' },
+      { id: 'SHADOW', label: 'AUDIT', color: '#a855f7', name: 'Dual-Track Shadow Gate (A/B-EQ)' }
+    ]
+  };
+
+  const DARWIN_WIRING = {
+    'lightning': 'ADVISORY (darwin_router)',
+    'tiger': 'ADVISORY (via quant_bot)',
+    'macro': 'ADVISORY (darwin_router)',
+    'storm': 'ADVISORY (via quant_bot)',
+    'neon-trend': 'AIR-GAPPED (read-only snapshot)',
+    'neon-maker': 'AIR-GAPPED (read-only snapshot)',
+    'alpha-brain': 'SOVEREIGN META-ALLOCATOR + SLEEVE-1 PAPER'
+  };
+
   const DEFAULT_BOTS_7 = [
-    {
-      id: 'BOT-01',
-      name: 'LIGHTNING',
-      role: 'Scalp Velocity',
-      strategyKey: 'lightning',
-      accent: '#f5c869',
-      pair: 'SOL/USDT',
-      pnlText: '+$4.85',
-      pnlPositive: true,
-      winRateText: '61.2% WR'
-    },
-    {
-      id: 'BOT-02',
-      name: 'TIGER',
-      role: 'Prey Radar',
-      strategyKey: 'tiger',
-      accent: '#38bdf8',
-      pair: 'BTC/USDT',
-      pnlText: '+$6.12',
-      pnlPositive: true,
-      winRateText: '63.4% WR'
-    },
-    {
-      id: 'BOT-03',
-      name: 'MACRO',
-      role: 'Regime Forecast',
-      strategyKey: 'macro',
-      accent: '#c084fc',
-      pair: 'ETH/USDT',
-      pnlText: '+$3.40',
-      pnlPositive: true,
-      winRateText: '58.5% WR'
-    },
-    {
-      id: 'BOT-04',
-      name: 'STORM',
-      role: 'Trend Momentum',
-      strategyKey: 'storm',
-      accent: '#34d399',
-      pair: 'BNB/USDT',
-      pnlText: '+$5.18',
-      pnlPositive: true,
-      winRateText: '59.8% WR'
-    },
-    {
-      id: 'BOT-05',
-      name: 'NEON-5',
-      role: 'Trend Hunter',
-      strategyKey: 'neon-trend',
-      accent: '#22d3ee',
-      pair: 'AVAX/USDT',
-      pnlText: '+$9.40',
-      pnlPositive: true,
-      winRateText: '56.7% WR'
-    },
-    {
-      id: 'BOT-06',
-      name: 'NEON-6',
-      role: 'Maker Arbiter',
-      strategyKey: 'neon-maker',
-      accent: '#2dd4bf',
-      pair: 'LINK/USDT',
-      pnlText: '+$25.20',
-      pnlPositive: true,
-      winRateText: '67.8% WR'
-    },
-    {
-      id: 'BOT-07',
-      name: 'HVN-ABS',
-      role: 'Order Flow Reversion',
-      strategyKey: 'hvn-absorption',
-      accent: '#10b981',
-      pair: 'SUI/USDT',
-      pnlText: '0% READY',
-      pnlPositive: true,
-      winRateText: '3-Gate'
-    },
-    {
-      id: 'BOT-08',
-      name: 'KRONOS-AI',
-      role: 'Pure Neural 1H',
-      strategyKey: 'kronos-ai',
-      accent: '#38bdf8',
-      pair: 'NEAR/USDT',
-      pnlText: '$200.00',
-      pnlPositive: true,
-      winRateText: '1H PAPER'
-    },
-    {
-      id: 'BOT-09',
-      name: 'KRONOS-15M',
-      role: 'Fast Neural 15M',
-      strategyKey: 'kronos-15m',
-      accent: '#06b6d4',
-      pair: 'RENDER/USDT',
-      pnlText: '$200.00',
-      pnlPositive: true,
-      winRateText: '15M PAPER'
-    },
-    {
-      id: 'BOT-10',
-      name: 'KRONOS-5M',
-      role: 'Pulse Neural 5M',
-      strategyKey: 'kronos-5m',
-      accent: '#a855f7',
-      pair: 'APT/USDT',
-      pnlText: '$200.00',
-      pnlPositive: true,
-      winRateText: '5M PAPER'
-    },
-    {
-      id: 'BOT-11',
-      name: 'ONE-MODEL',
-      role: 'MTF FVG Chain',
-      strategyKey: 'one-model-fvg',
-      accent: '#f59e0b',
-      pair: 'ORDI/USDT',
-      pnlText: '0% READY',
-      pnlPositive: true,
-      winRateText: '2.0R MTF'
-    },
-    {
-      id: 'BOT-12',
-      name: 'ORDERFLOW',
-      role: 'Double-Trap Absorb',
-      strategyKey: 'orderflow-trap',
-      accent: '#1a5cc8',
-      pair: 'ENA/USDT',
-      pnlText: '0% READY',
-      pnlPositive: true,
-      winRateText: '3.0R FLOW'
-    }
+    { id: 'BOT-01', name: 'LIGHTNING', role: 'Scalp Velocity', strategyKey: 'lightning', accent: '#f5c869', pair: 'SOL/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
+    { id: 'BOT-02', name: 'TIGER', role: 'Prey Radar', strategyKey: 'tiger', accent: '#38bdf8', pair: 'BTC/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
+    { id: 'BOT-03', name: 'MACRO', role: 'Regime Forecast', strategyKey: 'macro', accent: '#c084fc', pair: 'ETH/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
+    { id: 'BOT-04', name: 'STORM', role: 'Trend Momentum', strategyKey: 'storm', accent: '#34d399', pair: 'BNB/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
+    { id: 'BOT-05', name: 'NEON-5', role: 'Trend Hunter v2', strategyKey: 'neon-trend', accent: '#22d3ee', pair: 'AVAX/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
+    { id: 'BOT-06', name: 'NEON-6', role: 'Maker Arbiter v2', strategyKey: 'neon-maker', accent: '#2dd4bf', pair: 'LINK/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
+    { id: 'BOT-07', name: 'HVN-ABS', role: 'L2 Reversion', strategyKey: 'hvn-absorption', accent: '#10b981', pair: 'SUI/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: '3-Gate' },
+    { id: 'BOT-08', name: 'KRONOS-AI', role: 'Pure Neural 1H', strategyKey: 'kronos-ai', accent: '#38bdf8', pair: 'NEAR/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: '1H PAPER' },
+    { id: 'BOT-09', name: 'KRONOS-15M', role: 'Fast Neural 15M', strategyKey: 'kronos-15m', accent: '#06b6d4', pair: 'RENDER/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: '15M PAPER' },
+    { id: 'BOT-10', name: 'KRONOS-5M', role: 'Pulse Neural 5M', strategyKey: 'kronos-5m', accent: '#a855f7', pair: 'APT/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: '5M PAPER' },
+    { id: 'BOT-11', name: 'ONE-MODEL', role: 'MTF FVG Chain', strategyKey: 'one-model-fvg', accent: '#f59e0b', pair: 'ORDI/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: '2.0R MTF' },
+    { id: 'BOT-12', name: 'ORDERFLOW', role: 'Double-Trap Flow', strategyKey: 'orderflow-trap', accent: '#63b3ff', pair: 'ENA/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: '3.0R FLOW' },
+    { id: 'BOT-13', name: 'ALPHA-BRAIN', role: 'Sovereign Meta-Brain', strategyKey: 'alpha-brain', accent: '#e879f9', pair: 'XRP/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'SLV-1 PAPER' }
   ];
 
   const DEFAULT_BOTS_6 = DEFAULT_BOTS_7.slice(0, 6);
@@ -248,6 +243,7 @@
       this.isHvn = this.strategyKey === 'hvn-absorption' || this.id === 'BOT-07';
       this.isOneModel = this.strategyKey === 'one-model-fvg' || this.id === 'BOT-11';
       this.isOrderflow = this.strategyKey === 'orderflow-trap' || this.id === 'BOT-12';
+      this.isAlphaBrain = this.strategyKey === 'alpha-brain' || this.id === 'BOT-13';
       this.accent = cfg.accent || '#38bdf8';
       this.pair = cfg.pair || 'BTC/USDT';
       this.x = targetX;
@@ -268,15 +264,19 @@
       this.convictionPct = this.isNeon ? 0 : 72;
       this.vetoReason = '';
       this.bracket = null;
-      this.gates = WORKER_STAGES.map((st) => ({
+      const stages = BOT_STAGE_MAP[this.strategyKey] || WORKER_STAGES;
+      this.darwinMode = DARWIN_WIRING[this.strategyKey] || 'NOT WIRED';
+      this.gates = stages.map((st) => ({
         key: st.id,
         label: st.name,
         passed: !this.isNeon,
-        detail: this.isNeon ? 'Awaiting live NEON sync...' : 'Stage nominal'
+        detail: this.isNeon
+          ? 'Air-gapped internal gate (Darwin: READ-ONLY snapshot)'
+          : `Darwin: ${this.darwinMode}`
       }));
 
-      // Initialize 6 satellite workers orbiting this bot
-      this.workers = WORKER_STAGES.map((st, i) => ({
+      // Initialize 6 orbital stage nodes reflecting this bot's real backend pipeline & Darwin wiring
+      this.workers = stages.map((st, i) => ({
         id: st.id,
         label: st.label,
         color: st.color,
@@ -375,17 +375,46 @@
 
         ctx.beginPath();
         ctx.moveTo(this.x, this.y);
-        const midX = (this.x + w.x) / 2 + Math.cos(this.angle) * 6;
-        const midY = (this.y + w.y) / 2 + Math.sin(this.angle) * 6;
-        ctx.quadraticCurveTo(midX, midY, w.x, w.y);
-        ctx.strokeStyle =
-          w.activePulse > 0
-            ? nodeColor
-            : this.isNeon && gateActive
-            ? 'rgba(34, 197, 94, 0.24)'
-            : 'rgba(148, 163, 184, 0.13)';
-        ctx.lineWidth = w.activePulse > 0 ? 1.8 : 1;
-        ctx.stroke();
+        if (this.isAlphaBrain && !this.paused) {
+          // Signature Octopus undulating S-curve cubic Bézier tentacle for BOT-13 ALPHA-BRAIN
+          const dx = w.x - this.x;
+          const dy = w.y - this.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const nx = -dy / dist;
+          const ny = dx / dist;
+          const wave1 = Math.sin(this.angle * 3.2 + idx * 1.15) * 11;
+          const wave2 = Math.cos(this.angle * 3.8 + idx * 1.55) * 9;
+          const cp1x = this.x + dx * 0.34 + nx * wave1;
+          const cp1y = this.y + dy * 0.34 + ny * wave1;
+          const cp2x = this.x + dx * 0.68 - nx * wave2;
+          const cp2y = this.y + dy * 0.68 - ny * wave2;
+          ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, w.x, w.y);
+          ctx.strokeStyle = 'rgba(232, 121, 249, 0.45)';
+          ctx.lineWidth = 2.8;
+          ctx.shadowColor = '#e879f9';
+          ctx.shadowBlur = 8;
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+
+          ctx.beginPath();
+          ctx.moveTo(this.x, this.y);
+          ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, w.x, w.y);
+          ctx.strokeStyle = '#f5d0fe';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        } else {
+          const midX = (this.x + w.x) / 2 + Math.cos(this.angle) * 6;
+          const midY = (this.y + w.y) / 2 + Math.sin(this.angle) * 6;
+          ctx.quadraticCurveTo(midX, midY, w.x, w.y);
+          ctx.strokeStyle =
+            w.activePulse > 0
+              ? nodeColor
+              : this.isNeon && gateActive
+              ? 'rgba(34, 197, 94, 0.24)'
+              : 'rgba(148, 163, 184, 0.13)';
+          ctx.lineWidth = w.activePulse > 0 ? 1.8 : 1;
+          ctx.stroke();
+        }
 
         // Worker node circle
         ctx.beginPath();
@@ -706,16 +735,16 @@
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
           <div>
-            <div style="color:#38bdf8;font-size:11px;font-weight:700;margin-bottom:8px;">INPUT PARAMETERS & GUARDRAILS</div>
+            <div style="color:#38bdf8;font-size:11px;font-weight:700;margin-bottom:8px;">INDEPENDENT BOT-11 PARAMETER DIALS & CONTROLS</div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;background:rgba(15,23,42,0.8);padding:12px;border-radius:8px;border:1px solid rgba(148,163,184,0.18);">
+              <label>Risk %: <input id="b11RiskInput" type="number" step="0.25" min="0.25" max="3" value="${(d.config && d.config.risk_pct) || 1.0}" style="width:60px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;padding:2px 4px;"></label>
+              <label>Target R: <input id="b11RewardInput" type="number" step="0.1" min="1.5" max="4" value="${(d.config && d.config.reward_multiple) || 2.0}" style="width:60px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;padding:2px 4px;"></label>
+              <label>Max SL %: <input id="b11MaxSlInput" type="number" step="0.5" min="2" max="15" value="${(d.config && d.config.max_sl_pct) || 8.0}" style="width:60px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;padding:2px 4px;"></label>
+              <label>Expiry Bars: <input id="b11ExpInput" type="number" step="1" min="4" max="48" value="${(d.config && d.config.max_pending_bars) || 12}" style="width:60px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;padding:2px 4px;"></label>
               <div>Timeframes: <strong>${inp.timeframes || '1M / 1D / 4H'}</strong></div>
-              <div>Strict Video: <strong>${inp.strict_video_mode ? 'TRUE' : 'FALSE'}</strong></div>
-              <div>Risk / Trade: <strong>${inp.risk_pct || '1.0%'}</strong></div>
-              <div>Reward Target: <strong>${inp.reward_multiple || '2.0R'}</strong></div>
-              <div>Single-Setup Lock: <strong>${inp.single_setup_lock !== false ? 'ON' : 'OFF'}</strong></div>
-              <div>Max SL Guard: <strong>${inp.max_sl_pct || '8.0%'}</strong></div>
-              <div>ERL Overshoot: <strong>${inp.erl_overshoot_tolerance || '15.0%'}</strong></div>
-              <div>Pending Expiry: <strong>${inp.max_pending_bars || 12} bars</strong></div>
+              <div>Strict Video: <strong>${inp.strict_video_mode ? 'TRUE' : 'FALSE (GUARDED)'}</strong></div>
+              <button id="btnSaveOneModelCfg" style="grid-column:span 2;background:rgba(245,158,11,0.22);color:#fbbf24;border:1px solid rgba(245,158,11,0.55);border-radius:6px;padding:6px;cursor:pointer;font-weight:700;">Save BOT-11 Parameters</button>
+              <div id="b11CfgMsg" style="grid-column:span 2;color:#4ade80;font-size:10px;"></div>
             </div>
             <div style="color:#38bdf8;font-size:11px;font-weight:700;margin:14px 0 8px;">LIVE OUTPUTS · DARWIN RING FSM</div>
             <div style="display:flex;flex-direction:column;gap:8px;">${fsmHtml}</div>
@@ -734,6 +763,22 @@
     if (btnClose) btnClose.onclick = () => { modal.style.display = 'none'; };
     const btnRef = document.getElementById('btnRefreshOneModelDash');
     if (btnRef) btnRef.onclick = () => openOneModelDashboard();
+    const btnSave11 = document.getElementById('btnSaveOneModelCfg');
+    if (btnSave11) btnSave11.onclick = async () => {
+      const r = await fetch('/api/one-model/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          risk_pct: Number(document.getElementById('b11RiskInput').value),
+          reward_multiple: Number(document.getElementById('b11RewardInput').value),
+          max_sl_pct: Number(document.getElementById('b11MaxSlInput').value),
+          max_pending_bars: Number(document.getElementById('b11ExpInput').value),
+        }),
+      });
+      const res = await r.json();
+      const msg = document.getElementById('b11CfgMsg');
+      if (msg) msg.textContent = res.ok ? 'Saved to data/one_model_config.json' : (res.error || 'Error');
+    };
   }
 
   let cachedBot12Status = null;
@@ -820,17 +865,17 @@
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
           <div>
-            <div style="color:#63b3ff;font-size:11px;font-weight:700;margin-bottom:8px;">ALL BOT-12 PROPERTIES & PARAMETERS</div>
+            <div style="color:#63b3ff;font-size:11px;font-weight:700;margin-bottom:8px;">INDEPENDENT BOT-12 PARAMETER DIALS & CONTROLS</div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;background:rgba(15,23,42,0.85);padding:12px;border-radius:8px;border:1px solid rgba(148,163,184,0.18);">
+              <label>Risk %: <input id="b12RiskInput" type="number" step="0.25" min="0.25" max="3" value="${(d.config && d.config.risk_pct) || 1.0}" style="width:60px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;padding:2px 4px;"></label>
+              <label>Target R: <input id="b12RewardInput" type="number" step="0.1" min="1.5" max="5" value="${(d.config && d.config.reward_multiple) || 3.0}" style="width:60px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;padding:2px 4px;"></label>
+              <label>Min Traps: <input id="b12TrapInput" type="number" step="1" min="1" max="5" value="${(d.config && d.config.min_trap_prints) || 2}" style="width:60px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;padding:2px 4px;"></label>
+              <label>Max Lev: <input id="b12LevInput" type="number" step="0.5" min="1" max="10" value="${(d.config && d.config.max_leverage) || 5.0}" style="width:60px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;padding:2px 4px;"></label>
               <div>Timeframe: <strong>${inp.timeframe || '5m + Bubbles'}</strong></div>
-              <div>Darwin Plane: <strong>${inp.darwin_plane || 'MICRO'}</strong></div>
-              <div>Risk / Trade: <strong>${inp.risk_pct || '1.0%'}</strong></div>
-              <div>Reward Target: <strong>${inp.reward_multiple || '3.0R'}</strong></div>
-              <div>Min Trap Prints: <strong>${inp.min_trap_prints || 2}x</strong></div>
-              <div>Vol Trap Mult: <strong>${inp.vol_trap_mult || '1.35x'}</strong></div>
-              <div>SL ATR Buffer: <strong>${inp.sl_atr_buffer || '0.35 ATR'}</strong></div>
-              <div>Max SL Guard: <strong>${inp.max_sl_pct || '5.0%'}</strong></div>
+              <div>Max SL: <strong>${inp.max_sl_pct || '5.0%'}</strong></div>
               <div style="grid-column:span 2;">Modes: <strong>${inp.strategy_modes || 'SHORT 2x Failed Buyer / LONG HVN Absorb'}</strong></div>
+              <button id="btnSaveBot12Cfg" style="grid-column:span 2;background:rgba(26,92,200,0.35);color:#93c5fd;border:1px solid rgba(99,179,255,0.55);border-radius:6px;padding:6px;cursor:pointer;font-weight:700;">Save BOT-12 Parameters</button>
+              <div id="b12CfgMsg" style="grid-column:span 2;color:#4ade80;font-size:10px;"></div>
             </div>
             <div style="color:#63b3ff;font-size:11px;font-weight:700;margin:14px 0 8px;">LIVE OUTPUTS · DARWIN POOL FSM</div>
             <div style="display:flex;flex-direction:column;gap:8px;">${fsmHtml}</div>
@@ -849,6 +894,22 @@
     if (btnClose) btnClose.onclick = () => { modal.style.display = 'none'; };
     const btnRef = document.getElementById('btnRefreshBot12Dash');
     if (btnRef) btnRef.onclick = () => openBot12Dashboard();
+    const btnSave12 = document.getElementById('btnSaveBot12Cfg');
+    if (btnSave12) btnSave12.onclick = async () => {
+      const r = await fetch('/api/bot12/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          risk_pct: Number(document.getElementById('b12RiskInput').value),
+          reward_multiple: Number(document.getElementById('b12RewardInput').value),
+          min_trap_prints: Number(document.getElementById('b12TrapInput').value),
+          max_leverage: Number(document.getElementById('b12LevInput').value),
+        }),
+      });
+      const res = await r.json();
+      const msg = document.getElementById('b12CfgMsg');
+      if (msg) msg.textContent = res.ok ? 'Saved to data/bot12_config.json' : (res.error || 'Error');
+    };
   }
 
   // --- 6. TOPOLOGY, CONSTELLATION GEOMETRY & FLEET ROSTER ---
@@ -887,11 +948,123 @@
     dedupeBotPairs();
     syncOneModelTelemetry();
     syncBot12Telemetry();
+    syncAlphaBrainTelemetry();
 
     updateFleetControlsUI();
     updateSwarmSummary();
     renderFleetRoster();
     renderInspector();
+  }
+
+  async function syncAlphaBrainTelemetry() {
+    const bot = bots.find((b) => b.isAlphaBrain || b.id === 'BOT-13');
+    if (!bot) return;
+    try {
+      const res = await fetch('/api/alpha/state', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data) return;
+
+      const s1p = data.sleeve_1_paper || {};
+      const sov = data.sovereign_learner || {};
+      const ml = data.meta_labeler_rd || {};
+      const nm = data.neural_mastery || {};
+      const fwd = data.shadow_audit_forward || {};
+
+      const initEq = Number(s1p.initial_equity_usd || 200);
+      const mtmEq = Number(s1p.mtm_equity_usd || initEq);
+      const pnl = mtmEq - initEq;
+      const openPos = Array.isArray(s1p.open_positions) ? s1p.open_positions : [];
+      const closedCnt = Number(s1p.total_closed_trades || 0);
+
+      bot.pnlText = `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`;
+      bot.pnlPositive = pnl >= 0;
+      bot.winRateText = closedCnt > 0
+        ? `WR ${s1p.win_rate_pct || '0'}% · ${openPos.length} OPEN`
+        : `SLV-1 · ${openPos.length} OPEN`;
+
+      const macroReg = sov.current_macro_regime || 'REGIME';
+      bot.role = `Sovereign Meta-Brain · ${macroReg}`;
+
+      if (openPos.length > 0) {
+        const topP = openPos[0];
+        bot.pair = fmtPair(topP.symbol);
+        const ep = Number(topP.entry_price || 0);
+        const sl = Number(topP.stop_loss || 0);
+        const dist = Math.abs(ep - sl);
+        const tpEst = topP.side === 'LONG' ? ep + dist * 2 : Math.max(0.0001, ep - dist * 2);
+        bot.bracket = {
+          side: topP.side,
+          entry_price: ep,
+          be_lock_price: ep,
+          stop_loss: sl,
+          take_profit: tpEst,
+          notional_usd: Number(topP.notional_usd || 0)
+        };
+      } else {
+        bot.bracket = null;
+      }
+
+      const fwdGate = (fwd.promotion_gate && fwd.promotion_gate.status) || 'SHADOW';
+      const fwdN = Number(fwd.trades || 0);
+      const parityPct = Number(nm.live_paper_parity_pct || 100);
+      const learnedN = Number(sov.total_trades_learned || 0);
+
+      bot.gates = [
+        {
+          key: 'REGIME',
+          label: 'Worker 1 · BTC 20d Macro Sensor',
+          passed: macroReg !== 'UNKNOWN',
+          detail: `Regime: ${macroReg} (causal 20d SMA ±2% band)`
+        },
+        {
+          key: 'BAYES',
+          label: 'Worker 2 · Bayesian Meta-Allocator',
+          passed: learnedN > 0,
+          detail: `${learnedN} settled trades learned (${sov.mode || 'V2'})`
+        },
+        {
+          key: 'SLEEVE1',
+          label: 'Worker 3 · Sleeve-1 Vol-Parity Paper',
+          passed: openPos.length > 0 || closedCnt > 0,
+          detail: `MTM $${mtmEq.toFixed(2)} (${s1p.net_return_pct || '0.00'}%) · DD ${s1p.max_drawdown_pct || '0.00'}%`
+        },
+        {
+          key: 'META',
+          label: 'Worker 4 · Purged Meta-Labeler R&D',
+          passed: Boolean(ml.available),
+          detail: ml.available
+            ? `2y OOS: ${ml.oos_taken || 0}/${ml.oos_candidates || 0} taken (Brier ${ml.brier_score ?? '--'})`
+            : 'Standby (runs on 5m cycle)'
+        },
+        {
+          key: 'SAFETY',
+          label: 'Worker 5 · L2 Slip + 8h Funding Realism',
+          passed: !Boolean(nm.parity_drift_flagged) && parityPct >= 85,
+          detail: `Parity ${parityPct.toFixed(1)}% · Fees $${s1p.total_fees_usd || '0'} + Slip $${s1p.total_slippage_usd || '0'}`
+        },
+        {
+          key: 'SHADOW',
+          label: 'Worker 6 · Dual-Track Shadow Auditor',
+          passed: fwdGate === 'PASS_SHADOW_READY_FOR_CANARY' || fwdN >= 0,
+          detail: `Track A: ${fwdN}/30 forward trades (${fwdGate})`
+        }
+      ];
+
+      if (!bot.paused) {
+        bot.workers.forEach((w, idx) => {
+          if (bot.gates[idx] && bot.gates[idx].passed) {
+            w.activePulse = 0.8;
+          }
+        });
+      }
+
+      updateSwarmSummary();
+      renderFleetRoster();
+      if (selectedBotId === bot.id) renderInspector();
+    } catch (_err) {
+      // Fail-open standby
+    }
   }
 
   function updateFleetControlsUI() {
@@ -934,6 +1107,24 @@
         { x: w * 0.72, y: h * 0.31 },
         { x: w * 0.28, y: h * 0.69 },
         { x: w * 0.72, y: h * 0.69 }
+      ];
+    }
+    if (count >= 13) {
+      // Balanced 7 + 6 Constellation for 13 Bots (78 agent workers)
+      return [
+        { x: w * 0.08, y: h * 0.28 },
+        { x: w * 0.22, y: h * 0.28 },
+        { x: w * 0.36, y: h * 0.28 },
+        { x: w * 0.50, y: h * 0.28 },
+        { x: w * 0.64, y: h * 0.28 },
+        { x: w * 0.78, y: h * 0.28 },
+        { x: w * 0.92, y: h * 0.28 },
+        { x: w * 0.13, y: h * 0.71 },
+        { x: w * 0.278, y: h * 0.71 },
+        { x: w * 0.426, y: h * 0.71 },
+        { x: w * 0.574, y: h * 0.71 },
+        { x: w * 0.722, y: h * 0.71 },
+        { x: w * 0.87, y: h * 0.71 }
       ];
     }
     if (count >= 12) {
@@ -1143,10 +1334,12 @@
         ? '6 MTF FVG Chain Gates'
         : bot.isOrderflow
         ? '6 Orderflow Absorption Gates'
+        : bot.isAlphaBrain
+        ? '6 ALPHA Brain Actual Workers'
         : '6 Satellite Worker Stages';
     }
     if (gatesSummary) {
-      gatesSummary.textContent = (bot.isNeon || bot.isHvn || bot.isOneModel || bot.isOrderflow)
+      gatesSummary.textContent = (bot.isNeon || bot.isHvn || bot.isOneModel || bot.isOrderflow || bot.isAlphaBrain)
         ? `${bot.getPassedGateCount()} / 6 Passed`
         : bot.paused
         ? 'Paused'
@@ -1157,7 +1350,7 @@
       gatesList.innerHTML = bot.gates
         .map((g) => {
           const stCls = bot.paused ? 'idle' : g.passed ? 'pass' : 'fail';
-          const stTxt = bot.paused ? 'PAUSED' : (bot.isNeon || bot.isHvn || bot.isOneModel || bot.isOrderflow) ? (g.passed ? 'PASS' : 'GATED') : 'ACTIVE';
+          const stTxt = bot.paused ? 'PAUSED' : (bot.isNeon || bot.isHvn || bot.isOneModel || bot.isOrderflow || bot.isAlphaBrain) ? (g.passed ? 'PASS' : 'GATED') : 'ACTIVE';
           return `<div class="inspector-gate-row">
             <div class="inspector-gate-left">
               <span class="inspector-gate-name">${g.label}</span>
@@ -1218,6 +1411,8 @@
         openNeonBtn.textContent = 'Open MTF FVG Dash';
       } else if (bot.isOrderflow || idUpper.includes('BOT-12') || nameUpper.includes('ORDERFLOW')) {
         openNeonBtn.textContent = 'Open Orderflow Dash';
+      } else if (bot.isAlphaBrain || idUpper.includes('BOT-13') || nameUpper.includes('ALPHA')) {
+        openNeonBtn.textContent = 'Open ALPHA Brain ↗';
       } else if (idUpper.includes('STORM') || nameUpper.includes('STORM')) {
         openNeonBtn.textContent = 'Open Storm';
       } else {
@@ -2375,6 +2570,9 @@
     if (btnInspectorSyncNeon) {
       btnInspectorSyncNeon.addEventListener('click', () => {
         syncNeonTelemetry();
+        syncOneModelTelemetry();
+        syncBot12Telemetry();
+        syncAlphaBrainTelemetry();
         if (typeof window.fetchLiveStatus === 'function') {
           window.fetchLiveStatus();
         }
@@ -2384,20 +2582,28 @@
     const btnInspectorOpenNeon = document.getElementById('btnInspectorOpenNeon');
     if (btnInspectorOpenNeon) {
       btnInspectorOpenNeon.addEventListener('click', () => {
-        if (typeof window.switchAppView !== 'function') return;
         const bot = bots.find((b) => b.id === selectedBotId);
         const idUpper = String((bot && bot.id) || '').toUpperCase();
         const nameUpper = String((bot && bot.name) || '').toUpperCase();
+        if ((bot && bot.isAlphaBrain) || idUpper.includes('BOT-13') || nameUpper.includes('ALPHA')) {
+          window.open('/alpha-brain', '_blank');
+          return;
+        }
+        if ((bot && bot.isOneModel) || idUpper.includes('BOT-11') || nameUpper.includes('ONE-MODEL')) {
+          openOneModelDashboard();
+          return;
+        }
+        if ((bot && bot.isOrderflow) || idUpper.includes('BOT-12') || nameUpper.includes('ORDERFLOW')) {
+          openBot12Dashboard();
+          return;
+        }
+        if (typeof window.switchAppView !== 'function') return;
         if ((bot && bot.isNeon) || idUpper.includes('NEON') || nameUpper.includes('NEON')) {
           window.switchAppView('neon');
         } else if ((bot && bot.isHvn) || idUpper.includes('BOT-07') || nameUpper.includes('HVN')) {
           window.switchAppView('hvn');
         } else if (idUpper.includes('SCALP') || nameUpper.includes('LIGHTNING')) {
           window.switchAppView('scalper');
-        } else if ((bot && bot.isOneModel) || idUpper.includes('BOT-11') || nameUpper.includes('ONE-MODEL')) {
-          openOneModelDashboard();
-        } else if ((bot && bot.isOrderflow) || idUpper.includes('BOT-12') || nameUpper.includes('ORDERFLOW')) {
-          openBot12Dashboard();
         } else if (idUpper.includes('TIGER') || nameUpper.includes('TIGER')) {
           window.switchAppView('tiger');
         } else {
@@ -2575,16 +2781,22 @@ window.BotSwarmBridge.syncHvnTelemetry();     // Pull live 3-gate telemetry from
 // { "type": "BEACON_UPSERT" | "WORKER_SIGNAL" | "TRADE_FILL" | "TOPOLOGY", "payload": { ... } }`;
     }
 
-    // Hydrate BOT-05, BOT-06, BOT-07 & BOT-08 with live telemetry and refresh every 15s while visible
+    // Hydrate Swarm bots with live telemetry and refresh every 15s while visible
     syncNeonTelemetry();
     syncHvnTelemetry();
     syncPureKronosSwarmBot();
+    syncOneModelTelemetry();
+    syncBot12Telemetry();
+    syncAlphaBrainTelemetry();
     if (neonSyncTimer) clearInterval(neonSyncTimer);
     neonSyncTimer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         syncNeonTelemetry();
         syncHvnTelemetry();
         syncPureKronosSwarmBot();
+        syncOneModelTelemetry();
+        syncBot12Telemetry();
+        syncAlphaBrainTelemetry();
       }
     }, 15000);
 

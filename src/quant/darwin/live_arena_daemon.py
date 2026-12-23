@@ -132,9 +132,6 @@ class DarwinLiveArenaDaemon:
         self._last_frame_mono: float = 0.0
         self.alpha_attached: bool = False
 
-    def set_alpha_attached(self, attached: bool) -> None:
-        self.alpha_attached = bool(attached)
-
         self._price_history: Dict[str, Deque[Tuple[int, Decimal]]] = {}
         self._first_price: Dict[str, Decimal] = {}
         self._ema_l1_notional: Dict[str, Decimal] = {}
@@ -150,6 +147,9 @@ class DarwinLiveArenaDaemon:
         self.raw_ticks_received: int = 0
         self.last_frame_utc: Optional[str] = None
         self.last_error: Optional[str] = None
+
+    def set_alpha_attached(self, attached: bool) -> None:
+        self.alpha_attached = bool(attached)
 
     def set_enforcement_mode(self, mode: str) -> str:
         m = str(mode).strip().upper()

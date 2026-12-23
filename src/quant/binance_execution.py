@@ -106,7 +106,17 @@ class BinanceAtomicExecutor:
         else:
             self.testnet = os.getenv("BINANCE_TESTNET", "false").lower() in ("true", "1", "yes")
 
-        self.dry_run = dry_run
+        # HARD-CODED AWS-ONLY INVARIANT: Non-AWS instances can NEVER run live execution.
+        _instance_tag = os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper()
+        if _instance_tag != "AWS":
+            if not dry_run:
+                logger.warning(
+                    "[AWS-ONLY HARD LOCK] Forcing dry_run=True on KRONOS_INSTANCE_TAG='%s' (only AWS may trade live).",
+                    _instance_tag,
+                )
+            self.dry_run = True
+        else:
+            self.dry_run = bool(dry_run)
         self.base_url = self.TESTNET_URL if self.testnet else self.BASE_URL
         self.session = session or requests.Session()
         self.active_positions: Dict[str, ActiveBracketPosition] = {}

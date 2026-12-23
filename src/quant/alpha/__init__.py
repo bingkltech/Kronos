@@ -67,6 +67,24 @@ from src.quant.alpha.self_play_gym import (
     SelfPlaySample,
     load_real_binance_candles,
 )
+from src.quant.alpha.sovereign_learner import (
+    AlphaSovereignLearner,
+    build_btc_regime_lookup,
+    compute_btc_macro_regime,
+    compute_vol_scaled_trend_signals,
+)
+from src.quant.alpha.sleeve1_paper_engine import Sleeve1PaperTrader
+from src.quant.alpha.shadow_audit import (
+    audit_recorded_forward,
+    audit_walk_forward_replay,
+    build_shadow_audit_report,
+)
+from src.quant.alpha.meta_labeler import MetaLabelNet, run_meta_labeler_cycle
+from src.quant.alpha.genome_evolver import (
+    AlphaStrategyGenome,
+    DynamicAlphaEvolver,
+    default_baseline_genome,
+)
 
 __all__ = [
     "ACTION_DIM",
@@ -74,12 +92,25 @@ __all__ = [
     "AlphaAIRouter",
     "AlphaAction",
     "AlphaExperienceRecorder",
+    "AlphaSovereignLearner",
+    "AlphaStrategyGenome",
     "AlphaZeroSelfPlayGym",
+    "DynamicAlphaEvolver",
+    "MetaLabelNet",
     "OosGymEvalResult",
     "SelfPlaySample",
+    "Sleeve1PaperTrader",
+    "audit_recorded_forward",
+    "audit_walk_forward_replay",
+    "build_btc_regime_lookup",
+    "build_shadow_audit_report",
     "compact_knowledge_for_prompt",
+    "compute_btc_macro_regime",
+    "compute_vol_scaled_trend_signals",
+    "default_baseline_genome",
     "load_fleet_knowledge_digest",
     "load_real_binance_candles",
+    "run_meta_labeler_cycle",
     "AlphaGenerationManifest",
     "AlphaImmutableSafetyWrapper",
     "AlphaMessage",

@@ -108,23 +108,32 @@ class OosGymEvalResult:
 def load_real_binance_candles(
     data_dir: str = "data",
     allowed_symbols: Optional[Sequence[str]] = None,
-    max_bars: int = 512,
+    max_bars: int = 4500,
 ) -> Dict[str, List[RealCandleBar]]:
     """
-    Loads real Binance 1h OHLCV CSVs from `data/binance_<SYM>_1h.csv`.
-    Strictly tail-slices to `[-max_bars:]` (AGENTS.md Invariant #2) and excludes TradFi perps.
+    Loads real Binance 1h OHLCV CSVs, preferring the full 6-month `data/alpha_history/`
+    archive (4,320 bars/symbol) over short 100-bar root snapshots when available.
+    Strictly tail-slices to `[-max_bars:]` (does NOT apply Kronos-small's 512-token
+    transformer limit to the flat-vector RL gym). Excludes TradFi perps.
     """
     allow = set(s.upper() for s in allowed_symbols) if allowed_symbols else set(DEFAULT_GYM_CRYPTO_SYMBOLS)
     datasets: Dict[str, List[RealCandleBar]] = {}
-    pattern = os.path.join(data_dir, "binance_*_1h.csv")
-    for path in sorted(glob.glob(pattern)):
-        base = os.path.basename(path)
-        parts = base.replace(".csv", "").split("_")
-        if len(parts) < 3:
+    search_dirs = [os.path.join(data_dir, "alpha_history_2y"), os.path.join(data_dir, "alpha_history"), data_dir]
+    candidate_paths: Dict[str, str] = {}
+    for d in search_dirs:
+        if not os.path.isdir(d):
             continue
-        sym = parts[1].upper()
-        if sym not in allow:
-            continue
+        for path in sorted(glob.glob(os.path.join(d, "binance_*_1h.csv"))):
+            base = os.path.basename(path)
+            parts = base.replace(".csv", "").split("_")
+            if len(parts) < 3:
+                continue
+            sym = parts[1].upper()
+            if sym not in allow or sym in candidate_paths:
+                continue
+            candidate_paths[sym] = path
+
+    for sym, path in sorted(candidate_paths.items()):
         bars: List[RealCandleBar] = []
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -149,7 +158,6 @@ def load_real_binance_candles(
         except Exception:
             continue
         if len(bars) >= 80:
-            # AGENTS.md Invariant #2: Mandatory tail-slicing (never head-slice)
             datasets[sym] = bars[-max_bars:]
     return datasets
 
@@ -313,7 +321,7 @@ class AlphaZeroSelfPlayGym:
         self.purge_bars = max(1, purge_bars)
         self.lookahead_horizon = max(2, min(12, lookahead_horizon))
 
-        self.datasets = load_real_binance_candles(data_dir=data_dir, allowed_symbols=allowed_symbols, max_bars=512)
+        self.datasets = load_real_binance_candles(data_dir=data_dir, allowed_symbols=allowed_symbols, max_bars=4500)
         self.btc_returns: Dict[int, float] = {}
         if "BTCUSDT" in self.datasets:
             btc_bars = self.datasets["BTCUSDT"]
@@ -377,22 +385,63 @@ class AlphaZeroSelfPlayGym:
         mean_r = sum(path_vals) / len(path_vals)
         return max(-0.10, min(0.10, mean_r))
 
+    def _simulate_hold_continuation_value(
+        self,
+        bars: Sequence[RealCandleBar],
+        curr_bar_idx: int,
+        side: int,
+        entry_px: Decimal,
+        sl_px: Decimal,
+        max_bar_idx: int,
+    ) -> float:
+        """
+        Evaluates holding an EXISTING open position from `curr_bar_idx+1` onward
+        using its REAL `entry_px` and `sl_px`, charging exit friction ONCE (never double-counting
+        entry friction!). Strictly bounded by `max_bar_idx` (never peeks into purge or OOS).
+        """
+        start_idx = curr_bar_idx + 1
+        if start_idx >= max_bar_idx or entry_px <= ZERO:
+            return 0.0
+        fric = self.one_way_friction
+        end_idx = min(max_bar_idx - 1, start_idx + self.lookahead_horizon)
+        path_vals: List[float] = []
+        for k in range(start_idx, end_idx + 1):
+            b = bars[k]
+            if side > 0 and b.low <= sl_px:
+                exit_px = sl_px * (ONE - fric)
+                net_r = float((exit_px - entry_px) / entry_px)
+                return max(-0.10, min(0.10, net_r))
+            if side < 0 and b.high >= sl_px:
+                exit_px = sl_px * (ONE + fric)
+                net_r = float((entry_px - exit_px) / entry_px)
+                return max(-0.10, min(0.10, net_r))
+            exit_px = b.close * (ONE - fric if side > 0 else ONE + fric)
+            net_r = float((exit_px - entry_px) / entry_px) if side > 0 else float((entry_px - exit_px) / entry_px)
+            path_vals.append(net_r * (0.96 ** (k - start_idx)))
+        if not path_vals:
+            return 0.0
+        return max(-0.10, min(0.10, sum(path_vals) / len(path_vals)))
+
     def generate_self_play_samples(
         self,
         net: AlphaPolicyValueNet,
         temperature: float = 0.004,
+        prior_weight: float = 0.25,
     ) -> List[SelfPlaySample]:
         """
         Runs AlphaZero multi-bar self-play trajectories strictly inside the TRAIN segment of all
-        real Binance crypto datasets, using bounded lookahead search to discover improved policy
-        targets across ALL 5 actions (HOLD, ENTER_LONG, ENTER_SHORT, SCALE_OUT, EXIT_FLAT).
+        real Binance crypto datasets, blending `net`'s current policy prior with bounded lookahead
+        search across ALL 5 actions (HOLD, ENTER_LONG, ENTER_SHORT, SCALE_OUT, EXIT_FLAT).
+        Uses unbiased expected-value Bellman backup (not optimistic max) and exact exit-once friction.
         """
         tag = os.environ.get("KRONOS_INSTANCE_TAG", "PC").strip().upper()
         if tag == "AWS":
             raise RuntimeError("PC_ONLY_ENFORCEMENT: AlphaZero Self-Play Gym is strictly blocked on AWS (Lesson #23).")
 
+        net.eval()
         samples: List[SelfPlaySample] = []
         fric = self.one_way_friction
+        alpha_prior = max(0.0, min(0.5, prior_weight))
 
         for sym, bars in self.datasets.items():
             feats = self.features[sym]
@@ -415,6 +464,9 @@ class AlphaZeroSelfPlayGym:
                     unr_atr = max(-3.0, min(3.0, raw_unr / atr_est))
 
                 state_vec = _inject_position_state(feats[t], float(pos_dir), unr_atr, bars_held, self.max_hold_bars)
+                with torch.no_grad():
+                    logits_t, _ = net.forward(torch.tensor([state_vec], dtype=torch.float32))
+                    raw_prior = F.softmax(logits_t, dim=-1)[0].tolist()
 
                 if pos_dir == 0:
                     # Legal actions when flat: {HOLD(0), ENTER_LONG(1), ENTER_SHORT(2)}
@@ -424,25 +476,34 @@ class AlphaZeroSelfPlayGym:
                     q_short = self._simulate_entry_rollout_value(bars, t, -1, train_end)
                     q_hold = 0.0
 
-                    logits_legal = [q_hold / temperature, q_long / temperature, q_short / temperature]
+                    qs = [q_hold, q_long, q_short]
+                    logits_legal = [q / temperature for q in qs]
                     m_log = max(logits_legal)
                     exps = [math.exp(v - m_log) for v in logits_legal]
                     s_exp = sum(exps)
-                    probs_5 = (exps[0] / s_exp, exps[1] / s_exp, exps[2] / s_exp, 0.0, 0.0)
-                    best_q = max(0.0, q_long, q_short)
-                    # Higher weight on decisive edge opportunities to prevent passive HOLD collapse
+                    q_probs = [e / s_exp for e in exps]
+
+                    # PUCT-style prior blend: mix current net legal prior with search Q-distribution
+                    p_legal = [raw_prior[0], raw_prior[1], raw_prior[2]]
+                    p_sum = max(1e-9, sum(p_legal))
+                    p_legal = [p / p_sum for p in p_legal]
+                    mixed = [(1.0 - alpha_prior) * qp + alpha_prior * pp for qp, pp in zip(q_probs, p_legal)]
+                    probs_5 = (mixed[0], mixed[1], mixed[2], 0.0, 0.0)
+
+                    # Unbiased Bellman backup (expected value under improved search policy, NOT optimistic max)
+                    expected_v = max(-0.10, min(0.10, sum(mp * qv for mp, qv in zip(mixed, qs))))
                     w = 2.0 if max(q_long, q_short) > 0.005 else 1.0
                     samples.append(
                         SelfPlaySample(
                             state_vector=state_vec,
                             target_probs=probs_5,
-                            target_value=best_q,
+                            target_value=expected_v,
                             weight=w,
                             legal_mask=(1.0, 1.0, 1.0, 0.0, 0.0),
                         )
                     )
 
-                    # Advance trajectory following AlphaZero search-guided move so we also visit in-position states!
+                    # Advance trajectory following AlphaZero search-guided move (visits in-position states too)
                     if q_long > 0.002 and q_long >= q_short:
                         pos_dir = 1
                         pos_size = ONE
@@ -455,30 +516,38 @@ class AlphaZeroSelfPlayGym:
                         bars_held = 1
                 else:
                     # Legal actions in position: {HOLD(0), SCALE_OUT(3), EXIT_FLAT(4)}
+                    sl_px = entry_px * (ONE - self.stop_loss_pct if pos_dir > 0 else ONE + self.stop_loss_pct)
                     exit_now_px = b_next.open * (ONE - fric if pos_dir > 0 else ONE + fric)
                     q_exit = float((exit_now_px - entry_px) / entry_px) if pos_dir > 0 else float((entry_px - exit_now_px) / entry_px)
-                    # Continuation value from holding through next H bars
-                    q_cont = self._simulate_entry_rollout_value(bars, t, pos_dir, train_end)
-                    q_hold_pos = q_exit + q_cont
+                    # EXACT continuation value keeping existing entry_px & sl_px (zero double-counted entry fee!)
+                    q_hold_pos = self._simulate_hold_continuation_value(bars, t, pos_dir, entry_px, sl_px, train_end)
                     q_scale = 0.5 * q_exit + 0.5 * q_hold_pos
 
-                    logits_pos = [q_hold_pos / temperature, q_scale / temperature, q_exit / temperature]
+                    qs_pos = [q_hold_pos, q_scale, q_exit]
+                    logits_pos = [q / temperature for q in qs_pos]
                     m_log = max(logits_pos)
                     exps = [math.exp(v - m_log) for v in logits_pos]
                     s_exp = sum(exps)
-                    probs_5 = (exps[0] / s_exp, 0.0, 0.0, exps[1] / s_exp, exps[2] / s_exp)
+                    q_probs_pos = [e / s_exp for e in exps]
+
+                    p_pos = [raw_prior[0], raw_prior[3], raw_prior[4]]
+                    p_pos_sum = max(1e-9, sum(p_pos))
+                    p_pos = [p / p_pos_sum for p in p_pos]
+                    mixed_pos = [(1.0 - alpha_prior) * qp + alpha_prior * pp for qp, pp in zip(q_probs_pos, p_pos)]
+                    probs_5 = (mixed_pos[0], 0.0, 0.0, mixed_pos[1], mixed_pos[2])
+
+                    expected_v_pos = max(-0.10, min(0.10, sum(mp * qv for mp, qv in zip(mixed_pos, qs_pos))))
                     samples.append(
                         SelfPlaySample(
                             state_vector=state_vec,
                             target_probs=probs_5,
-                            target_value=max(-0.10, min(0.10, max(q_exit, q_hold_pos))),
+                            target_value=expected_v_pos,
                             weight=1.5,
                             legal_mask=(1.0, 0.0, 0.0, 1.0, 1.0),
                         )
                     )
 
                     # Hard stop-loss or max hold check on bar t+1
-                    sl_px = entry_px * (ONE - self.stop_loss_pct if pos_dir > 0 else ONE + self.stop_loss_pct)
                     hit_sl = (pos_dir > 0 and b_next.low <= sl_px) or (pos_dir < 0 and b_next.high >= sl_px)
                     if hit_sl or bars_held >= self.max_hold_bars or q_exit > q_hold_pos + 0.002:
                         pos_dir = 0

@@ -14,9 +14,10 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 # Core Universe and Quarantined Roster per NEON Specification (Live Bleeders Purged Dec 10)
-NEON_CORE_UNIVERSE = ["BTCUSDT", "ETHUSDT", "LINKUSDT", "LTCUSDT", "1000SHIBUSDT"]
+NEON_CORE_UNIVERSE = ["BTCUSDT", "LINKUSDT", "LTCUSDT", "1000SHIBUSDT"]
 NEON_TRADFI_UNIVERSE = ["NVDAUSDT"]
 NEON_BLEED_BLOCKLIST = {
+    "ETHUSDT",       # PF 0.18 (-$1.684 post-Dec 10, 5/7 SL, hogged 50% of dispatches)
     "VETUSDT",       # 0W/4L (-$3.91) stale leaderboard micro-alt
     "SOLUSDT",       # PF 0.65 (-$2.72 all-time / -$3.28 post-Dec 6)
     "TQQQUSDT",      # 0W/2L (-$1.67) pre-market DOA
@@ -28,9 +29,10 @@ NEON_BLEED_BLOCKLIST = {
 }
 NEON_QUARANTINED_SYMBOLS = ["DOGEUSDT", "1000PEPEUSDT", "ADAUSDT", "SUIUSDT", "XRPUSDT"]
 
-# Prime Institutional UTC Liquidity Windows (13 high-alpha hours/day):
-# 03-04 Tokyo Momentum | 08-12 London Expansion | 16-21 NY Trend Crystallization
-NEON_ALPHA_UTC_HOURS = {3, 4, 8, 9, 10, 11, 12, 16, 17, 18, 19, 20, 21}
+# Empirical Institutional UTC Liquidity Windows (13 high-alpha hours/day from 221 live trades):
+# Removed bleed hours {8 (-$2.06), 17 (-$2.17), 18 (-$2.22)}; added proven trend hours {1 (+$2.74), 2 (+$2.83), 13 (+$2.61)}.
+# Strictly blocks NY Equities Open meatgrinder (14:00 UTC: -$4.40, 30% WR).
+NEON_ALPHA_UTC_HOURS = {1, 2, 3, 4, 9, 10, 11, 12, 13, 16, 19, 20, 21}
 
 DATA_DIR = os.path.join(os.getcwd(), "data")
 NEON_CONFIG_PATH = os.path.join(DATA_DIR, "neon_config.json")
@@ -38,25 +40,31 @@ LIVE_AUDIT_PATH = os.path.join(DATA_DIR, "live_audit_summary.json")
 
 DEFAULT_NEON_CONFIG: Dict[str, Any] = {
     "strategy_name": "NEON Regime-Adaptive Pullback-Resumption",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "enabled": True,
     "execution_mode": "MAKER_FIRST_LIMIT",
     "risk_per_trade_pct": 1.5,
     "max_leverage": 3.5,
     "max_concurrent_positions": 3,
-    "min_adx_14": 18,
+    "min_adx_14": 20,
+    "counter_trend_min_adx": 24,
+    "counter_trend_risk_scale": 0.35,
     "max_atr_extension": 2.2,
     "sl_atr_multiplier": 1.4,
     "min_noise_floor_sl_pct": 0.75,
-    "tp_r_multiple": 2.0,
-    "be_lock_r_multiple": 0.85,
-    "trail_start_r_multiple": 1.3,
-    "max_hold_hours": 12,
-    "sl_cooldown_minutes": 45,
+    "tp_r_multiple": 2.5,
+    "be_lock_r_multiple": 1.25,
+    "trail_start_r_multiple": 1.65,
+    "trail_atr_multiplier": 1.5,
+    "max_hold_hours": 18,
+    "sl_cooldown_minutes": 120,
+    "streak_lockout_losses": 2,
+    "streak_lockout_hours": 24,
     "session_gate_enabled": True,
     "allow_quarantined_symbols": False,
     "maker_fee_rate": 0.0002,
     "taker_fee_rate": 0.00045,
+    "slippage_bps": 2.0,
 }
 
 FALLBACK_PRICES: Dict[str, Dict[str, float]] = {
@@ -94,12 +102,14 @@ def save_neon_config(patch: Dict[str, Any]) -> Dict[str, Any]:
     current["risk_per_trade_pct"] = min(3.0, max(0.25, float(current.get("risk_per_trade_pct", 1.5))))
     current["max_leverage"] = min(10.0, max(1.0, float(current.get("max_leverage", 3.5))))
     current["max_concurrent_positions"] = min(5, max(1, int(round(float(current.get("max_concurrent_positions", 3))))))
-    current["min_adx_14"] = min(40.0, max(10.0, float(current.get("min_adx_14", 18))))
-    current["sl_cooldown_minutes"] = min(180, max(0, int(round(float(current.get("sl_cooldown_minutes", 45))))))
-    current["tp_r_multiple"] = min(4.0, max(1.2, float(current.get("tp_r_multiple", 2.0))))
+    current["min_adx_14"] = min(40.0, max(10.0, float(current.get("min_adx_14", 20))))
+    current["sl_cooldown_minutes"] = min(180, max(0, int(round(float(current.get("sl_cooldown_minutes", 120))))))
+    current["tp_r_multiple"] = min(4.0, max(1.2, float(current.get("tp_r_multiple", 2.5))))
     os.makedirs(os.path.dirname(NEON_CONFIG_PATH), exist_ok=True)
-    with open(NEON_CONFIG_PATH, "w", encoding="utf-8") as f:
+    tmp_path = f"{NEON_CONFIG_PATH}.{os.getpid()}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(current, f, indent=2)
+    os.replace(tmp_path, NEON_CONFIG_PATH)
     return current
 
 
@@ -308,7 +318,41 @@ def compute_bucket_metric(label: str, trades: List[Dict[str, Any]]) -> Dict[str,
     }
 
 
-def compute_live_forensic_audit() -> Dict[str, Any]:
+def get_neon_scan_universe(limit_dynamic: int = 10) -> List[str]:
+    """Return NEON's clean Tier-1 scan universe excluding bleed-blocklisted and quarantined symbols."""
+    cfg = load_neon_config()
+    base = list(NEON_CORE_UNIVERSE) + list(NEON_TRADFI_UNIVERSE)
+    out = [s for s in base if s not in NEON_BLEED_BLOCKLIST]
+    if cfg.get("allow_quarantined_symbols"):
+        for s in NEON_QUARANTINED_SYMBOLS:
+            if s not in out and s not in NEON_BLEED_BLOCKLIST:
+                out.append(s)
+    # Optionally enrich from Darwin EXECUTION_RING (read-only snapshot)
+    darwin_path = os.path.join(DATA_DIR, "darwin_arena_state.json")
+    if limit_dynamic > 0 and os.path.exists(darwin_path):
+        try:
+            with open(darwin_path, "r", encoding="utf-8") as f:
+                snap = json.load(f)
+            added = 0
+            for slot in (snap.get("slots") or []):
+                sym = str(slot.get("symbol") or "").upper()
+                if (
+                    sym
+                    and slot.get("stage") == "EXECUTION_RING"
+                    and sym not in out
+                    and sym not in NEON_BLEED_BLOCKLIST
+                    and sym not in NEON_QUARANTINED_SYMBOLS
+                ):
+                    out.append(sym)
+                    added += 1
+                    if added >= limit_dynamic:
+                        break
+        except Exception:
+            pass
+    return list(dict.fromkeys(out))
+
+
+def compute_live_forensic_audit(live_trades: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     raw_audit: Dict[str, Any] = {}
     if os.path.exists(LIVE_AUDIT_PATH):
         try:
@@ -319,7 +363,18 @@ def compute_live_forensic_audit() -> Dict[str, Any]:
 
     macro = [{**t, "_bucket": "MACRO"} for t in raw_audit.get("macro_trades", [])]
     scalp = [{**t, "_bucket": "SCALP"} for t in raw_audit.get("scalp_trades", [])]
-    all_trades = sorted(macro + scalp, key=lambda x: str(x.get("entry_time", "")))
+    extra_live = [
+        {
+            **t,
+            "_bucket": "LIVE",
+            "net_pnl": t.get("net_pnl", t.get("realized_pnl_usd", 0)),
+            "fee": t.get("fee", t.get("commission_usd", 0)),
+            "gross_pnl": t.get("gross_pnl", float(t.get("realized_pnl_usd", 0) or 0) + abs(float(t.get("commission_usd", 0) or 0))),
+        }
+        for t in (live_trades or [])
+        if isinstance(t, dict)
+    ]
+    all_trades = sorted(macro + scalp + extra_live, key=lambda x: str(x.get("entry_time", "")))
 
     core_set = set(NEON_CORE_UNIVERSE)
     last_sl_by_symbol: Dict[str, float] = {}
@@ -481,8 +536,10 @@ def evaluate_neon_universe(
         else:
             csv_file = os.path.join(DATA_DIR, f"binance_{sym}_1h.csv")
             candles = parse_csv_candles(csv_file)[-512:]
+        is_synthetic_fallback = False
         if len(candles) < 30:
-            # Generate synthetic series around current price for structural completeness
+            # Fail-closed guard: keep visual continuity for UI but NEVER approve trade entries on synthetic sine waves
+            is_synthetic_fallback = True
             candles = []
             for b in range(60):
                 drift = 1.0 + math.sin(b / 10.0) * 0.01
@@ -556,10 +613,15 @@ def evaluate_neon_universe(
         notional_d = min(max_notional_d, raw_notional_d, fat_finger_ceiling)
         qty_d = (notional_d / entry_d).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
 
-        est_maker_fee_d = notional_d * Decimal(str(float(cfg.get("maker_fee_rate", 0.0002)) * 2))
+        est_rt_cost_rate = (
+            Decimal(str(cfg.get("maker_fee_rate", 0.0002)))
+            + Decimal(str(cfg.get("taker_fee_rate", 0.00045)))
+            + (Decimal(str(cfg.get("slippage_bps", 2.0))) / Decimal("10000"))
+        )
+        est_maker_fee_d = notional_d * est_rt_cost_rate
         expected_gross_tp_d = notional_d * Decimal(str(tp_pct_val))
         fee_to_tp_pct = float((est_maker_fee_d / expected_gross_tp_d * Decimal("100")).quantize(Decimal("0.1"))) if expected_gross_tp_d > Decimal("0") else 100.0
-        g6 = g6_capacity and fee_to_tp_pct <= 15.0 and tp_pct_val >= 0.012
+        g6 = g6_capacity and fee_to_tp_pct <= 12.0 and tp_pct_val >= 0.015
 
         gates = [
             {"gate": "G1_LIQUIDITY", "passed": g1, "detail": "Tier-1 Core Book" if g1 else "Quarantined Noise Asset"},
@@ -567,21 +629,23 @@ def evaluate_neon_universe(
             {"gate": "G3_REGIME", "passed": g3, "detail": f"Aligned w/ Macro ({macro_regime})" if g3 else f"Counter-trend / Chop ({macro_regime})"},
             {"gate": "G4_ADX_EXT", "passed": g4, "detail": f"ADX {adx_val:.1f} (min {cfg.get('min_adx_14')}) · Ext {ext_atr:.2f}σ"},
             {"gate": "G5_PULLBACK", "passed": g5, "detail": "EMA9/21 Pullback Resumption Confirmed" if g5 else "Awaiting Pullback Touch & Close"},
-            {"gate": "G6_FEE_RISK", "passed": g6, "detail": f"Fee Drag {fee_to_tp_pct:.1f}% (<=15%) · Slots {open_position_count}/{cfg.get('max_concurrent_positions')}"},
+            {"gate": "G6_FEE_RISK", "passed": g6, "detail": f"RT Cost Drag {fee_to_tp_pct:.1f}% (<=12%) · Slots {open_position_count}/{cfg.get('max_concurrent_positions')}"},
         ]
 
         passed_count = sum(1 for g in gates if g["passed"])
         conviction_pct = int(round((passed_count / len(gates)) * 100))
-        approved = bool(cfg.get("enabled")) and (passed_count == len(gates)) and (cand_side != "FLAT")
+        approved = (not is_synthetic_fallback) and bool(cfg.get("enabled")) and (passed_count == len(gates)) and (cand_side != "FLAT")
         first_fail = next((g for g in gates if not g["passed"]), None)
 
         is_long = cand_side == "LONG"
         sl_price = entry_d - sl_dist_d if is_long else entry_d + sl_dist_d
         tp_price = entry_d + tp_dist_d if is_long else entry_d - tp_dist_d
-        be_dist = sl_dist_d * Decimal(str(cfg.get("be_lock_r_multiple", 0.85)))
-        trail_dist = sl_dist_d * Decimal(str(cfg.get("trail_start_r_multiple", 1.3)))
+        be_dist = sl_dist_d * Decimal(str(cfg.get("be_lock_r_multiple", 1.25)))
+        trail_dist = sl_dist_d * Decimal(str(cfg.get("trail_start_r_multiple", 1.65)))
         be_price = entry_d + be_dist if is_long else entry_d - be_dist
         trail_price = entry_d + trail_dist if is_long else entry_d - trail_dist
+        # Dynamic price tick precision prevents 3% rounding distortion on sub-cent symbols (1000SHIB/1000PEPE)
+        px_q = Decimal("0.000001") if entry_d < Decimal("0.10") else Decimal("0.0001")
 
         evaluations.append({
             "symbol": sym,
@@ -590,26 +654,26 @@ def evaluate_neon_universe(
             "side": cand_side,
             "approved": approved,
             "conviction_pct": conviction_pct,
-            "price": float(entry_d.quantize(Decimal("0.0001"))),
-            "vwap_24h": round(vwap24, 4),
-            "ema_9": round(e9[last_idx], 4),
-            "ema_21": round(e21[last_idx], 4),
-            "ema_55": round(e55[last_idx], 4),
+            "price": float(entry_d.quantize(px_q)),
+            "vwap_24h": round(vwap24, 6 if entry_d < Decimal("0.10") else 4),
+            "ema_9": round(e9[last_idx], 6 if entry_d < Decimal("0.10") else 4),
+            "ema_21": round(e21[last_idx], 6 if entry_d < Decimal("0.10") else 4),
+            "ema_55": round(e55[last_idx], 6 if entry_d < Decimal("0.10") else 4),
             "adx_14": round(adx_val, 1),
             "rsi_14": round(rsi_val, 1),
             "atr_14_pct": round(atr_pct, 2),
             "extension_atr": round(ext_atr, 2),
             "utc_hour": utc_hour,
             "session_window": session_window,
-            "veto_reason": None if approved else (f"{first_fail['gate']}: {first_fail['detail']}" if first_fail else "Standby"),
+            "veto_reason": None if approved else ("SYNTHETIC_CANDLES_BLOCKED" if is_synthetic_fallback else (f"{first_fail['gate']}: {first_fail['detail']}" if first_fail else "Standby")),
             "gates": gates,
             "ticket": {
                 "side": "BUY" if is_long else "SELL",
-                "entry_price": float(entry_d.quantize(Decimal("0.0001"))),
-                "stop_loss": float(sl_price.quantize(Decimal("0.0001"))),
-                "take_profit": float(tp_price.quantize(Decimal("0.0001"))),
-                "be_lock_price": float(be_price.quantize(Decimal("0.0001"))),
-                "trail_start_price": float(trail_price.quantize(Decimal("0.0001"))),
+                "entry_price": float(entry_d.quantize(px_q)),
+                "stop_loss": float(sl_price.quantize(px_q)),
+                "take_profit": float(tp_price.quantize(px_q)),
+                "be_lock_price": float(be_price.quantize(px_q)),
+                "trail_start_price": float(trail_price.quantize(px_q)),
                 "risk_pct": cfg.get("risk_per_trade_pct"),
                 "risk_usd": float(risk_usd_d.quantize(Decimal("0.01"))),
                 "notional_usd": float(notional_d.quantize(Decimal("0.01"))),
@@ -633,6 +697,74 @@ def evaluate_neon_universe(
         "approved_signals": [e for e in evaluations if e["approved"]],
         "evaluations": evaluations,
     }
+
+
+def evaluate_neon_v2_conviction(
+    side: str,
+    macro_regime: str,
+    adx_14: float,
+    tp_distance_pct: Decimal,
+    cfg: Dict[str, Any],
+    consecutive_losses: int = 0,
+    minutes_since_last_loss: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    NEON v2.0 Institutional Conviction & Anti-Revenge Gate (Strict Decimal Math):
+      1. Escalating Cooldown: 1 loss -> 120m cooldown; >=2 consecutive losses -> 24h lockout.
+      2. Real Fee-to-Target Tax Gate: rejects trades where real RT friction (>8.5 bps) > 12% of TP move.
+      3. Macro-Alignment Risk Scaling: full 1.00x with macro trend; 0.35x scout (ADX >= 24) counter-trend.
+    """
+    side_u = str(side or "FLAT").upper()
+    macro_u = str(macro_regime or "CHOP").upper()
+    base_cd = float(cfg.get("sl_cooldown_minutes", 120))
+    streak_n = int(cfg.get("streak_lockout_losses", 2))
+    lockout_min = float(cfg.get("streak_lockout_hours", 24)) * 60.0
+
+    if minutes_since_last_loss is not None:
+        if consecutive_losses >= streak_n and minutes_since_last_loss < lockout_min:
+            return {
+                "allowed": False,
+                "risk_scale": Decimal("0"),
+                "reason": f"STREAK_LOCKOUT({consecutive_losses}L,{minutes_since_last_loss:.0f}m<{lockout_min:.0f}m)",
+            }
+        if consecutive_losses >= 1 and minutes_since_last_loss < base_cd:
+            return {
+                "allowed": False,
+                "risk_scale": Decimal("0"),
+                "reason": f"ANTI_REVENGE_COOLDOWN({minutes_since_last_loss:.0f}m<{base_cd:.0f}m)",
+            }
+
+    rt_cost_rate = (
+        Decimal(str(cfg.get("maker_fee_rate", 0.0002)))
+        + Decimal(str(cfg.get("taker_fee_rate", 0.00045)))
+        + (Decimal(str(cfg.get("slippage_bps", 2.0))) / Decimal("10000"))
+    )
+    if tp_distance_pct <= Decimal("0"):
+        return {"allowed": False, "risk_scale": Decimal("0"), "reason": "INVALID_TP_DISTANCE"}
+    cost_ratio_pct = (rt_cost_rate / tp_distance_pct * Decimal("100")).quantize(Decimal("0.1"))
+    if cost_ratio_pct > Decimal("12.0"):
+        return {
+            "allowed": False,
+            "risk_scale": Decimal("0"),
+            "reason": f"FEE_TAX_TOO_HIGH({cost_ratio_pct}%>12.0%)",
+        }
+
+    is_counter = (
+        (side_u == "LONG" and "BEAR" in macro_u)
+        or (side_u == "SHORT" and "BULL" in macro_u)
+    )
+    if is_counter:
+        ct_min_adx = float(cfg.get("counter_trend_min_adx", 24.0))
+        if adx_14 < ct_min_adx:
+            return {
+                "allowed": False,
+                "risk_scale": Decimal("0"),
+                "reason": f"COUNTER_TREND_WEAK_ADX({adx_14:.1f}<{ct_min_adx:.1f})",
+            }
+        scale = Decimal(str(cfg.get("counter_trend_risk_scale", 0.35)))
+        return {"allowed": True, "risk_scale": scale, "reason": "COUNTER_TREND_SCOUT_35PCT", "cost_ratio_pct": str(cost_ratio_pct)}
+
+    return {"allowed": True, "risk_scale": Decimal("1.00"), "reason": "MACRO_ALIGNED_FULL", "cost_ratio_pct": str(cost_ratio_pct)}
 
 
 # ============================================================================
@@ -687,6 +819,7 @@ def run_neon_backtest(
     total_gross = Decimal("0")
     total_fees = Decimal("0")
     last_sl_idx = -999
+    consec_losses = 0
 
     pos: Optional[Dict[str, Any]] = None
     trades: List[Dict[str, Any]] = []
@@ -706,14 +839,7 @@ def run_neon_backtest(
             adv = c["low"] if is_long else c["high"]
             fav_r = (fav - pos["entry"]) / pos["risk_dist"] if is_long else (pos["entry"] - fav) / pos["risk_dist"]
 
-            if fav_r >= float(cfg.get("be_lock_r_multiple", 0.85)) and not pos["be_locked"]:
-                pos["be_locked"] = True
-                pos["sl"] = pos["entry"] * 1.0012 if is_long else pos["entry"] * 0.9988
-
-            if fav_r >= float(cfg.get("trail_start_r_multiple", 1.3)):
-                trail_sl = fav - 1.0 * a14[i] if is_long else fav + 1.0 * a14[i]
-                pos["sl"] = max(pos["sl"], trail_sl) if is_long else min(pos["sl"], trail_sl)
-
+            # Conservative zero-lookahead order: evaluate existing SL/TP FIRST before ratcheting trail for bar i+1
             exit_px = None
             reason = ""
             is_maker_exit = False
@@ -723,11 +849,21 @@ def run_neon_backtest(
                 reason = "NEON_RATCHET_PROFIT" if pos["be_locked"] else "STOP_LOSS"
             elif (is_long and fav >= pos["tp"]) or (not is_long and fav <= pos["tp"]):
                 exit_px = pos["tp"]
-                reason = "TP_2R_TARGET"
+                reason = "TP_TARGET"
                 is_maker_exit = True
-            elif (i - pos["entry_idx"]) >= int(cfg.get("max_hold_hours", 12)):
+            elif (i - pos["entry_idx"]) >= int(cfg.get("max_hold_hours", 18)):
                 exit_px = c["close"]
-                reason = "TIME_SWEEP_12H"
+                reason = "TIME_SWEEP"
+
+            if exit_px is None:
+                if fav_r >= float(cfg.get("be_lock_r_multiple", 1.25)) and not pos["be_locked"]:
+                    pos["be_locked"] = True
+                    # Fee-aware true breakeven (covers ~10 bps RT cost + buffer)
+                    pos["sl"] = pos["entry"] * 1.0014 if is_long else pos["entry"] * 0.9986
+                if fav_r >= float(cfg.get("trail_start_r_multiple", 1.65)):
+                    trail_mult = float(cfg.get("trail_atr_multiplier", 1.5))
+                    trail_sl = fav - trail_mult * a14[i] if is_long else fav + trail_mult * a14[i]
+                    pos["sl"] = max(pos["sl"], trail_sl) if is_long else min(pos["sl"], trail_sl)
 
             if exit_px is not None:
                 entry_d = Decimal(str(pos["entry"]))
@@ -735,7 +871,9 @@ def run_neon_backtest(
                 gross = (exit_d - entry_d) * pos["qty"] if is_long else (entry_d - exit_d) * pos["qty"]
                 exit_fee_rate = Decimal(str(cfg.get("maker_fee_rate", 0.0002))) if is_maker_exit else Decimal(str(cfg.get("taker_fee_rate", 0.00045)))
                 exit_fee = exit_d * pos["qty"] * exit_fee_rate
-                trade_fee = pos["entry_fee"] + exit_fee
+                slip_rate = Decimal("0") if is_maker_exit else (Decimal(str(cfg.get("slippage_bps", 2.0))) / Decimal("10000"))
+                exit_slip = exit_d * pos["qty"] * slip_rate
+                trade_fee = pos["entry_fee"] + exit_fee + exit_slip
                 net = gross - trade_fee
 
                 total_gross += gross
@@ -750,10 +888,13 @@ def run_neon_backtest(
                 if net > Decimal("0"):
                     wins += 1
                     gross_win += net
+                    pos_consec = 0
                 else:
                     losses += 1
                     gross_loss += abs(net)
                     last_sl_idx = i
+                    pos_consec = consec_losses + 1
+                consec_losses = pos_consec
 
                 trades.append({
                     "entry_time": pos["entry_time"],
@@ -771,13 +912,17 @@ def run_neon_backtest(
                 pos = None
             continue
 
-        # Entry logic
+        # Entry logic with v2.0 anti-revenge escalating cooldown (2 consecutive losses -> 24h lockout)
         if cfg.get("session_gate_enabled") and (utc_hour not in NEON_ALPHA_UTC_HOURS):
             continue
-        cd_bars = max(1, int(round(float(cfg.get("sl_cooldown_minutes", 45)) / 60.0)))
+        streak_n = int(cfg.get("streak_lockout_losses", 2))
+        if consec_losses >= streak_n:
+            cd_bars = int(cfg.get("streak_lockout_hours", 24))
+        else:
+            cd_bars = max(1, int(round(float(cfg.get("sl_cooldown_minutes", 120)) / 60.0)))
         if (i - last_sl_idx) < cd_bars:
             continue
-        if x14[i] < float(cfg.get("min_adx_14", 18)):
+        if x14[i] < float(cfg.get("min_adx_14", 20)):
             continue
 
         vwap24 = calc_rolling_vwap(candles, i, 24)

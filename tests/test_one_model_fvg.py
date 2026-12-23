@@ -58,10 +58,16 @@ def test_exact_video_replay_bullish_chain_with_daily_sl_adjustment(tmp_path):
     -> 1D BISI forms pre-fill -> SL shifts below 1D BISI + TP recalculates to 2R + size resizes
     -> entry tagged -> 2R hit -> logged to unified_trade_ledger with attribution tags.
     """
+    from bots.kronos_signal_worker import AphaPolicyGate
     db_path = str(tmp_path / "utl_video_replay.db")
     ledger = UnifiedLedgerWriter(db_path=db_path, start_async_worker=False)
     cfg = StrategyConfig(strict_video_mode=True, risk_pct=Decimal("0.01"), sl_buffer=Decimal("0"))
-    worker = OneModelWorker(ledger=ledger, config=cfg, account_equity=Decimal("10000"))
+    worker = OneModelWorker(
+        ledger=ledger,
+        config=cfg,
+        policy_gate=AphaPolicyGate(state_path=str(tmp_path / "empty_apha.json")),
+        account_equity=Decimal("10000"),
+    )
 
     # Step 1: 1M BISI [90, 100] mitigated by 1M candle tapping 95 and closing 102
     htf_fvg = _fvg("1M_BISI_1", "1M", Bias.BULLISH, 1, "90", "100")
@@ -137,8 +143,13 @@ def test_exact_video_replay_bullish_chain_with_daily_sl_adjustment(tmp_path):
 
 def test_path_a_direct_entry_and_single_setup_lock(tmp_path):
     """Path A (1D FVG) triggers immediately and locks out Path B until closed."""
+    from bots.kronos_signal_worker import AphaPolicyGate
     ledger = UnifiedLedgerWriter(db_path=str(tmp_path / "utl_path_a.db"), start_async_worker=False)
-    worker = OneModelWorker(ledger=ledger, config=StrategyConfig(strict_video_mode=True))
+    worker = OneModelWorker(
+        ledger=ledger,
+        config=StrategyConfig(strict_video_mode=True),
+        policy_gate=AphaPolicyGate(state_path=str(tmp_path / "empty_apha.json")),
+    )
 
     htf_fvg = _fvg("1M_BISI_1", "1M", Bias.BULLISH, 1, "90", "100")
     worker.step_htf("ETHUSDT", _c(2, "101", "103", "95", "102"), candidate_htf_fvg=htf_fvg)
@@ -160,8 +171,13 @@ def test_path_a_direct_entry_and_single_setup_lock(tmp_path):
 
 def test_prefill_2r_cancellation(tmp_path):
     """Cancel pending limit order immediately if price reaches 2R TP before filling."""
+    from bots.kronos_signal_worker import AphaPolicyGate
     ledger = UnifiedLedgerWriter(db_path=str(tmp_path / "utl_prefill.db"), start_async_worker=False)
-    worker = OneModelWorker(ledger=ledger, config=StrategyConfig(strict_video_mode=True))
+    worker = OneModelWorker(
+        ledger=ledger,
+        config=StrategyConfig(strict_video_mode=True),
+        policy_gate=AphaPolicyGate(state_path=str(tmp_path / "empty_apha.json")),
+    )
 
     htf_fvg = _fvg("1M_BISI_1", "1M", Bias.BULLISH, 1, "90", "100")
     worker.step_htf("SOLUSDT", _c(2, "101", "103", "95", "102"), candidate_htf_fvg=htf_fvg)
@@ -278,8 +294,13 @@ def test_vectorized_fvg_and_swing_detector():
 
 def test_same_bar_fill_and_sl_stop_out_conservative(tmp_path):
     """Flaw fix: if a single bar fills a limit entry AND crashes through SL, close at SL immediately."""
+    from bots.kronos_signal_worker import AphaPolicyGate
     ledger = UnifiedLedgerWriter(db_path=str(tmp_path / "utl_samebar.db"), start_async_worker=False)
-    worker = OneModelWorker(ledger=ledger, config=StrategyConfig(strict_video_mode=True))
+    worker = OneModelWorker(
+        ledger=ledger,
+        config=StrategyConfig(strict_video_mode=True),
+        policy_gate=AphaPolicyGate(state_path=str(tmp_path / "empty_apha.json")),
+    )
 
     htf_fvg = _fvg("1M_BISI_1", "1M", Bias.BULLISH, 1, "90", "100")
     worker.step_htf("BTCUSDT", _c(2, "101", "103", "95", "102"), candidate_htf_fvg=htf_fvg)

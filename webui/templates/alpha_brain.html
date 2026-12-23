@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>KRONOS // #alpha-brain — Autonomous Intelligence</title>
-  <link rel="stylesheet" href="/static/css/alpha_brain.css" />
+  <link rel="stylesheet" href="/static/css/alpha_brain.css?v=20261223b" />
 </head>
 <body id="alpha-brain">
   <header class="alpha-header">
@@ -41,6 +41,26 @@
   </section>
 
   <main class="quad-grid">
+    <!-- HERO: ALPHA Neural Octopus Radar (Adapted from Stalking Tiger Dynamic Tentacle Engine) -->
+    <section class="card" id="q0-octopus-radar" style="grid-column: 1 / -1;">
+      <div class="card-head">
+        <h2>0. ALPHA Neural Octopus Radar — Live Sleeve-1 Tentacles, Synaptic Allocation &amp; Bleeder Quarantine</h2>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" id="alphaOctoAudio" class="octo-ctrl-btn">🔇 Muted</button>
+          <button type="button" id="alphaOctoZoomOut" class="octo-ctrl-btn" title="Zoom Out">&minus;</button>
+          <span id="alphaOctoZoom" style="font-size:11px;color:#94a3b8;min-width:38px;text-align:center;">100%</span>
+          <button type="button" id="alphaOctoZoomIn" class="octo-ctrl-btn" title="Zoom In">+</button>
+          <button type="button" id="alphaOctoReset" class="octo-ctrl-btn">Reset</button>
+        </div>
+      </div>
+      <div class="alpha-octopus-wrap">
+        <canvas id="alphaOctopusCanvas"></canvas>
+      </div>
+      <div id="alphaOctoInspector" class="alpha-octopus-inspector">
+        <span style="color:#e879f9;font-weight:700;">🧠 ALPHA OCTOPUS CORE</span> · Syncing live tentacles &amp; positions...
+      </div>
+    </section>
+
     <!-- QUADRANT 1: Learning Curve & ELO -->
     <section class="card" id="q1-elo">
       <div class="card-head">
@@ -138,8 +158,119 @@
       </div>
       <div id="ctrl-toast" class="ctrl-toast"></div>
     </section>
+
+    <!-- QUADRANT 5: 24/7 Sovereign Learner & Mistake Taxonomy -->
+    <section class="card" id="q5-sovereign">
+      <div class="card-head">
+        <h2>5. 24/7 Sovereign Learner (Bayesian Memory &amp; Mistakes)</h2>
+        <span class="metric-tag" id="sov-learned-badge">0 trades learned</span>
+      </div>
+      <div class="provider-grid">
+        <div class="provider-box">
+          <h3>Direction Bias &amp; Mistakes</h3>
+          <div class="kv"><span>LONG Bias</span><strong id="sov-long-bias">—</strong></div>
+          <div class="kv"><span>SHORT Bias</span><strong id="sov-short-bias">—</strong></div>
+          <div id="sov-mistakes-list" style="margin-top:8px;font-size:12px;color:#94a3b8;line-height:1.5;">—</div>
+        </div>
+        <div class="provider-box">
+          <h3>Symbol Risk Weights</h3>
+          <div class="kv"><span>Top Earners</span><strong id="sov-top-syms" style="color:#34d399;">—</strong></div>
+          <div class="kv"><span>Bleeders (Throttled)</span><strong id="sov-bleed-syms" style="color:#f87171;">—</strong></div>
+          <div id="sov-recent-lessons" style="margin-top:8px;font-size:11px;color:#94a3b8;line-height:1.45;">—</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- QUADRANT 6: Sleeve 1 (20d/30d/40d Vol-Scaled Donchian Paper Portfolio) -->
+    <section class="card" id="q6-sleeve1">
+      <div class="card-head">
+        <h2>6. Sleeve 1 — Vol-Scaled Trend (24/7 Realistic Paper)</h2>
+        <span class="metric-tag" id="s1-equity-badge">$200.00 (0.00%)</span>
+      </div>
+      <div class="provider-grid" style="margin-bottom:8px;">
+        <div class="provider-box">
+          <div class="kv"><span>MTM Equity / DD</span><strong id="s1-mtm-dd">—</strong></div>
+          <div class="kv"><span>Open / Closed</span><strong id="s1-counts">—</strong></div>
+        </div>
+        <div class="provider-box">
+          <div class="kv"><span>Fees + Slippage</span><strong id="s1-fees">—</strong></div>
+          <div class="kv"><span>Funding Drag</span><strong id="s1-fund">—</strong></div>
+        </div>
+      </div>
+      <div id="s1-genome-box" style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-family:monospace;font-size:11.5px;color:#e2e8f0;line-height:1.5;">
+        <div><span style="color:#e879f9;font-weight:700;">DYNAMIC GENOME:</span> <span id="s1-genome-formula">Syncing active winning genome...</span></div>
+        <div id="s1-genome-canary" style="color:#94a3b8;font-size:11px;">Canary Self-Rewrite: Standby (2-fold Purged OOS Gate)</div>
+      </div>
+      <div id="s1-signals-table" style="font-family:monospace;font-size:11.5px;color:#cbd5e1;line-height:1.55;">Awaiting Sleeve 1 signals...</div>
+    </section>
+
+    <!-- QUADRANT 7: Counterfactual Shadow Audit & Promotion Gate -->
+    <section class="card" id="q7-shadow-audit" style="grid-column: 1 / -1;">
+      <div class="card-head">
+        <h2>7. Counterfactual Shadow Audit &amp; Canary Promotion Gate (Raw vs. Alpha-Weighted)</h2>
+        <span class="metric-tag" id="sa-gate-badge">INSUFFICIENT_SAMPLE (0/30)</span>
+      </div>
+      <div class="provider-grid" style="margin-bottom:10px;">
+        <div class="provider-box">
+          <h3>Track A — Recorded Forward Gate (Live Proof)</h3>
+          <div style="background:#0f172a;border:1px solid #1e293b;border-radius:6px;height:8px;overflow:hidden;margin:6px 0 8px;">
+            <div id="sa-fwd-progress-bar" style="height:100%;width:0%;background:#38bdf8;transition:width 0.3s ease;"></div>
+          </div>
+          <div class="kv"><span>Forward Sample</span><strong id="sa-fwd-sample">0 / 30 trades</strong></div>
+          <div class="kv"><span>Raw &rarr; Alpha PnL</span><strong id="sa-fwd-pnl">$0.00 &rarr; $0.00 (Δ $0.00)</strong></div>
+          <div class="kv"><span>Raw &rarr; Alpha PF / DD</span><strong id="sa-fwd-pf">0.00 &rarr; 0.00 | DD $0.00</strong></div>
+          <div class="kv"><span>Vetoes (Saved)</span><strong id="sa-fwd-veto">0 ($0.00)</strong></div>
+          <div id="sa-fwd-reasons" style="margin-top:6px;font-size:11.5px;color:#94a3b8;">Awaiting forward OOS closed trades...</div>
+        </div>
+        <div class="provider-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+            <h3 style="margin:0;">Track B — Causal Walk-Forward Replay</h3>
+            <label style="font-size:11px;color:#94a3b8;display:flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="sa-excl-blowups" checked />
+              <span>Exclude legacy &gt;$1k blowups</span>
+            </label>
+          </div>
+          <div class="kv"><span>Replay Sample / Gate</span><strong id="sa-wf-sample">—</strong></div>
+          <div class="kv"><span>Raw &rarr; Alpha PnL</span><strong id="sa-wf-pnl">—</strong></div>
+          <div class="kv"><span>Raw &rarr; Alpha PF</span><strong id="sa-wf-pf">—</strong></div>
+          <div class="kv"><span>MaxDD Reduction</span><strong id="sa-wf-dd">—</strong></div>
+          <div class="kv"><span>Vetoes Saved / Boost Δ</span><strong id="sa-wf-veto">—</strong></div>
+        </div>
+      </div>
+      <div id="sa-bot-table" style="font-family:monospace;font-size:11.5px;color:#cbd5e1;line-height:1.55;overflow-x:auto;">Loading counterfactual shadow audit...</div>
+    </section>
+
+    <!-- QUADRANT 8: ALPHA Own Paper Trade Ledger (Strictly Alpha's Own Trades Only) -->
+    <section class="card" id="q8-alpha-paper-trades" style="grid-column: 1 / -1;">
+      <div class="card-head">
+        <h2>8. ALPHA Own Paper Trade Ledger (Alpha-Only Performance)</h2>
+        <span class="metric-tag" id="alpha-paper-trades-badge">0 Open · 0 Closed · WR 0.00%</span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-family:monospace;font-size:11.5px;color:#cbd5e1;">
+          <thead>
+            <tr style="border-bottom:1px solid #334155;text-align:left;color:#94a3b8;">
+              <th style="padding:6px 8px;">Status</th>
+              <th style="padding:6px 8px;">Symbol</th>
+              <th style="padding:6px 8px;">Side</th>
+              <th style="padding:6px 8px;text-align:right;">Entry</th>
+              <th style="padding:6px 8px;text-align:right;">Current / Exit</th>
+              <th style="padding:6px 8px;text-align:right;">Stop Loss</th>
+              <th style="padding:6px 8px;text-align:right;">Notional</th>
+              <th style="padding:6px 8px;text-align:right;">Alpha Mult</th>
+              <th style="padding:6px 8px;text-align:right;">Net PnL ($)</th>
+              <th style="padding:6px 8px;">Reason / Timestamp (UTC)</th>
+            </tr>
+          </thead>
+          <tbody id="alpha-paper-trades-body">
+            <tr><td colspan="10" style="padding:10px 8px;color:#94a3b8;">Loading ALPHA paper trades...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
-  <script src="/static/js/alpha_brain.js"></script>
+  <script src="/static/js/alpha_octopus_radar.js?v=20261223b"></script>
+  <script src="/static/js/alpha_brain.js?v=20261223b"></script>
 </body>
 </html>

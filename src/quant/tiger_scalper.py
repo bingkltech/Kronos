@@ -122,14 +122,14 @@ class TigerExecutionEngine:
     def calculate_volatility_parity_sizing(
         self,
         entry_price: Decimal,
-        sl_price: Decimal
+        sl_price: Decimal,
+        symbol: Optional[str] = None,
     ) -> Tuple[Decimal, Decimal]:
         """
         Calculates position notional and contract quantity based on strict dollar risk parity.
         Risk = Notional * Stop_Loss_Pct.
         Therefore: Notional = Target_Risk_USD / Stop_Loss_Pct.
-        Returns:
-            (notional_usd, quantity)
+        Uses per-symbol exchange LOT_SIZE precision when symbol is provided.
         """
         if entry_price <= Decimal("0") or sl_price <= Decimal("0"):
             return self.cfg.brackets.min_notional_usd, Decimal("0")
@@ -146,7 +146,15 @@ class TigerExecutionEngine:
             self.cfg.brackets.min_notional_usd,
             min(self.cfg.brackets.max_notional_usd, raw_notional)
         )
-        qty = (clamped_notional / entry_price).quantize(Decimal("0.001"))
+        raw_qty = clamped_notional / entry_price
+        if symbol:
+            from src.quant.config import ALL_SUPPORTED_SYMBOLS
+            sym_cfg = ALL_SUPPORTED_SYMBOLS.get(symbol.upper())
+            if sym_cfg is not None:
+                qty = sym_cfg.quantize_quantity(raw_qty)
+                actual_notional = (qty * entry_price).quantize(Decimal("0.01"))
+                return actual_notional, qty
+        qty = raw_qty.quantize(Decimal("0.001"))
         return clamped_notional, qty
 
     def is_paused(self, current_time_utc: datetime.datetime) -> bool:

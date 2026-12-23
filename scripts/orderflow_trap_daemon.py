@@ -126,12 +126,37 @@ def write_status_heartbeat(
     os.replace(tmp, status_path)
 
 
+def _load_b12_seen(path: str) -> Dict[str, str]:
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        return {str(k).upper(): str(v) for k, v in (raw or {}).items() if v}
+    except Exception:
+        return {}
+
+
+def _save_b12_seen(path: str, seen: Dict[str, str]) -> None:
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        tmp = f"{path}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(seen, f, indent=2)
+        os.replace(tmp, path)
+    except Exception as exc:
+        logger.debug("BOT-12 watermark save notice: %s", exc)
+
+
 def run_cycle(
     worker: OrderflowTrapWorker,
     fetcher: Callable[[str, int], pd.DataFrame] = fetch_5m_klines,
     fallback_symbols: Optional[List[str]] = None,
+    watermark_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Run one ultra-light O(1) Darwin-routed 5m cycle (max 3 unique symbols, read-only Futures API)."""
+    """Run one ultra-light O(1) Darwin-routed 5m cycle (closed bars only, persistent watermark)."""
+    if watermark_path and not worker._last_bar_ts:
+        worker._last_bar_ts.update(_load_b12_seen(watermark_path))
     symbols = worker.get_darwin_assets(
         fallback_symbols or ["ENAUSDT", "AAVEUSDT", "ORDIUSDT"],
         exclude_symbols=BOT07_BASKET_EXCLUDE,
@@ -140,7 +165,9 @@ def run_cycle(
     errors: Dict[str, str] = {}
     for sym in symbols:
         try:
-            df_5m = fetcher(sym, 60)
+            df_raw = fetcher(sym, 60)
+            # Strip forming unclosed 5m bar to prevent intra-bar repainting/lookahead
+            df_5m = df_raw.iloc[:-1].reset_index(drop=True) if len(df_raw) > 8 else df_raw
             events = worker.step_incremental_df(sym, df_5m)
             total_events += len(events)
         except Exception as exc:
@@ -150,6 +177,8 @@ def run_cycle(
                 logger.error("Binance rate limit guard triggered — halting cycle for 120s backoff.")
                 time.sleep(120)
                 break
+    if watermark_path:
+        _save_b12_seen(watermark_path, worker._last_bar_ts)
     return {"symbols": symbols, "events": total_events, "errors": errors}
 
 
@@ -160,6 +189,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--poll-sec", type=int, default=60, help="Seconds between 24/7 scan cycles (default 60s)")
     parser.add_argument("--once", action="store_true", help="Run a single cycle and exit")
     parser.add_argument("--status-path", default=os.path.join(PROJECT_ROOT, "logs", "bot12_orderflow_status.json"))
+    parser.add_argument("--watermark-path", default=os.path.join(PROJECT_ROOT, "logs", "bot12_last_seen.json"))
     return parser.parse_args(argv)
 
 
@@ -183,7 +213,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         while not stop_flag["stop"]:
             cycle += 1
-            res = run_cycle(worker)
+            res = run_cycle(worker, watermark_path=args.watermark_path)
             write_status_heartbeat(args.status_path, worker, res["symbols"], cycle, res["events"])
             logger.info("Cycle #%d complete | symbols=%s | events=%d | errors=%d", cycle, res["symbols"], res["events"], len(res["errors"]))
             if args.once:

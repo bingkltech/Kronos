@@ -137,12 +137,14 @@ class StormProtocolManager:
             logger.debug("Failed loading storm state: %s", e)
 
     def _save_state(self, current_time_utc: Optional[datetime.datetime] = None) -> None:
-        """Persists active storm state to disk for cross-process synchronization."""
+        """Atomically persists active storm state to disk for cross-process synchronization."""
         try:
             os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
             status = self.get_status(current_time_utc)
-            with open(self.state_file, "w", encoding="utf-8") as f:
+            tmp_path = f"{self.state_file}.{os.getpid()}.tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(status.to_dict(), f, indent=2)
+            os.replace(tmp_path, self.state_file)
         except Exception as e:
             logger.debug("Failed saving storm state: %s", e)
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime
 from decimal import Decimal
+import hashlib
 import json
 import logging
 import os
@@ -114,6 +115,7 @@ class OrderflowTrapWorker:
         fees: Decimal,
         net_pnl: Decimal,
         net_pnl_pct: Decimal,
+        slippage_usd: Decimal = ZERO,
     ) -> None:
         if not self.jsonl_ledger_path:
             return
@@ -135,8 +137,8 @@ class OrderflowTrapWorker:
                 "quantity": str(setup.position_size),
                 "notional_usd": str(notional),
                 "fee_usd": str(fees),
-                "slippage_usd": "0",
-                "gross_pnl_usd": str((net_pnl + fees).quantize(Decimal("0.000001"))),
+                "slippage_usd": str(slippage_usd),
+                "gross_pnl_usd": str((net_pnl + fees + slippage_usd).quantize(Decimal("0.000001"))),
                 "realized_pnl_usd": str(net_pnl),
                 "return_pct": str((net_pnl_pct * Decimal("100")).quantize(Decimal("0.0001"))),
                 "outcome": outcome,
@@ -154,12 +156,62 @@ class OrderflowTrapWorker:
 
     def _emit_closed_trade(self, fsm: OrderflowFSM, setup: OrderflowSetup, exit_event: str, regime: str) -> str:
         fees, net_pnl, net_pnl_pct = fsm.compute_trade_pnl(setup, self.account_equity)
-        self.account_equity = (self.account_equity + net_pnl).quantize(Decimal("0.000001"))
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        ts_open = setup.opened_at or now_iso
+        ts_close = setup.closed_at or now_iso
+        funding_usd = ZERO
+        try:
+            from src.quant.execution_realism import compute_funding_drag_usd
+            dt_open = datetime.datetime.fromisoformat(str(ts_open).replace("Z", "+00:00"))
+            dt_close = datetime.datetime.fromisoformat(str(ts_close).replace("Z", "+00:00"))
+            hrs_held = Decimal(str(round(max(0.0, (dt_close - dt_open).total_seconds() / 3600.0), 4)))
+            if hrs_held >= Decimal("0.25"):
+                notional_est = setup.entry_price * setup.position_size
+                funding_usd = compute_funding_drag_usd(notional_est, setup.mode.side, hrs_held, setup.symbol)
+                if funding_usd != ZERO:
+                    prev_eq = self.account_equity
+                    net_pnl = (net_pnl - funding_usd).quantize(Decimal("0.000001"))
+                    if prev_eq > ZERO:
+                        net_pnl_pct = (net_pnl / prev_eq).quantize(Decimal("0.000001"))
+        except Exception:
+            funding_usd = ZERO
+        self.account_equity = max(ZERO, (self.account_equity + net_pnl).quantize(Decimal("0.000001")))
+        dedup_key = f"{self.bot_id}|{setup.symbol}|{setup.mode.value}|{setup.mode.side}|{ts_open}|{ts_close}"
+        det_trade_id = "OF-" + hashlib.sha256(dedup_key.encode("utf-8")).hexdigest()[:20]
+        slip_sides = Decimal("1") if exit_event == "CLOSED_TP" else Decimal("2")
+        slippage_usd = (
+            ((setup.entry_price + setup.exit_price) / Decimal("2"))
+            * setup.position_size
+            * (self.config.slippage_bps / Decimal("10000"))
+            * slip_sides
+        ).quantize(Decimal("0.000001"))
+        # Advisory / shadow consultation of 24/7 AlphaSovereignLearner (zero execution impact)
+        alpha_shadow_mult = "1.0000"
+        alpha_shadow_verdict = "UNAVAILABLE"
+        try:
+            from src.quant.alpha.sovereign_learner import AlphaSovereignLearner, compute_btc_macro_regime
+            _entry_hr: Optional[int] = None
+            try:
+                _entry_hr = datetime.datetime.fromisoformat(str(ts_open).replace("Z", "+00:00")).hour
+            except Exception:
+                _entry_hr = None
+            _sov = AlphaSovereignLearner()
+            _alloc = _sov.recommend_risk_multiplier(
+                self.bot_id,
+                setup.mode.value,
+                setup.symbol,
+                setup.mode.side,
+                utc_hour=_entry_hr,
+                macro_regime=compute_btc_macro_regime(),
+            )
+            alpha_shadow_mult = str(_alloc.get("multiplier", "1.0000"))
+            alpha_shadow_verdict = str(_alloc.get("verdict", "NEUTRAL"))
+        except Exception:
+            pass
         trade_rec = {
-            "trade_id": setup.setup_id or str(uuid.uuid4()),
-            "timestamp_open": setup.opened_at or now_iso,
-            "timestamp_close": setup.closed_at or now_iso,
+            "trade_id": det_trade_id,
+            "timestamp_open": ts_open,
+            "timestamp_close": ts_close,
             "bot_id": self.bot_id,
             "mode": self.mode,
             "strategy_tag": setup.mode.value,
@@ -169,7 +221,7 @@ class OrderflowTrapWorker:
             "exit_price": str(setup.exit_price),
             "position_size": str(setup.position_size),
             "fees_paid": str(fees),
-            "slippage_bps": str(self.config.slippage_bps),
+            "slippage_bps": str(self.config.slippage_bps * slip_sides),
             "net_pnl": str(net_pnl),
             "net_pnl_pct": str(net_pnl_pct),
             "exit_reason": exit_event,
@@ -178,10 +230,15 @@ class OrderflowTrapWorker:
                 "level": str(setup.level),
                 "trap_count": setup.trap_count,
                 "attribution_tags": list(setup.tags),
+                "slippage_usd": str(slippage_usd),
+                "funding_usd": str(funding_usd),
+                "realism_version": "v3_taker_slip_funding",
+                "alpha_shadow_multiplier": alpha_shadow_mult,
+                "alpha_shadow_verdict": alpha_shadow_verdict,
             },
         }
         tid = self.ledger.enqueue_trade(trade_rec)
-        self._mirror_to_paper_table_jsonl(setup, trade_rec, fees, net_pnl, net_pnl_pct)
+        self._mirror_to_paper_table_jsonl(setup, trade_rec, fees, net_pnl, net_pnl_pct, slippage_usd)
         return tid
 
     def step_bars(
@@ -208,8 +265,23 @@ class OrderflowTrapWorker:
         events = fsm.on_bars_window(bars, self.account_equity, bubbles=bubbles, weight_multiplier=weight_mult)
         for ev in events:
             self.event_log.append(ev)
-            if ev.event_type in ("ORDERFLOW_FAILED_BUYER_SHORT", "ORDERFLOW_HVN_ABSORPTION_LONG") and self.mode == "LIVE":
-                if self.live_executor is not None and fsm.active_setup is not None:
+            if ev.event_type in ("ORDERFLOW_FAILED_BUYER_SHORT", "ORDERFLOW_HVN_ABSORPTION_LONG") and fsm.active_setup is not None:
+                # Per-strategy APHA gate so losing mirror modes (e.g. HVN_ABSORPTION_LONG) can be throttled independently
+                mode_allowed, mode_mult, _, mode_reason = self.policy_gate.evaluate(
+                    bot_id=self.bot_id,
+                    strategy_tag=fsm.active_setup.mode.value,
+                    regime=regime,
+                    symbol=symbol,
+                )
+                if not mode_allowed:
+                    logger.info("APHA vetoed BOT-12 mode %s on %s: %s", fsm.active_setup.mode.value, symbol, mode_reason)
+                    fsm.active_setup = None
+                    continue
+                if mode_mult < Decimal("1.0"):
+                    fsm.active_setup.position_size = (fsm.active_setup.position_size * mode_mult).quantize(
+                        Decimal("0.00000001")
+                    )
+                if self.mode == "LIVE" and self.live_executor is not None:
                     self.live_executor(
                         {
                             "action": "PLACE_MARKET_BRACKET",

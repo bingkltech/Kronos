@@ -17,9 +17,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 import datetime
 from decimal import Decimal, ROUND_HALF_UP
+import json
 import math
 import os
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.quant.darwin.evolution_engine import (
     EvolutionConfig,
@@ -283,10 +284,13 @@ class AlphaSelfPlayArena:
         checkpoint_dir: str = "candidates/alpha_gens",
         config: Optional[ArenaJudgeConfig] = None,
         auditor: Optional[QuantFlawAuditor] = None,
+        persist_state: bool = False,
     ):
         self.checkpoint_dir = checkpoint_dir
         self.cfg = config or ArenaJudgeConfig()
         self.auditor = auditor or QuantFlawAuditor()
+        self.persist_state = bool(persist_state)
+        self._state_path = os.path.join(self.checkpoint_dir, "arena_state.json")
         self.training_paused: bool = False
         self.generation_counter: int = 1
         self.manifests: Dict[str, AlphaGenerationManifest] = {}
@@ -294,16 +298,25 @@ class AlphaSelfPlayArena:
         self.champion_history: List[str] = []
         self.peak_elo: Decimal = Decimal("1200.00")
 
-        # Seed ALPHA_Gen_1 Champion
+        # Seed ALPHA_Gen_1 Champion (or restore persisted arena state if enabled)
         self._nets: Dict[str, AlphaPolicyValueNet] = {}
+        if self.persist_state and self._load_persisted_state():
+            return
+
         seed_net = AlphaPolicyValueNet()
         seed_id = "ALPHA_Gen_1"
         self._nets[seed_id] = seed_net
+        seed_ckpt = os.path.join(self.checkpoint_dir, f"{seed_id}.pt")
+        if self.persist_state:
+            try:
+                seed_net.save_checkpoint(seed_ckpt)
+            except Exception:
+                pass
         seed_manifest = AlphaGenerationManifest(
             generation_id=seed_id,
             parent_id=None,
             created_at_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            checkpoint_path=os.path.join(self.checkpoint_dir, f"{seed_id}.pt"),
+            checkpoint_path=seed_ckpt,
             status=GenerationStatus.CHAMPION,
             elo_rating=Decimal("1200.00"),
             matches_played=0,
@@ -322,6 +335,81 @@ class AlphaSelfPlayArena:
         self.active_champion_id: str = seed_id
         self.champion_history.append(seed_id)
         self.elo_history.append({"generation_id": seed_id, "elo": "1200.00", "judge_score": "0"})
+        if self.persist_state:
+            self._save_persisted_state()
+
+    def _save_persisted_state(self) -> None:
+        if not self.persist_state:
+            return
+        try:
+            os.makedirs(self.checkpoint_dir, exist_ok=True)
+            champ_net = self._nets.get(self.active_champion_id)
+            champ_m = self.manifests.get(self.active_champion_id)
+            if champ_net is not None and champ_m is not None:
+                champ_net.save_checkpoint(champ_m.checkpoint_path)
+            payload = {
+                "version": 1,
+                "generation_counter": self.generation_counter,
+                "active_champion_id": self.active_champion_id,
+                "peak_elo": str(self.peak_elo),
+                "training_paused": self.training_paused,
+                "champion_history": self.champion_history[-50:],
+                "elo_history": self.elo_history[-250:],
+                "manifests": {k: v.to_dict() for k, v in list(self.manifests.items())[-50:]},
+            }
+            tmp = f"{self._state_path}.{os.getpid()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+            os.replace(tmp, self._state_path)
+        except Exception:
+            pass
+
+    def _load_persisted_state(self) -> bool:
+        if not os.path.exists(self._state_path):
+            return False
+        try:
+            with open(self._state_path, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            raw_m = d.get("manifests") or {}
+            active_id = str(d.get("active_champion_id") or "")
+            if not raw_m or active_id not in raw_m:
+                return False
+            for gid, md in raw_m.items():
+                self.manifests[gid] = AlphaGenerationManifest(
+                    generation_id=str(md["generation_id"]),
+                    parent_id=md.get("parent_id"),
+                    created_at_utc=str(md["created_at_utc"]),
+                    checkpoint_path=str(md["checkpoint_path"]),
+                    status=GenerationStatus(str(md["status"])),
+                    elo_rating=Decimal(str(md["elo_rating"])),
+                    matches_played=int(md["matches_played"]),
+                    oos_expectancy_pct=Decimal(str(md["oos_expectancy_pct"])),
+                    oos_sortino=Decimal(str(md["oos_sortino"])),
+                    oos_max_drawdown=Decimal(str(md["oos_max_drawdown"])),
+                    oos_trade_count=int(md["oos_trade_count"]),
+                    stress_1_5x_expectancy_pct=Decimal(str(md["stress_1_5x_expectancy_pct"])),
+                    judge_score=Decimal(str(md["judge_score"])),
+                    policy_entropy=Decimal(str(md["policy_entropy"])),
+                    value_calibration_rmse=Decimal(str(md["value_calibration_rmse"])),
+                    live_paper_parity_pct=Decimal(str(md["live_paper_parity_pct"])),
+                    auditor_certified=bool(md["auditor_certified"]),
+                )
+            ckpt = self.manifests[active_id].checkpoint_path
+            if os.path.exists(ckpt):
+                self._nets[active_id] = AlphaPolicyValueNet.load_checkpoint(ckpt)
+            else:
+                self._nets[active_id] = AlphaPolicyValueNet()
+            self.active_champion_id = active_id
+            self.generation_counter = max(1, int(d.get("generation_counter", 1)))
+            self.peak_elo = Decimal(str(d.get("peak_elo", "1200.00")))
+            self.training_paused = bool(d.get("training_paused", False))
+            self.champion_history = list(d.get("champion_history") or [active_id])
+            self.elo_history = list(d.get("elo_history") or [])
+            return True
+        except Exception:
+            self.manifests.clear()
+            self._nets.clear()
+            return False
 
     def _assert_pc_only(self) -> None:
         if not self.cfg.pc_only_enforcement:
@@ -563,6 +651,8 @@ class AlphaSelfPlayArena:
         self.elo_history.append(
             {"generation_id": challenger_id, "elo": str(new_ch_elo), "judge_score": str(ch_mean), "promoted": str(promoted)}
         )
+        if self.persist_state:
+            self._save_persisted_state()
 
         return ArenaMatchResult(
             challenger_id=challenger_id,

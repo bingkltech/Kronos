@@ -842,6 +842,9 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                                 net_expected_gain_pct=Decimal("0.010"),
                                 is_scalp=True
                             )
+                            if os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper() != "AWS":
+                                logger.error("[AWS-ONLY HARD LOCK] Blocked non-AWS Tiger live dispatch.")
+                                continue
                             live_pos = executor.submit_live_bracket_order(ticket)
                             if not live_pos or not live_pos.entry_order_id:
                                 logger.error(

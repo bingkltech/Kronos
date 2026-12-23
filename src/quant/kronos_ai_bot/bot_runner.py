@@ -380,7 +380,7 @@ class PureKronosBotRunner:
                 self._close_paper_position(sym, tp, "TP")
                 continue
 
-            # +1.35R Breakeven trail
+            # +1.35R Fee-Aware True Breakeven trail (covers maker + taker + 2*slip + 2bps safety buffer)
             r_dist = abs(entry - sl)
             if not pos.breakeven_armed and r_dist > ZERO:
                 be_trig = (
@@ -389,15 +389,22 @@ class PureKronosBotRunner:
                     else entry - r_dist * self.cfg.breakeven_trigger_r
                 )
                 if (pos.direction == "LONG" and mark >= be_trig) or (pos.direction == "SHORT" and mark <= be_trig):
-                    be_sl = (
-                        entry * (ONE + self.cfg.maker_fee_rate * Decimal("3"))
-                        if pos.direction == "LONG"
-                        else entry * (ONE - self.cfg.maker_fee_rate * Decimal("3"))
+                    be_buffer_pct = (
+                        self.cfg.maker_fee_rate
+                        + self.cfg.taker_fee_rate
+                        + (self.cfg.est_slippage_rate * Decimal("2"))
+                        + Decimal("0.0002")
                     )
-                    pos.stop_loss = str(be_sl.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP))
+                    be_sl = (
+                        entry * (ONE + be_buffer_pct)
+                        if pos.direction == "LONG"
+                        else entry * (ONE - be_buffer_pct)
+                    )
+                    tick = Decimal("0.000001") if entry < Decimal("1") else Decimal("0.0001")
+                    pos.stop_loss = str(be_sl.quantize(tick, rounding=ROUND_HALF_UP))
                     pos.breakeven_armed = True
                     pos.last_alignment_note = "BREAKEVEN_ARMED"
-                    self._record_event("BREAKEVEN_TRAIL", f"Live mark armed breakeven SL on {sym} @ {pos.stop_loss}")
+                    self._record_event("BREAKEVEN_TRAIL", f"Live mark armed true-BE SL on {sym} @ {pos.stop_loss}")
                     changed = True
 
             # Horizon time-stop
@@ -515,21 +522,11 @@ class PureKronosBotRunner:
             if self.experience_recorder is not None:
                 try:
                     self.experience_recorder.capture_entry_state(
-                        trade_id=pos.position_id,
+                        trade_key=pos.position_id,
+                        bot_id=self.bot_source,
                         symbol=pos.symbol,
                         side=pos.side,
-                        entry_price=ev.entry_price,
-                        stop_loss=ev.stop_loss,
-                        take_profit=ev.take_profit,
-                        bot_source=self.bot_source,
-                        extra_features={
-                            "p_dir": str(ev.p_dir),
-                            "p_tp_predicted": pos.p_tp_predicted,
-                            "ev_net_predicted_pct": pos.ev_net_predicted_pct,
-                            "rr_ratio": str(ev.rr_ratio),
-                            "dispersion_ratio": str(ev.dispersion_ratio),
-                            "model_ids": list(ev.model_ids),
-                        },
+                        entry_ts_ms=pos.opened_at_ms,
                     )
                 except Exception as rec_err:
                     logger.debug("Alpha experience entry capture skipped: %s", rec_err)
@@ -599,13 +596,26 @@ class PureKronosBotRunner:
             self._emit_to_unified_ledger(closed)
             if self.experience_recorder is not None:
                 try:
+                    from src.quant.alpha.schemas import TradeProvenance as _AlphaProv
+                    fee_pct_est = (cost_usd / notional).quantize(Q6, rounding=ROUND_HALF_UP) if notional > ZERO else ZERO
                     self.experience_recorder.seal_closed_trade(
-                        trade_id=pos.position_id,
+                        trade_key=pos.position_id,
+                        bot_id=self.bot_source,
+                        symbol=pos.symbol,
+                        side=pos.side,
+                        provenance=_AlphaProv.REALISTIC_PAPER,
+                        strategy_archetype=f"KRONOS_PURE_{self.cfg.timeframe.upper()}",
+                        entry_price=entry,
                         exit_price=exit_price,
-                        exit_reason=exit_reason,
-                        net_pnl_usd=net_pnl,
+                        stop_loss=d(pos.stop_loss),
+                        take_profit=d(pos.take_profit),
+                        notional_usd=notional,
+                        expected_slippage_pct=self.cfg.est_slippage_rate,
+                        realized_slippage_pct=self.cfg.est_slippage_rate if exit_reason == "TP" else self.cfg.est_slippage_rate * Decimal("2"),
+                        fee_pct=fee_pct_est,
                         net_return_pct=net_ret_pct,
-                        fees_usd=cost_usd,
+                        entry_ts_ms=pos.opened_at_ms,
+                        exit_ts_ms=now_ms,
                     )
                 except Exception as rec_err:
                     logger.debug("Alpha experience exit seal skipped: %s", rec_err)

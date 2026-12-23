@@ -256,10 +256,9 @@ class ApexScalperEngine:
         if not cfg or len(recent_klines) < 12:
             return None
 
-        # 1. Volume Clumping / Liquidation Surge Check
+        # 1. Volume Clumping / Liquidation Surge Check (strictly confirmed candle [-2]; never unclosed [-1])
         volumes = [k["volume"] for k in recent_klines]
-        # Inspect completed candle [-2] for confirmed wick, or [-1] for fast surge
-        last_vol = max(volumes[-1], volumes[-2])
+        last_vol = volumes[-2]
         baseline_vol = sum(volumes[-13:-2]) / Decimal("11") if len(volumes) >= 13 else last_vol
         vol_surge_ratio = (last_vol / baseline_vol) if baseline_vol > Decimal("0") else Decimal("1.0")
 
@@ -278,12 +277,36 @@ class ApexScalperEngine:
         # Setup A: Long Liquidation Flush Absorption (Confirmed High Volume Wick + Positive OBI)
         is_long_flush = (vol_surge_ratio >= Decimal("1.50") and lower_wick >= Decimal("0.35") and order_book_imbalance >= Decimal("0.10"))
         
-        # Setup B: Order Book Imbalance Momentum Squeeze (Extreme Bid Wall OBI >= 0.35)
-        is_long_squeeze = (order_book_imbalance >= Decimal("0.35"))
+        # Setup B: Order Book Imbalance Momentum Squeeze (Requires executed volume >= 1.15x OR confirming Stoikov skew >= 0.20 bps to block spoof walls)
+        is_long_squeeze = (
+            order_book_imbalance >= Decimal("0.35")
+            and (vol_surge_ratio >= Decimal("1.15") or (micro_skew_bps is not None and micro_skew_bps >= Decimal("0.20")))
+        )
 
         # Setup C: Short Liquidation Flush Absorption (Confirmed High Volume Wick + Negative OBI)
         is_short_flush = (vol_surge_ratio >= Decimal("1.50") and upper_wick >= Decimal("0.35") and order_book_imbalance <= Decimal("-0.10"))
-        is_short_squeeze = (order_book_imbalance <= Decimal("-0.35"))
+        is_short_squeeze = (
+            order_book_imbalance <= Decimal("-0.35")
+            and (vol_surge_ratio >= Decimal("1.15") or (micro_skew_bps is not None and micro_skew_bps <= Decimal("-0.20")))
+        )
+
+        # Helper: True 5-bar Average True Range over confirmed bars [-6:-1] (fixes 3-bar cumulative range inflation)
+        def _confirmed_atr(klines: List[Dict[str, Decimal]]) -> Decimal:
+            win = klines[-6:-1]
+            if len(win) < 2:
+                return max(k["high"] - k["low"] for k in klines[-3:])
+            trs = []
+            for idx in range(1, len(win)):
+                cur_k, prv_k = win[idx], win[idx - 1]
+                tr = max(cur_k["high"] - cur_k["low"], abs(cur_k["high"] - prv_k["close"]), abs(cur_k["low"] - prv_k["close"]))
+                trs.append(tr)
+            return sum(trs, Decimal("0")) / Decimal(len(trs))
+
+        # Worst-case realistic RT friction: Maker entry + Taker stop-loss exit (never understate SL taker fee)
+        rt_realistic_friction_pct = (
+            (cfg.round_trip_maker_friction(bnb_discount=bnb_discount) + cfg.round_trip_taker_friction(bnb_discount=bnb_discount))
+            / Decimal("2")
+        ) * Decimal("100")
 
         if is_long_flush or is_long_squeeze:
             # Stoikov Micro-Price Filter: If micro-price skew is negative (<-0.20 bps),
@@ -294,15 +317,13 @@ class ApexScalperEngine:
             side = "BUY"
             # Maker-First pricing: Place limit bid right at best_bid
             entry_price = best_bid if best_bid > Decimal("0") else current_price
-            maker_friction = cfg.round_trip_maker_friction(bnb_discount=bnb_discount) * Decimal("100")
+            maker_friction = rt_realistic_friction_pct
             
             # Check counter-trend state early
             is_counter_trend = (macro_breadth_pct is not None and macro_breadth_pct < Decimal("25.0"))
 
-            # 5m ATR calculation
-            highs = [k["high"] for k in recent_klines]
-            lows = [k["low"] for k in recent_klines]
-            atr_5m = max(highs[-3:]) - min(lows[-3:])
+            # True confirmed 5m ATR calculation
+            atr_5m = _confirmed_atr(recent_klines)
             
             # Dual-Regime Volatility Adapter:
             atr_5m_pct = (atr_5m / entry_price) * Decimal("100") if entry_price > Decimal("0") else Decimal("1.0")
@@ -348,14 +369,12 @@ class ApexScalperEngine:
             side = "SELL"
             # Maker-First pricing: Place limit ask right at best_ask
             entry_price = best_ask if best_ask > Decimal("0") else current_price
-            maker_friction = cfg.round_trip_maker_friction(bnb_discount=bnb_discount) * Decimal("100")
+            maker_friction = rt_realistic_friction_pct
             
             # Check counter-trend state early
             is_counter_trend = (macro_breadth_pct is not None and macro_breadth_pct > Decimal("75.0"))
 
-            highs = [k["high"] for k in recent_klines]
-            lows = [k["low"] for k in recent_klines]
-            atr_5m = max(highs[-3:]) - min(lows[-3:])
+            atr_5m = _confirmed_atr(recent_klines)
             
             # Dual-Regime Volatility Adapter:
             atr_5m_pct = (atr_5m / entry_price) * Decimal("100") if entry_price > Decimal("0") else Decimal("1.0")

@@ -26,6 +26,59 @@ DATA_DIR = os.path.join(WORKSPACE_ROOT, "data")
 PID_FILE = os.path.join(DATA_DIR, "kronos.pid")
 LOG_FILE = os.path.join(LOGS_DIR, "kronos_standalone.log")
 MAX_LOG_SIZE = 10 * 1024 * 1024  # 10 MB
+WATCH_DIRS = ("webui", "src", "bots", "scripts")
+WATCH_EXTS = (".py", ".html", ".js", ".css")
+WATCH_FILES = (os.path.join(DATA_DIR, "bot_catalog.json"),)
+WATCH_POLL_SEC = 4.0
+PATCH_DEBOUNCE_SEC = 5.0
+
+
+def _compute_code_snapshot():
+    """Return {path: mtime_ns} for watched source files (ignores __pycache__)."""
+    snap = {}
+    for rel in WATCH_DIRS:
+        root_dir = os.path.join(WORKSPACE_ROOT, rel)
+        if not os.path.isdir(root_dir):
+            continue
+        for dirpath, dirnames, filenames in os.walk(root_dir):
+            dirnames[:] = [d for d in dirnames if d not in ("__pycache__", ".git", "node_modules")]
+            for fn in filenames:
+                if fn.endswith(WATCH_EXTS):
+                    p = os.path.join(dirpath, fn)
+                    try:
+                        snap[p] = os.stat(p).st_mtime_ns
+                    except OSError:
+                        pass
+    for p in WATCH_FILES:
+        if os.path.exists(p):
+            try:
+                snap[p] = os.stat(p).st_mtime_ns
+            except OSError:
+                pass
+    return snap
+
+
+def _py_files_compile_ok(changed_paths):
+    """Verify changed .py files have valid syntax before hot-restarting."""
+    import py_compile
+    for p in changed_paths:
+        if p.endswith(".py") and os.path.exists(p):
+            try:
+                py_compile.compile(p, doraise=True)
+            except Exception as exc:
+                log_message(f"Auto-update deferred: syntax error in {os.path.basename(p)} ({exc})")
+                return False
+    return True
+
+
+def _is_pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
 
 def is_port_in_use(port: int = 7070, host: str = "127.0.0.1") -> bool:
     """Check if port 7070 is currently bound."""
@@ -98,12 +151,24 @@ class KronosSupervisor:
         signal.signal(signal.SIGTERM, self.handle_signal)
 
         rotate_log_if_needed()
-        log_message("Kronos 24/7 Standalone Supervisor starting up...")
+        # Single-instance guard: exit cleanly if another supervisor is already alive
+        if os.path.exists(PID_FILE):
+            try:
+                raw_pid = open(PID_FILE, "r", encoding="utf-8").read().strip().split(":")[0]
+                old_pid = int(raw_pid)
+                if old_pid != os.getpid() and _is_pid_alive(old_pid):
+                    log_message(f"Another Kronos Supervisor (PID {old_pid}) is already running. Exiting duplicate.")
+                    return
+            except Exception:
+                pass
+
+        log_message("Kronos 24/7 Standalone Supervisor starting up (Auto-Restart + Code Patch Watcher)...")
         log_message(f"Workspace root: {WORKSPACE_ROOT}")
         log_message(f"Target URL: http://localhost:7070")
 
         app_script = os.path.join(WORKSPACE_ROOT, "webui", "app.py")
         python_exe = sys.executable
+        code_snapshot = _compute_code_snapshot()
 
         while self.running:
             # Check circuit breaker: maximum 5 restarts within 60 seconds
@@ -128,8 +193,11 @@ class KronosSupervisor:
 
             write_pid(os.getpid(), self.child_process.pid)
             log_message(f"Kronos child process active with PID {self.child_process.pid}")
+            last_watch_check = time.time()
+            pending_patch_since = None
+            pending_changed = set()
 
-            # Monitor child process
+            # Monitor child process + watch for Antigravity code patches
             while self.running:
                 exit_code = self.child_process.poll()
                 if exit_code is not None:
@@ -140,6 +208,33 @@ class KronosSupervisor:
                     self.restart_times.append(time.time())
                     time.sleep(3)
                     break
+
+                now_t = time.time()
+                if (now_t - last_watch_check) >= WATCH_POLL_SEC:
+                    last_watch_check = now_t
+                    cur_snap = _compute_code_snapshot()
+                    changed = [p for p, mt in cur_snap.items() if code_snapshot.get(p) != mt]
+                    removed = [p for p in code_snapshot if p not in cur_snap]
+                    if changed or removed:
+                        code_snapshot = cur_snap
+                        pending_changed.update(changed)
+                        pending_patch_since = now_t
+                        log_message(f"Code patch detected ({len(changed)} modified, {len(removed)} removed). Debouncing {int(PATCH_DEBOUNCE_SEC)}s...")
+
+                if pending_patch_since is not None and (now_t - pending_patch_since) >= PATCH_DEBOUNCE_SEC:
+                    if _py_files_compile_ok(pending_changed):
+                        log_message(f"Applying auto-update reload ({len(pending_changed)} file(s) changed)...")
+                        self.stop_child()
+                        log_file_handle.close()
+                        pending_patch_since = None
+                        pending_changed.clear()
+                        time.sleep(1.5)
+                        break
+                    else:
+                        # Reset debounce and wait for next valid edit
+                        pending_patch_since = None
+                        pending_changed.clear()
+
                 time.sleep(2)
 
         self.stop_child()

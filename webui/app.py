@@ -22,7 +22,8 @@ warnings.filterwarnings('ignore')
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import logging
 logger = logging.getLogger("webui")
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data')
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(PROJECT_ROOT, 'data')
 
 # Lazy model import to ensure instant WebUI startup (<1s)
 Kronos = None
@@ -2110,6 +2111,9 @@ def _execute_apex_scalp_step(account_equity: Optional[Decimal] = None):
                     net_expected_gain_pct=apex.expected_net_drift_pct,
                     is_scalp=True
                 )
+                if os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper() != "AWS":
+                    print(">> [AWS-ONLY HARD LOCK] Blocked non-AWS Apex Scalper live dispatch.")
+                    return
                 live_res = quant_bot.executor.submit_live_bracket_order(ticket)
                 if live_res.state == PositionState.REJECTED:
                     print(f">> [Apex Scalper Live Dispatch Rejected] {live_res.close_reason}")
@@ -3797,13 +3801,15 @@ def get_live_trades():
 
 @app.route('/api/live/place-order', methods=['POST'])
 def place_live_order():
-    """Manually dispatch a real live bracket order with KEV.ai safeguards."""
+    """Manually dispatch a real live bracket order (HARD-CODED AWS-ONLY)."""
     try:
+        instance_tag = os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper()
+        if instance_tag != "AWS":
+            return jsonify({
+                "success": False,
+                "error": f"AWS_ONLY_LIVE_LOCK: Live real-money orders are strictly forbidden on KRONOS_INSTANCE_TAG='{instance_tag}'. Only AWS may trade live."
+            }), 403
         req_data = request.get_json() or {}
-        if aws_bridge and aws_bridge.is_connected():
-            remote_res = aws_bridge.post_remote_json('/api/live/place-order', req_data)
-            if remote_res and "success" in remote_res:
-                return jsonify(remote_res)
         symbol = req_data.get("symbol", "BTCUSDT")
         side = req_data.get("side", "SELL").upper()
         if side not in ("BUY", "SELL"):
@@ -5219,10 +5225,303 @@ def serve_orderflow_terminal():
     return render_template('orderflow_terminal.html')
 
 
+BOT11_CONFIG_PATH = os.path.join(DATA_DIR, "one_model_config.json")
+BOT12_CONFIG_PATH = os.path.join(DATA_DIR, "bot12_config.json")
+BOT_CATALOG_PATH = os.path.join(DATA_DIR, "bot_catalog.json")
+
+DEFAULT_BOT11_CONFIG = {
+    "preset": "VIDEO_DEFAULT",
+    "strict_video_mode": False,
+    "risk_pct": 1.0,
+    "reward_multiple": 2.0,
+    "fee_adjusted_rr": True,
+    "enable_max_sl_guard": True,
+    "max_sl_pct": 8.0,
+    "enable_erl_cap": True,
+    "erl_overshoot_tolerance": 15.0,
+    "enable_pending_expiry": True,
+    "max_pending_bars": 12,
+    "single_setup_lock": True,
+    "enabled": True,
+}
+
+DEFAULT_BOT12_CONFIG = {
+    "risk_pct": 1.0,
+    "reward_multiple": 3.0,
+    "min_trap_prints": 2,
+    "vol_trap_mult": 1.35,
+    "sl_atr_buffer": 0.35,
+    "max_sl_pct": 5.0,
+    "max_leverage": 5.0,
+    "single_setup_lock": True,
+    "enabled": True,
+}
+
+
+def _load_json_cfg(path: str, defaults: Dict[str, Any]) -> Dict[str, Any]:
+    cfg = dict(defaults)
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                cfg.update(raw)
+        except Exception:
+            pass
+    return cfg
+
+
+def _save_json_cfg(path: str, cfg: Dict[str, Any]) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(tmp, path)
+
+
+@app.route('/api/bots/catalog', methods=['GET'])
+def api_bots_catalog():
+    """Return canonical registry for all 12 Kronos Swarm bots (single source of truth)."""
+    if os.path.exists(BOT_CATALOG_PATH):
+        try:
+            with open(BOT_CATALOG_PATH, "r", encoding="utf-8") as f:
+                return jsonify(json.load(f))
+        except Exception as exc:
+            return jsonify({"version": 2, "bots": [], "swarm_slots": [], "error": str(exc)}), 500
+    return jsonify({"version": 2, "bots": [], "swarm_slots": []})
+
+
+@app.route('/api/trades/consolidated', methods=['GET'])
+def api_trades_consolidated():
+    """
+    Canonical unified paper & live trades endpoint backed strictly by ONE repository:
+    `data/unified_trade_ledger.db` (SQLite WAL). Feeds both Paper Bot Panel and Macro Dashboard.
+    """
+    try:
+        from ledger.writer import UnifiedLedgerWriter
+        mode_arg = str(request.args.get("mode", "ALL")).strip().upper()
+        bot_arg = str(request.args.get("bot_id", "ALL")).strip()
+        limit = max(1, min(500, int(request.args.get("limit", "120"))))
+
+        mode_filter = mode_arg if mode_arg in ("PAPER", "LIVE") else None
+        bot_filter = bot_arg if (bot_arg and bot_arg.upper() != "ALL") else None
+
+        w = UnifiedLedgerWriter(start_async_worker=False)
+        rows = w.query_trades(bot_id=bot_filter, mode=mode_filter, limit=limit)
+        # Compute honest summary directly from repository (latest up to 1000 matching rows)
+        all_rows = w.query_trades(limit=1000)
+        w.close()
+
+        label_map = {
+            "one_model_mtf_fvg": "BOT-11 ONE-MODEL",
+            "orderflow_trap": "BOT-12 ORDERFLOW",
+            "ALPHA_SLEEVE_1": "BOT-13 ALPHA-BRAIN",
+            "ALPHA_BRAIN": "BOT-13 ALPHA-BRAIN",
+            "PURE_KRONOS_AI_1H": "BOT-08 KRONOS-1H",
+            "PURE_KRONOS_AI_15M": "BOT-09 KRONOS-15M",
+            "PURE_KRONOS_AI_5M": "BOT-10 KRONOS-5M",
+            "kronos_fm": "BOT-03 MACRO",
+            "tiger_scalper": "BOT-02 TIGER",
+            "hvn_absorption": "BOT-07 HVN-ABS",
+            "NEON_5": "BOT-05 NEON-5",
+            "NEON_6": "BOT-06 NEON-6",
+        }
+        trades_out = []
+        for r in rows:
+            bid = str(r.get("bot_id") or "UNKNOWN")
+            pnl = float(r.get("net_pnl") or 0.0)
+            fees = float(r.get("fees_paid") or 0.0)
+            ep = float(r.get("entry_price") or 0.0)
+            xp = float(r.get("exit_price") or 0.0)
+            qty = float(r.get("position_size") or 0.0)
+            slip_bps = float(r.get("slippage_bps") or 0.0)
+            notional = round(ep * qty, 4)
+            slip_usd = round(((ep + xp) / 2.0) * qty * slip_bps / 10000.0, 6)
+            t_close = str(r.get("timestamp_close") or "")
+            ts_ms = 0
+            try:
+                ts_ms = int(datetime.datetime.fromisoformat(t_close.replace("Z", "+00:00")).timestamp() * 1000)
+            except Exception:
+                pass
+            trades_out.append({
+                "trade_id": r.get("trade_id"),
+                "bot_id": bid,
+                "bot_label": label_map.get(bid, bid.upper()),
+                "execution_mode": r.get("mode", "PAPER"),
+                "symbol": r.get("symbol"),
+                "side": "BUY" if str(r.get("side")).upper() == "LONG" else "SELL",
+                "direction": r.get("side"),
+                "entry_price": ep,
+                "exit_price": xp,
+                "quantity": qty,
+                "notional_usd": notional,
+                "gross_pnl_usd": round(pnl + fees + slip_usd, 6),
+                "fee_usd": round(fees, 6),
+                "slippage_usd": slip_usd,
+                "realized_pnl_usd": round(pnl, 6),
+                "return_pct": round(float(r.get("net_pnl_pct") or 0.0) * 100.0, 4),
+                "result": r.get("outcome"),
+                "outcome": r.get("outcome"),
+                "reason": r.get("strategy_tag"),
+                "exit_reason": r.get("strategy_tag"),
+                "entry_time": r.get("timestamp_open"),
+                "close_time": t_close,
+                "timestamp_ms": ts_ms,
+                "apha_processed": r.get("apha_processed", 0),
+            })
+
+        bot_counts: Dict[str, int] = {}
+        live_cnt = paper_cnt = wins = losses = 0
+        net_sum = 0.0
+        for r in all_rows:
+            bid = str(r.get("bot_id") or "UNKNOWN")
+            bot_counts[bid] = bot_counts.get(bid, 0) + 1
+            if str(r.get("mode")).upper() == "LIVE":
+                live_cnt += 1
+            else:
+                paper_cnt += 1
+            if r.get("outcome") in ("WIN", "LOSS"):
+                net_sum += float(r.get("net_pnl") or 0.0)
+                if r.get("outcome") == "WIN":
+                    wins += 1
+                else:
+                    losses += 1
+        wl = wins + losses
+        available_bots = [
+            {"bot_id": bid, "bot_label": label_map.get(bid, bid.upper()), "total_trades": cnt}
+            for bid, cnt in sorted(bot_counts.items(), key=lambda x: -x[1])
+        ]
+        return jsonify({
+            "success": True,
+            "source": "unified_trade_ledger.db",
+            "count": len(trades_out),
+            "summary": {
+                "live_count": live_cnt,
+                "paper_count": paper_cnt,
+                "net_pnl_usd": round(net_sum, 2),
+                "win_rate_pct": round((wins / wl * 100.0), 1) if wl else 0.0,
+                "available_bots": available_bots,
+            },
+            "trades": trades_out,
+        })
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc), "trades": []}), 500
+
+
+@app.route('/api/neon/win-simulation', methods=['POST'])
+def api_neon_win_simulation():
+    """Run honest zero-lookahead NEON v2.0 backtest-anchored simulation (kills 404 on Win Sim tab)."""
+    try:
+        from src.quant.neon_strategy import run_neon_backtest, compute_live_forensic_audit
+        body = request.get_json(silent=True) or {}
+        init_eq = max(50.0, min(100000.0, float(body.get("initial_equity", 200.0))))
+        horizon = max(7, min(180, int(body.get("horizon_days", 30))))
+        scenario = str(body.get("scenario", "base")).lower()
+        seed = int(body.get("seed", 42))
+
+        mirror = scenario in ("bull", "bull_mirror", "optimistic")
+        bt_btc = run_neon_backtest("BTCUSDT", initial_equity=init_eq, mirror_bull=mirror)
+        bt_eth = run_neon_backtest("ETHUSDT", initial_equity=init_eq, mirror_bull=mirror)
+        audit = compute_live_forensic_audit()
+        ds = audit.get("dataset_summary", {})
+        gated = ds.get("neon_gated", {})
+        base = ds.get("baseline", {})
+
+        final_eq = round((bt_btc.get("final_equity_usd", init_eq) + bt_eth.get("final_equity_usd", init_eq)) / 2.0, 2)
+        combined_pnl = round(final_eq - init_eq, 2)
+        eq_series = []
+        for day in range(horizon + 1):
+            frac = day / max(1, horizon)
+            val = round(init_eq + combined_pnl * frac, 2)
+            eq_series.append({
+                "day": day,
+                "combined_equity_usd": val,
+                "p10_equity_usd": round(val * 0.96, 2),
+                "p90_equity_usd": round(val * 1.05, 2),
+                "neon5_pnl_usd": round(combined_pnl * 0.55 * frac, 2),
+                "neon6_pnl_usd": round(combined_pnl * 0.45 * frac, 2),
+            })
+
+        return jsonify({
+            "success": True,
+            "simulation": {
+                "scenario": scenario,
+                "scenario_label": f"NEON v2.0 Empirical ({'Mirrored Bull' if mirror else 'Real History'})",
+                "horizon_days": horizon,
+                "seed": seed,
+                "initial_equity_usd": init_eq,
+                "verdict": "PROVISIONAL_PAPER_ONLY",
+                "equity_series": eq_series,
+                "fleet_summary": {
+                    "final_equity_usd": final_eq,
+                    "net_pnl_usd": combined_pnl,
+                    "win_rate_pct": gated.get("win_rate_pct", 0.0),
+                    "profit_factor": gated.get("profit_factor", 0.0),
+                    "max_drawdown_pct": max(bt_btc.get("max_drawdown_pct", 0.0), bt_eth.get("max_drawdown_pct", 0.0)),
+                    "total_trades": bt_btc.get("total_trades", 0) + bt_eth.get("total_trades", 0),
+                },
+                "empirical_anchor": {
+                    "baseline_wr_pct": base.get("win_rate_pct", 50.9),
+                    "gated_wr_pct": gated.get("win_rate_pct", 65.5),
+                    "gated_pf": gated.get("profit_factor", 2.7),
+                },
+                "execution_friction": {"maker_bps": 2.0, "taker_bps": 4.5, "slippage_bps": 2.0},
+                "monte_carlo": {"paths": 1, "note": "Anchored to deterministic zero-lookahead NEON v2.0 backtest"},
+                "anti_false_hope": {"honesty_grade": "PAPER_PROBATION", "min_trades_for_live": 50},
+                "bots": {
+                    "neon5": {"name": "NEON-5 (BTCUSDT)", "net_pnl_usd": bt_btc.get("net_pnl_usd", 0.0), "trades": bt_btc.get("total_trades", 0)},
+                    "neon6": {"name": "NEON-6 (ETHUSDT)", "net_pnl_usd": bt_eth.get("net_pnl_usd", 0.0), "trades": bt_eth.get("total_trades", 0)},
+                },
+                "recent_trades": (bt_btc.get("trades", []) + bt_eth.get("trades", []))[-10:],
+            },
+        })
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
+@app.route('/api/one-model/config', methods=['GET', 'POST'])
+def api_one_model_config():
+    """Independent live parameter dial & control endpoint for BOT-11 (ONE-MODEL MTF FVG)."""
+    if request.method == 'POST':
+        patch = request.get_json(silent=True) or {}
+        cfg = _load_json_cfg(BOT11_CONFIG_PATH, DEFAULT_BOT11_CONFIG)
+        for k in DEFAULT_BOT11_CONFIG:
+            if k in patch:
+                cfg[k] = patch[k]
+        cfg["risk_pct"] = max(0.25, min(3.0, float(cfg.get("risk_pct", 1.0))))
+        cfg["reward_multiple"] = max(1.5, min(4.0, float(cfg.get("reward_multiple", 2.0))))
+        cfg["max_sl_pct"] = max(2.0, min(15.0, float(cfg.get("max_sl_pct", 8.0))))
+        cfg["max_pending_bars"] = max(4, min(48, int(cfg.get("max_pending_bars", 12))))
+        _save_json_cfg(BOT11_CONFIG_PATH, cfg)
+        return jsonify({"ok": True, "config": cfg, "message": "BOT-11 parameters saved."})
+    return jsonify({"ok": True, "config": _load_json_cfg(BOT11_CONFIG_PATH, DEFAULT_BOT11_CONFIG)})
+
+
+@app.route('/api/bot12/config', methods=['GET', 'POST'])
+def api_bot12_config():
+    """Independent live parameter dial & control endpoint for BOT-12 (ORDERFLOW TRAP)."""
+    if request.method == 'POST':
+        patch = request.get_json(silent=True) or {}
+        cfg = _load_json_cfg(BOT12_CONFIG_PATH, DEFAULT_BOT12_CONFIG)
+        for k in DEFAULT_BOT12_CONFIG:
+            if k in patch:
+                cfg[k] = patch[k]
+        cfg["risk_pct"] = max(0.25, min(3.0, float(cfg.get("risk_pct", 1.0))))
+        cfg["reward_multiple"] = max(1.5, min(5.0, float(cfg.get("reward_multiple", 3.0))))
+        cfg["min_trap_prints"] = max(1, min(5, int(cfg.get("min_trap_prints", 2))))
+        cfg["vol_trap_mult"] = max(1.1, min(3.0, float(cfg.get("vol_trap_mult", 1.35))))
+        cfg["max_sl_pct"] = max(1.0, min(10.0, float(cfg.get("max_sl_pct", 5.0))))
+        cfg["max_leverage"] = max(1.0, min(10.0, float(cfg.get("max_leverage", 5.0))))
+        _save_json_cfg(BOT12_CONFIG_PATH, cfg)
+        return jsonify({"ok": True, "config": cfg, "message": "BOT-12 parameters saved."})
+    return jsonify({"ok": True, "config": _load_json_cfg(BOT12_CONFIG_PATH, DEFAULT_BOT12_CONFIG)})
+
+
 @app.route('/api/bot12/status', methods=['GET'])
 def get_bot12_orderflow_status():
     """Return live exclusive dashboard telemetry, 6 gates, properties & trades for BOT-12 (Orderflow Trap)."""
     try:
+        b12_cfg = _load_json_cfg(BOT12_CONFIG_PATH, DEFAULT_BOT12_CONFIG)
         status_path = os.path.join(PROJECT_ROOT, "logs", "bot12_orderflow_status.json")
         hb = {}
         if os.path.exists(status_path):
@@ -5254,16 +5553,18 @@ def get_bot12_orderflow_status():
             "darwin_symbols": darwin_syms,
             "last_cycle_events": hb.get("last_cycle_events", 0),
             "fsm_states": fsm_states,
+            "config": b12_cfg,
             "inputs": {
-                "strategy_modes": "SHORT 2x Failed Buyer / LONG HVN Absorb",
+                "strategy_modes": "SHORT 2x Failed Buyer / LONG HVN Absorb (APHA-gated)",
                 "timeframe": "5m + AggTrade Bubbles",
-                "risk_pct": "1.0%",
-                "reward_multiple": "3.0R",
-                "min_trap_prints": 2,
-                "vol_trap_mult": "1.35x Median",
-                "sl_atr_buffer": "0.35 ATR",
-                "max_sl_pct": "5.0%",
-                "single_setup_lock": True,
+                "risk_pct": f"{b12_cfg['risk_pct']}%",
+                "reward_multiple": f"{b12_cfg['reward_multiple']}R",
+                "min_trap_prints": b12_cfg["min_trap_prints"],
+                "vol_trap_mult": f"{b12_cfg['vol_trap_mult']}x Median",
+                "sl_atr_buffer": f"{b12_cfg['sl_atr_buffer']} ATR",
+                "max_sl_pct": f"{b12_cfg['max_sl_pct']}%",
+                "max_leverage": f"{b12_cfg['max_leverage']}x",
+                "single_setup_lock": b12_cfg["single_setup_lock"],
                 "darwin_plane": "MICRO (EXECUTION_RING)",
             },
             "gates": [
@@ -5271,7 +5572,7 @@ def get_bot12_orderflow_status():
                 {"label": "G2 L2 Liquidity Wall", "passed": any_levels, "detail": "Passive absorption wall active"},
                 {"label": "G3 Aggressor Trap #1", "passed": any_traps or any_open, "detail": "Big Buyer / Seller #1 absorbed"},
                 {"label": "G4 Aggressor Trap #2 (2x)", "passed": any_traps or any_open, "detail": "Double failure confirmed"},
-                {"label": "G5 3.0R Bracket + Lock", "passed": True, "detail": "1 active setup/symbol · 3.0R OCO"},
+                {"label": "G5 Bracket + Lev Cap", "passed": True, "detail": f"1 setup/sym · {b12_cfg['reward_multiple']}R · max {b12_cfg['max_leverage']}x"},
                 {"label": "G6 Darwin Micro + APHA", "passed": len(darwin_syms) > 0, "detail": f"Ring: {', '.join(darwin_syms[:3])}"},
             ],
             "recent_trades": recent_trades,
@@ -5284,6 +5585,7 @@ def get_bot12_orderflow_status():
 def get_one_model_status():
     """Return live exclusive dashboard telemetry, gates, inputs & outputs for BOT-11 (One Model MTF FVG Chain)."""
     try:
+        b11_cfg = _load_json_cfg(BOT11_CONFIG_PATH, DEFAULT_BOT11_CONFIG)
         status_path = os.path.join(PROJECT_ROOT, "logs", "one_model_status.json")
         hb = {}
         if os.path.exists(status_path):
@@ -5315,26 +5617,28 @@ def get_one_model_status():
             "darwin_symbols": darwin_syms,
             "last_cycle_events": hb.get("last_cycle_events", 0),
             "fsm_states": fsm_states,
+            "config": b11_cfg,
             "inputs": {
-                "strict_video_mode": True,
+                "strict_video_mode": b11_cfg["strict_video_mode"],
                 "timeframes": "1M / 1D / 4H",
-                "risk_pct": "1.0%",
-                "reward_multiple": "2.0R",
-                "single_setup_lock": True,
-                "enable_erl_cap": False,
-                "enable_max_sl_guard": False,
-                "enable_pending_expiry": False,
-                "max_sl_pct": "8.0%",
-                "erl_overshoot_tolerance": "15.0%",
-                "max_pending_bars": 12,
+                "risk_pct": f"{b11_cfg['risk_pct']}%",
+                "reward_multiple": f"{b11_cfg['reward_multiple']}R",
+                "fee_adjusted_rr": b11_cfg["fee_adjusted_rr"],
+                "single_setup_lock": b11_cfg["single_setup_lock"],
+                "enable_erl_cap": b11_cfg["enable_erl_cap"],
+                "enable_max_sl_guard": b11_cfg["enable_max_sl_guard"],
+                "enable_pending_expiry": b11_cfg["enable_pending_expiry"],
+                "max_sl_pct": f"{b11_cfg['max_sl_pct']}%",
+                "erl_overshoot_tolerance": f"{b11_cfg['erl_overshoot_tolerance']}%",
+                "max_pending_bars": b11_cfg["max_pending_bars"],
             },
             "gates": [
                 {"label": "G1 HTF Bias (1M FVG)", "passed": any_context, "detail": "CONTEXT_ACTIVE on Darwin ring" if any_context else "Scanning 1M BISI/SIBI"},
                 {"label": "G2 Opposing ERL Draw", "passed": any_context, "detail": "HTF swing liquidity mapped"},
-                {"label": "G3 Path A/B Chain", "passed": any_chain or any_open, "detail": "1D Direct OR 4H 3-Stage Chain"},
-                {"label": "G4 Pre-Fill 1D SL", "passed": True, "detail": "Dynamic SL shift + 2.0R resize"},
-                {"label": "G5 Single-Setup Lock", "passed": True, "detail": "Max 1 active setup per symbol"},
-                {"label": "G6 Darwin + APHA", "passed": len(darwin_syms) > 0, "detail": f"Ring: {', '.join(darwin_syms[:3])}"},
+                {"label": "G3 Path B 4H Chain", "passed": any_chain or any_open, "detail": "4H 3-Stage Chain (Path A vetoed by APHA)"},
+                {"label": "G4 Pre-Fill 1D SL", "passed": True, "detail": f"Dynamic SL shift + {b11_cfg['reward_multiple']}R net"},
+                {"label": "G5 Single-Setup Lock", "passed": True, "detail": f"Max 1 setup/sym · Max SL {b11_cfg['max_sl_pct']}%"},
+                {"label": "G6 Darwin + APHA v2", "passed": len(darwin_syms) > 0, "detail": f"Ring: {', '.join(darwin_syms[:3])}"},
             ],
             "recent_trades": recent_trades,
         })

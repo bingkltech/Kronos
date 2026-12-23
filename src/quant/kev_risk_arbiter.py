@@ -290,15 +290,20 @@ class KEVSupremeArbiter:
             )
 
         rr_ratio = reward_distance / risk_distance
-        if rr_ratio < self.risk_config.min_rr_ratio:
+        # Fee-adjusted net R:R guard: prevents approving tight brackets where gross RR >= 1.50
+        # but round-trip friction pushes effective net R:R below 1.00 (negative expectancy).
+        risk_pct = risk_distance / entry if entry > Decimal("0") else Decimal("0")
+        reward_pct = reward_distance / entry if entry > Decimal("0") else Decimal("0")
+        net_rr_ratio = (reward_pct - friction) / (risk_pct + friction) if (risk_pct + friction) > Decimal("0") else Decimal("0")
+        if rr_ratio < self.risk_config.min_rr_ratio or net_rr_ratio < Decimal("1.00"):
             return KEVDecision(
                 approved=False,
                 symbol=symbol,
                 side=side,
                 veto_gate_failed="GATE_6_RISK_REWARD",
-                veto_reason=f"VETO: Risk/Reward ratio {rr_ratio:.2f}:1 is below institutional minimum {self.risk_config.min_rr_ratio:.2f}:1.",
+                veto_reason=f"VETO: Gross R:R {rr_ratio:.2f}:1 (Net R:R {net_rr_ratio:.2f}:1 after friction) below minimum {self.risk_config.min_rr_ratio:.2f}:1.",
                 ticket=None,
-                adversarial_notes="Negative expectancy: potential reward does not compensate downside stop risk."
+                adversarial_notes="Negative expectancy: potential reward does not compensate downside stop risk + friction."
             )
 
         # ----------------------------------------------------------------------
@@ -400,7 +405,9 @@ class KEVSupremeArbiter:
                 quantized_qty = (max_paper_notional / entry).quantize(step, rounding=ROUND_DOWN)
                 notional_usd = (quantized_qty * entry).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-        raw_leverage = int((notional_usd / account_equity).quantize(Decimal("1"), rounding=ROUND_DOWN)) + 1
+        # Accurate ceiling leverage: 1x whenever notional <= account_equity (fixes off-by-one 2x on 0.3x exposure)
+        lev_ratio = notional_usd / account_equity if account_equity > Decimal("0") else Decimal("1")
+        raw_leverage = int(lev_ratio.quantize(Decimal("1"), rounding=ROUND_DOWN)) + (0 if lev_ratio == lev_ratio.to_integral_value() else 1)
         effective_leverage = min(self.risk_config.max_account_leverage, max(1, raw_leverage))
 
         raw_conf = getattr(trajectory, "confidence", None)

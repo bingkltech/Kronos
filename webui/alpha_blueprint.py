@@ -26,6 +26,7 @@ from src.quant.alpha.fleet_knowledge_loader import (
     load_fleet_knowledge_digest,
 )
 from src.quant.alpha.realistic_paper_broker import RealisticPaperBroker
+from src.quant.alpha.shadow_audit import audit_recorded_forward, build_shadow_audit_report
 
 
 class AlphaDashboardRuntime:
@@ -41,7 +42,7 @@ class AlphaDashboardRuntime:
         auto_start_worker: bool = False,
         darwin_daemon: Optional[Any] = None,
     ):
-        self.arena = arena or AlphaSelfPlayArena()
+        self.arena = arena or AlphaSelfPlayArena(persist_state=bool(auto_start_worker))
         self.replay_buffer = replay_buffer or AlphaReplayBuffer()
         self.broker = broker or RealisticPaperBroker()
         self.ai_router = ai_router or AlphaAIRouter(messages_log_path="data/alpha_messages.jsonl")
@@ -104,6 +105,15 @@ class AlphaDashboardRuntime:
             "last_cycle_result": self.worker.last_cycle_result,
             "north_star": scoreboard,
             "live_gold_mine": live_gold_mine,
+            "sovereign_learner": self.worker.sovereign.snapshot(),
+            "dynamic_genome": self.worker.evolver.snapshot(),
+            "meta_labeler_rd": dict(self.worker.last_meta_labeler_result),
+            "shadow_audit_forward": audit_recorded_forward(
+                ledger_db_path=os.path.join(self.data_dir, "unified_trade_ledger.db"),
+                sleeve1_state_path=os.path.join(self.data_dir, "sleeve1_paper_state.json"),
+            ),
+            "sleeve_1_signals": dict(self.worker.last_sleeve1_signals),
+            "sleeve_1_paper": self.worker.sleeve1_paper.snapshot(),
             "fleet_learnings": fleet_learnings,
             "darwin_alignment": darwin_summary,
             "active_champion": champ_manifest.to_dict(),
@@ -142,6 +152,18 @@ def create_alpha_blueprint(
     @bp.route("/api/alpha/state", methods=["GET"])
     def api_alpha_state():
         return jsonify(rt.build_state_payload())
+
+    @bp.route("/api/alpha/shadow-audit", methods=["GET"])
+    def api_alpha_shadow_audit():
+        min_trades = request.args.get("min_trades", default=30, type=int)
+        inc_legacy = str(request.args.get("include_legacy_blowups", "0")).strip().lower() in ("1", "true", "yes")
+        report = build_shadow_audit_report(
+            ledger_db_path=os.path.join(rt.data_dir, "unified_trade_ledger.db"),
+            sleeve1_state_path=os.path.join(rt.data_dir, "sleeve1_paper_state.json"),
+            min_trades_for_gate=max(1, min_trades),
+            exclude_legacy_blowups=not inc_legacy,
+        )
+        return jsonify(report)
 
     @bp.route("/api/alpha/ask", methods=["POST"])
     def api_alpha_ask():
@@ -192,6 +214,30 @@ def create_alpha_blueprint(
                 "chall_pf": sp_gym.get("challenger_oos", {}).get("profit_factor"),
                 "trades": sp_gym.get("challenger_oos", {}).get("trades_executed"),
             }
+        sov = rt.worker.sovereign.snapshot()
+        ctx["sovereign_learner"] = {
+            "learned_total": sov.get("total_trades_learned", 0),
+            "mistakes": sov.get("mistake_counts", {}),
+            "direction_bias": {
+                k: {"ev_bps": v.get("shrunk_ev_bps"), "mult": v.get("risk_multiplier")}
+                for k, v in (sov.get("direction_bias") or {}).items()
+            },
+            "top_syms": [r["symbol"] for r in sov.get("top_symbols", [])[:3]],
+            "bleed_syms": [r["symbol"] for r in sov.get("bleeding_symbols", [])[:3]],
+        }
+        s1p = rt.worker.sleeve1_paper.snapshot()
+        ctx["sleeve_1_paper"] = {
+            "mtm_usd": s1p.get("mtm_equity_usd"),
+            "net_pct": s1p.get("net_return_pct"),
+            "dd_pct": s1p.get("max_drawdown_pct"),
+            "open": s1p.get("open_positions_count"),
+            "closed": s1p.get("total_closed_trades"),
+            "signals": {
+                k: f"{v.get('direction')}({v.get('conviction')})x{v.get('alpha_risk_multiplier')}"
+                for k, v in (rt.worker.last_sleeve1_signals or {}).items()
+                if v.get("available")
+            },
+        }
         ctx["fleet"] = compact_knowledge_for_prompt(load_fleet_knowledge_digest(rt.data_dir))
         reply = rt.ai_router.ask_alpha(question, ctx, prefer_gemini=prefer_gemini)
         return jsonify({"message": reply.to_dict(), "provider_health": rt.ai_router.get_provider_health()})
@@ -199,10 +245,19 @@ def create_alpha_blueprint(
     @bp.route("/api/alpha/control/train", methods=["POST"])
     def api_alpha_train_now():
         try:
-            res = rt.worker.trigger_cycle_now(epochs=6)
+            payload = request.get_json(silent=True) or {}
+            force_neural = bool(payload.get("force_neural_arena", False))
+            res = rt.worker.trigger_cycle_now(epochs=6, force_neural_arena=force_neural)
             return jsonify({"ok": True, "cycle": res, "active_champion_id": rt.arena.active_champion_id})
         except RuntimeError as exc:
             return jsonify({"error": str(exc)}), 400
+
+    @bp.route("/api/alpha/control/evolve", methods=["POST"])
+    def api_alpha_evolve_now():
+        payload = request.get_json(silent=True) or {}
+        n_cands = max(1, min(30, int(payload.get("n_candidates", 12))))
+        ev_res = rt.worker.evolver.evolve_step(n_candidates=n_cands, force=True)
+        return jsonify({"ok": True, "evolution": ev_res, "dynamic_genome": rt.worker.evolver.snapshot()})
 
     @bp.route("/api/alpha/control/pause", methods=["POST"])
     def api_alpha_pause():

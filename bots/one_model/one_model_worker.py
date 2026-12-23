@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime
 from decimal import Decimal
+import hashlib
 import json
 import logging
 import os
@@ -73,6 +74,7 @@ class OneModelWorker:
         account_equity: Decimal = Decimal("10000"),
         live_executor: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
         jsonl_ledger_path: Optional[str] = None,
+        emit_cancelled_to_ledger: bool = False,
     ):
         self.mode = mode.upper()
         if self.mode not in ("PAPER", "LIVE"):
@@ -93,8 +95,11 @@ class OneModelWorker:
         self.account_equity = to_decimal(account_equity)
         self.live_executor = live_executor
         self.jsonl_ledger_path = jsonl_ledger_path or os.path.join("data", "unified_trades_ledger.jsonl")
+        self.emit_cancelled_to_ledger = bool(emit_cancelled_to_ledger)
 
         self._fsms: Dict[str, MTFChainFSM] = {}
+        self._last_seen_ts: Dict[tuple[str, str], str] = {}
+        self._emitted_trade_keys: set[str] = set()
         self.event_log: List[StateEvent] = []
 
     def get_darwin_assets(self, fallback_symbols: Sequence[str] = DEFAULT_FALLBACK_ASSETS) -> List[str]:
@@ -172,7 +177,7 @@ class OneModelWorker:
                 "CANCELLED_PENDING_EXPIRY",
             ) and fsm.completed_setups:
                 setup = fsm.completed_setups[-1]
-                if setup.setup_id == ev.setup_id:
+                if setup.setup_id == ev.setup_id and self.emit_cancelled_to_ledger:
                     self._emit_cancelled_setup(setup, ev.event_type, regime)
 
         return list(events)
@@ -180,19 +185,77 @@ class OneModelWorker:
     def _emit_closed_trade(self, setup: ActiveSetup, exit_event: str, regime: str) -> str:
         """Write a closed trade outcome to `unified_trade_ledger` with full attribution tags."""
         assert setup.exit_price is not None
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        ts_open = setup.filled_at or setup.created_at or now_iso
+        ts_close = setup.closed_at or now_iso
+        dedup_key = f"{self.bot_id}|{setup.symbol}|{setup.entry_path}|{setup.bias.side}|{ts_open}|{ts_close}"
+        if dedup_key in self._emitted_trade_keys:
+            return setup.setup_id or ""
+        self._emitted_trade_keys.add(dedup_key)
+        det_trade_id = "OM-" + hashlib.sha256(dedup_key.encode("utf-8")).hexdigest()[:20]
+
+        is_stop_exit = exit_event == "CLOSED_SL"
         fees, net_pnl, net_pnl_pct = self.sizer.compute_trade_pnl(
             entry_price=setup.plan.entry_price,
             exit_price=setup.exit_price,
             position_size=setup.plan.position_size,
             bias=setup.bias,
             account_equity=self.account_equity,
+            is_stop_exit=is_stop_exit,
         )
-        self.account_equity = (self.account_equity + net_pnl).quantize(Decimal("0.000001"))
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        slip_usd = (
+            (setup.exit_price * setup.plan.position_size * (self.config.slippage_bps / Decimal("10000"))).quantize(
+                Decimal("0.000001")
+            )
+            if is_stop_exit
+            else ZERO
+        )
+        # Deduct real holding-period Binance 8h perpetual funding drag in strict Decimal
+        funding_usd = ZERO
+        try:
+            from src.quant.execution_realism import compute_funding_drag_usd
+            dt_open = datetime.datetime.fromisoformat(str(ts_open).replace("Z", "+00:00"))
+            dt_close = datetime.datetime.fromisoformat(str(ts_close).replace("Z", "+00:00"))
+            hrs_held = Decimal(str(round(max(0.0, (dt_close - dt_open).total_seconds() / 3600.0), 4)))
+            if hrs_held >= Decimal("0.25"):
+                notional_est = setup.plan.entry_price * setup.plan.position_size
+                funding_usd = compute_funding_drag_usd(notional_est, setup.bias.side, hrs_held, setup.symbol)
+                if funding_usd != ZERO:
+                    prev_eq = self.account_equity
+                    net_pnl = (net_pnl - funding_usd).quantize(Decimal("0.000001"))
+                    if prev_eq > ZERO:
+                        net_pnl_pct = (net_pnl / prev_eq).quantize(Decimal("0.000001"))
+        except Exception:
+            funding_usd = ZERO
+        self.account_equity = max(ZERO, (self.account_equity + net_pnl).quantize(Decimal("0.000001")))
+        # Advisory / shadow consultation of 24/7 AlphaSovereignLearner (zero execution impact)
+        alpha_shadow_mult = "1.0000"
+        alpha_shadow_verdict = "UNAVAILABLE"
+        try:
+            from src.quant.alpha.sovereign_learner import AlphaSovereignLearner, compute_btc_macro_regime
+            _entry_hr: Optional[int] = None
+            try:
+                _entry_hr = datetime.datetime.fromisoformat(str(ts_open).replace("Z", "+00:00")).hour
+            except Exception:
+                _entry_hr = None
+            _sov = AlphaSovereignLearner()
+            _alloc = _sov.recommend_risk_multiplier(
+                self.bot_id,
+                setup.entry_path,
+                setup.symbol,
+                setup.bias.side,
+                utc_hour=_entry_hr,
+                macro_regime=compute_btc_macro_regime(),
+            )
+            alpha_shadow_mult = str(_alloc.get("multiplier", "1.0000"))
+            alpha_shadow_verdict = str(_alloc.get("verdict", "NEUTRAL"))
+        except Exception:
+            pass
+
         trade_rec = {
-            "trade_id": setup.setup_id or str(uuid.uuid4()),
-            "timestamp_open": setup.filled_at or setup.created_at or now_iso,
-            "timestamp_close": setup.closed_at or now_iso,
+            "trade_id": det_trade_id,
+            "timestamp_open": ts_open,
+            "timestamp_close": ts_close,
             "bot_id": self.bot_id,
             "mode": self.mode,
             "strategy_tag": setup.entry_path,
@@ -202,7 +265,7 @@ class OneModelWorker:
             "exit_price": str(setup.exit_price),
             "position_size": str(setup.plan.position_size),
             "fees_paid": str(fees),
-            "slippage_bps": str(self.config.slippage_bps),
+            "slippage_bps": str(self.config.slippage_bps if is_stop_exit else ZERO),
             "net_pnl": str(net_pnl),
             "net_pnl_pct": str(net_pnl_pct),
             "exit_reason": exit_event,
@@ -213,10 +276,15 @@ class OneModelWorker:
                 "attribution_tags": list(setup.tags),
                 "strict_video_mode": self.config.strict_video_mode,
                 "erl_price": str(setup.erl_price) if setup.erl_price is not None else None,
+                "slippage_usd": str(slip_usd),
+                "funding_usd": str(funding_usd),
+                "realism_version": "v3_slip_funding_dedup",
+                "alpha_shadow_multiplier": alpha_shadow_mult,
+                "alpha_shadow_verdict": alpha_shadow_verdict,
             },
         }
         trade_id = self.ledger.enqueue_trade(trade_rec)
-        self._mirror_to_paper_table_jsonl(setup, trade_rec, fees, net_pnl, net_pnl_pct)
+        self._mirror_to_paper_table_jsonl(setup, trade_rec, fees, net_pnl, net_pnl_pct, slip_usd)
         return trade_id
 
     def _mirror_to_paper_table_jsonl(
@@ -226,6 +294,7 @@ class OneModelWorker:
         fees: Decimal,
         net_pnl: Decimal,
         net_pnl_pct: Decimal,
+        slippage_usd: Decimal = ZERO,
     ) -> None:
         """Mirror closed trade to `data/unified_trades_ledger.jsonl` for the main app Paper Trade Table."""
         if not self.jsonl_ledger_path:
@@ -248,8 +317,8 @@ class OneModelWorker:
                 "quantity": str(setup.plan.position_size),
                 "notional_usd": str(notional),
                 "fee_usd": str(fees),
-                "slippage_usd": "0",
-                "gross_pnl_usd": str((net_pnl + fees).quantize(Decimal("0.000001"))),
+                "slippage_usd": str(slippage_usd),
+                "gross_pnl_usd": str((net_pnl + fees + slippage_usd).quantize(Decimal("0.000001"))),
                 "realized_pnl_usd": str(net_pnl),
                 "return_pct": str((net_pnl_pct * Decimal("100")).quantize(Decimal("0.0001"))),
                 "outcome": outcome,
@@ -317,19 +386,22 @@ class OneModelWorker:
     ) -> List[StateEvent]:
         """Advance the symbol FSM on a new MTF bar (APHA & Darwin gated for Path A)."""
         fsm = self.get_fsm(symbol)
-        allowed, weight_mult, reason = self._apha_check(symbol, "ENTRY_PATH_A_DAILY", regime)
         if not fsm.has_active_setup:
+            allowed, weight_mult, reason = self._apha_check(symbol, "ENTRY_PATH_A_DAILY", regime)
             if not allowed:
                 logger.info("APHA vetoed Path A on %s: %s", symbol, reason)
                 return []
             if new_mtf_fvg is not None and not self._darwin_habitat_ok(symbol, new_mtf_fvg.bias.side):
                 logger.info("Darwin habitat vetoed Path A on %s", symbol)
                 return []
+        else:
+            # Active pending setup (e.g. Path B undergoing 1D SL adjustment): preserve its own unit sizing
+            weight_mult = Decimal("1.0")
         events = fsm.on_mtf_bar(
             candle,
             new_mtf_fvg=new_mtf_fvg,
             account_equity=self.account_equity,
-            weight_multiplier=weight_mult if allowed else Decimal("1.0"),
+            weight_multiplier=weight_mult,
         )
         return self._record_events(fsm, events, regime=regime)
 
@@ -387,15 +459,21 @@ class OneModelWorker:
             timeline.append((c.timestamp, 2, "LTF", c))
         timeline.sort(key=lambda item: (item[0], item[1]))
 
+        sym = symbol.upper()
         all_events: List[StateEvent] = []
         for _, _, tf_kind, c in timeline:
+            ts_key = (sym, tf_kind)
+            last_ts = self._last_seen_ts.get(ts_key)
+            if last_ts is not None and c.timestamp <= last_ts:
+                continue
+            self._last_seen_ts[ts_key] = c.timestamp
             if tf_kind == "HTF":
                 cand_fvg = next((f for f in reversed(htf_fvgs) if f.formed_index < c.index), None)
                 past_swings = [s for s in htf_swings if s.index < c.index]
                 erl = find_nearest_erl(past_swings, cand_fvg.bias, c.close) if cand_fvg else None
-                all_events.extend(self.step_htf(symbol, c, cand_fvg, erl, regime=regime))
+                all_events.extend(self.step_htf(sym, c, cand_fvg, erl, regime=regime))
             elif tf_kind == "MTF":
-                all_events.extend(self.step_mtf(symbol, c, mtf_fvgs.get(c.index), regime=regime))
+                all_events.extend(self.step_mtf(sym, c, mtf_fvgs.get(c.index), regime=regime))
             else:
-                all_events.extend(self.step_ltf(symbol, c, ltf_fvgs.get(c.index), regime=regime))
+                all_events.extend(self.step_ltf(sym, c, ltf_fvgs.get(c.index), regime=regime))
         return all_events

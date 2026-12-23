@@ -44,6 +44,12 @@
         dragStartXZoom: 1.0,
         dragStartXPan: 0.0,
         staticRafPending: false,
+        livePrice: null,
+        livePricePrev: null,
+        livePriceTs: 0,
+        liveWs: null,
+        liveWsSym: null,
+        pulseRafId: null,
     };
 
     function $(id) {
@@ -81,6 +87,74 @@
     }
 
     // -------------------------------------------------------------------------
+    // Real-Time Live Price WebSocket (0 REST weight, 0 backend CPU)
+    // -------------------------------------------------------------------------
+    function stopLivePriceStream() {
+        if (kbState.pulseRafId) {
+            cancelAnimationFrame(kbState.pulseRafId);
+            kbState.pulseRafId = null;
+        }
+        if (kbState.liveWs) {
+            try { kbState.liveWs.close(); } catch (_) {}
+            kbState.liveWs = null;
+        }
+        kbState.liveWsSym = null;
+    }
+
+    function startPulseLoop() {
+        if (kbState.pulseRafId) return;
+        const tick = () => {
+            if (!kbState.visible) {
+                kbState.pulseRafId = null;
+                return;
+            }
+            if (!kbState.replayData && kbState.layoutMeta) {
+                renderCrosshairLayer();
+            }
+            kbState.pulseRafId = requestAnimationFrame(tick);
+        };
+        kbState.pulseRafId = requestAnimationFrame(tick);
+    }
+
+    function connectLivePriceStream(symbol) {
+        const sym = String(symbol || 'BTCUSDT').toUpperCase().trim();
+        if (kbState.liveWs && kbState.liveWsSym === sym) return;
+        stopLivePriceStream();
+        kbState.livePrice = null;
+        kbState.livePricePrev = null;
+        kbState.liveWsSym = sym;
+
+        // Seed only if loaded detail already matches this exact symbol
+        const detailSym = String(kbState.symbolDetail?.symbol || '').toUpperCase();
+        const candles = kbState.symbolDetail?.candles || [];
+        if (detailSym === sym && candles.length) {
+            kbState.livePrice = Number(candles[candles.length - 1].close);
+        }
+        startPulseLoop();
+
+        try {
+            const ws = new WebSocket(`wss://fstream.binance.com/ws/${sym.toLowerCase()}@markPrice@1s`);
+            kbState.liveWs = ws;
+            ws.onmessage = (evt) => {
+                if (kbState.liveWsSym !== sym || !kbState.visible) return;
+                try {
+                    const msg = JSON.parse(evt.data);
+                    const p = Number(msg.p || msg.c);
+                    if (Number.isFinite(p) && p > 0) {
+                        kbState.livePricePrev = kbState.livePrice;
+                        kbState.livePrice = p;
+                        kbState.livePriceTs = Date.now();
+                    }
+                } catch (_) {}
+            };
+            ws.onerror = () => {};
+            ws.onclose = () => {
+                if (kbState.liveWs === ws) kbState.liveWs = null;
+            };
+        } catch (_) {}
+    }
+
+    // -------------------------------------------------------------------------
     // Lifecycle: Start on view enter, pause cleanly on view exit
     // -------------------------------------------------------------------------
     window.enterPureKronosDash = function () {
@@ -88,6 +162,7 @@
         bindEventsOnce();
         fetchBotState();
         fetchSymbolDetail(kbState.activeSymbol);
+        connectLivePriceStream(kbState.activeSymbol);
 
         if (kbState.heartbeatTimer) clearInterval(kbState.heartbeatTimer);
         kbState.heartbeatTimer = setInterval(() => {
@@ -105,6 +180,7 @@
 
     window.leavePureKronosDash = function () {
         kbState.visible = false;
+        stopLivePriceStream();
         if (kbState.heartbeatTimer) { clearInterval(kbState.heartbeatTimer); kbState.heartbeatTimer = null; }
         if (kbState.clockTimer) { clearInterval(kbState.clockTimer); kbState.clockTimer = null; }
         if (kbState.stateAbort) { kbState.stateAbort.abort(); kbState.stateAbort = null; }
@@ -116,6 +192,7 @@
         kbState.activeSymbol = clean;
         kbState.replayData = null;
         renderWatchlist();
+        connectLivePriceStream(clean);
         fetchSymbolDetail(clean);
     };
 
@@ -170,6 +247,9 @@
                 return;
             }
             kbState.symbolDetail = data;
+            if ((!kbState.livePrice || kbState.livePrice <= 0) && Array.isArray(data.candles) && data.candles.length) {
+                kbState.livePrice = Number(data.candles[data.candles.length - 1].close);
+            }
             setChartOverlay('hidden', '');
             renderHeroCard();
             renderStaticChartLayer();
@@ -550,11 +630,18 @@
             if (r.in_position) statusBadge = '<span class="kb-badge kb-badge-pos">IN POS</span>';
             else if (r.qualified) statusBadge = `<span class="kb-badge kb-badge-qual">#${idx + 1} QUALIFIED</span>`;
 
+            const isQualLive = Boolean(r.qualified);
+            const liveDot = isQualLive
+                ? `<span data-kb-live-dot="${r.symbol}" title="Real-time Binance price feed (QUALIFIED)" style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#10b981;margin-right:4px;box-shadow:0 0 6px #10b981;vertical-align:middle;transition:opacity 180ms ease;"></span>`
+                : '';
+            const priceAttr = `data-kb-live-price="${r.symbol}"`;
+            const priceColor = isQualLive ? '#cbd5e1' : '#64748b';
+
             return `
                 <div class="kb-wl-row ${isAct ? 'active' : ''}" onclick="selectPureKronosSymbol('${r.symbol}')">
                     <div>
                         <div class="kb-wl-sym kb-mono">${r.symbol.replace('USDT', '')}</div>
-                        <div class="kb-mono" style="font-size:10px;color:#64748b;">$${fmtNum(r.spot_price)}</div>
+                        <div class="kb-mono" style="font-size:10px;color:${priceColor};">${liveDot}<span ${priceAttr}>$${fmtNum(r.spot_price)}</span></div>
                     </div>
                     <div class="kb-wl-metrics kb-mono">
                         <div>P(dir) ${Number(r.p_dir || 0).toFixed(2)} · P(TP) ${Number(r.p_tp || 0).toFixed(2)}</div>
@@ -567,6 +654,55 @@
                 </div>
             `;
         }).join('');
+        syncQualifiedLivePrices(rows);
+    }
+
+    let _kbLiveWs = null;
+    let _kbQualifiedSyms = new Set();
+
+    function syncQualifiedLivePrices(rows) {
+        // Track all watchlist symbols on one single shared WebSocket stream (zero redundant fetches)
+        const nextSyms = new Set((rows || []).map((r) => r.symbol).filter(Boolean));
+        _kbQualifiedSyms = nextSyms;
+
+        if (nextSyms.size === 0) {
+            if (_kbLiveWs) {
+                try { _kbLiveWs.close(); } catch (_) {}
+                _kbLiveWs = null;
+            }
+            return;
+        }
+        if (_kbLiveWs && (_kbLiveWs.readyState === WebSocket.OPEN || _kbLiveWs.readyState === WebSocket.CONNECTING)) {
+            return;
+        }
+        try {
+            const ws = new WebSocket('wss://fstream.binance.com/ws/!miniTicker@arr');
+            _kbLiveWs = ws;
+            ws.onmessage = (evt) => {
+                let tickers;
+                try { tickers = JSON.parse(evt.data); } catch (_) { return; }
+                if (!Array.isArray(tickers)) return;
+                for (let i = 0; i < tickers.length; i++) {
+                    const t = tickers[i];
+                    if (!t || !_kbQualifiedSyms.has(t.s)) continue;
+                    const priceEl = document.querySelector(`[data-kb-live-price="${t.s}"]`);
+                    if (priceEl && t.c) {
+                        priceEl.textContent = `$${fmtNum(Number(t.c))}`;
+                    }
+                    const dotEl = document.querySelector(`[data-kb-live-dot="${t.s}"]`);
+                    if (dotEl) {
+                        dotEl.style.opacity = '0.35';
+                        setTimeout(() => { dotEl.style.opacity = '1'; }, 160);
+                    }
+                }
+            };
+            ws.onclose = () => {
+                if (_kbLiveWs === ws) _kbLiveWs = null;
+            };
+            ws.onerror = () => {
+                try { ws.close(); } catch (_) {}
+            };
+        } catch (_) {}
     }
 
     function renderHeroCard() {
@@ -950,9 +1086,110 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, meta.w, meta.h);
 
+        const { padL, padT, chartW, chartH, minP, maxP, stepX, totalSlots, candles } = meta;
+
+        // -----------------------------------------------------------------
+        // Beaming Real-Time Live Price Location Dot (GPS Radar Pulse)
+        // -----------------------------------------------------------------
+        const detailSym = String(kbState.symbolDetail?.symbol || '').toUpperCase();
+        const symMatches = !detailSym || detailSym === String(kbState.activeSymbol || '').toUpperCase();
+        const wsMatches = !kbState.liveWsSym || kbState.liveWsSym === String(kbState.activeSymbol || '').toUpperCase();
+        if (!kbState.replayData && symMatches && wsMatches && candles && candles.length && Number.isFinite(kbState.livePrice) && kbState.livePrice > 0) {
+            const liveP = kbState.livePrice;
+            const refClose = Number(candles[candles.length - 1].close || liveP);
+            const isUp = liveP >= refClose;
+            const coreColor = isUp ? '#10b981' : '#f43f5e';
+            const glowRgb = isUp ? '16, 185, 129' : '244, 63, 94';
+            const xOf = (idx) => (padL + chartW) - (totalSlots - (idx + 0.5) - (kbState.xPanSlots || 0)) * stepX;
+            const yOf = (p) => padT + ((maxP - p) / Math.max(1e-9, maxP - minP)) * chartH;
+
+            // Place beaming dot on the live forming bar edge right next to the forecast cone
+            const liveX = xOf(candles.length - 0.15);
+            const rawY = yOf(liveP);
+            const liveY = Math.max(padT + 8, Math.min(padT + chartH - 8, rawY));
+            const clamped = rawY < padT + 2 || rawY > padT + chartH - 2;
+
+            const tSec = Date.now() / 1000;
+            const phase1 = (tSec * 0.85) % 1;
+            const phase2 = (tSec * 0.85 + 0.5) % 1;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(padL, padT, chartW, chartH);
+            ctx.clip();
+
+            // Subtle horizontal live price dashed guide line
+            ctx.strokeStyle = `rgba(${glowRgb}, 0.55)`;
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(padL, liveY);
+            ctx.lineTo(padL + chartW, liveY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Expanding sonar/GPS pulse rings
+            [phase1, phase2].forEach((ph) => {
+                const radius = 5 + ph * 22;
+                const alpha = (1 - ph) * 0.62;
+                ctx.beginPath();
+                ctx.arc(liveX, liveY, radius, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(${glowRgb}, ${alpha.toFixed(3)})`;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            });
+
+            // Soft radial beacon halo
+            const halo = ctx.createRadialGradient(liveX, liveY, 1, liveX, liveY, 16);
+            halo.addColorStop(0, `rgba(${glowRgb}, 0.55)`);
+            halo.addColorStop(1, `rgba(${glowRgb}, 0)`);
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(liveX, liveY, 16, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Crisp GPS location dot + white center pin
+            ctx.beginPath();
+            ctx.arc(liveX, liveY, 5.2, 0, Math.PI * 2);
+            ctx.fillStyle = coreColor;
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(liveX, liveY, 1.8, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+
+            // Show the ACTUAL real-time asset price right beside the beaming dot
+            const priceLabel = fmtNum(liveP, 2);
+            const badge = `${clamped ? (rawY < padT ? '▲ ' : '▼ ') : ''}${priceLabel}`;
+            ctx.font = 'bold 11px JetBrains Mono, monospace';
+            const bw = ctx.measureText(badge).width + 12;
+            const bx = Math.max(padL + 4, Math.min(padL + chartW - bw - 4, liveX + 12));
+            const by = Math.max(padT + 14, liveY - 8);
+            ctx.fillStyle = 'rgba(11, 18, 32, 0.92)';
+            ctx.strokeStyle = `rgba(${glowRgb}, 0.85)`;
+            ctx.lineWidth = 1.2;
+            ctx.fillRect(bx, by - 12, bw, 18);
+            ctx.strokeRect(bx, by - 12, bw, 18);
+            ctx.fillStyle = '#f8fafc';
+            ctx.textAlign = 'left';
+            ctx.fillText(badge, bx + 6, by + 0.5);
+            ctx.restore();
+
+            // Glowing real-time price pill on the right Y-axis
+            ctx.fillStyle = coreColor;
+            ctx.fillRect(padL + chartW + 2, liveY - 9, 68, 18);
+            ctx.fillStyle = '#04110b';
+            ctx.font = 'bold 10px JetBrains Mono, monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText(priceLabel, padL + chartW + 5, liveY + 3.5);
+        }
+
         const pos = kbState.lastCrosshair;
         if (!pos) return;
-        const { padL, padT, chartW, chartH, minP, maxP } = meta;
         if (pos.x < padL || pos.x > padL + chartW || pos.y < padT || pos.y > padT + chartH) return;
 
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
@@ -974,7 +1211,6 @@
         ctx.fillText(fmtNum(price, 2), padL + chartW + 6, pos.y + 3);
 
         // Bottom time pill for hovered candle slot
-        const { stepX, totalSlots, candles } = meta;
         if (candles && candles.length && stepX > 0) {
             const slotFloat = totalSlots - ((padL + chartW - pos.x) / stepX) + (kbState.xPanSlots || 0) - 0.5;
             const slotIdx = Math.round(slotFloat);

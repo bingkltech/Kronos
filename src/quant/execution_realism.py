@@ -16,9 +16,13 @@ Enforces the Kronos Institutional Accuracy & Verification Standard:
 """
 
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import json
 import math
-from typing import Iterable, List, Optional, Sequence, Tuple
+import os
+import threading
+import time
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 
 MAJOR_SYMBOLS = frozenset({"BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"})
@@ -482,3 +486,74 @@ def calculate_exact_trade_pnl(
         net_pnl_usd=net_usd,
         is_net_win=net_usd > Decimal("0"),
     )
+
+
+_FUNDING_CACHE_LOCK = threading.Lock()
+_FUNDING_CACHE: Dict[str, Tuple[float, Dict[str, Decimal]]] = {}
+
+
+def load_cached_binance_funding_rate_8h(
+    symbol: str,
+    data_dir: str = "data",
+    default_rate_8h: Decimal = Decimal("0.0001"),
+    ttl_sec: float = 60.0,
+) -> Decimal:
+    """
+    Loads the live cached Binance USD-M Futures 8h `lastFundingRate` for `symbol`
+    from `data/shared_binance_funding.json` in strict Decimal (RAM-cached for `ttl_sec`).
+    Positive rate => LONG pays SHORT; Negative rate => SHORT pays LONG.
+    """
+    sym_u = str(symbol or "").upper()
+    path = os.path.abspath(os.path.join(data_dir, "shared_binance_funding.json"))
+    now_m = time.monotonic()
+    with _FUNDING_CACHE_LOCK:
+        cached = _FUNDING_CACHE.get(path)
+        if cached is not None and (now_m - cached[0]) < ttl_sec:
+            return cached[1].get(sym_u, default_rate_8h)
+
+    fmap: Dict[str, Decimal] = {}
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, list):
+                for item in raw:
+                    if not isinstance(item, dict):
+                        continue
+                    s = str(item.get("symbol") or "").upper()
+                    r_str = item.get("lastFundingRate")
+                    if s and r_str is not None:
+                        try:
+                            fmap[s] = Decimal(str(r_str))
+                        except (InvalidOperation, ValueError):
+                            continue
+        except Exception:
+            pass
+
+    with _FUNDING_CACHE_LOCK:
+        _FUNDING_CACHE[path] = (now_m, fmap)
+    return fmap.get(sym_u, default_rate_8h)
+
+
+def compute_funding_drag_usd(
+    notional_usd: Decimal,
+    side: str,
+    hours_held: Decimal,
+    symbol: str,
+    data_dir: str = "data",
+    default_rate_8h: Decimal = Decimal("0.0001"),
+) -> Decimal:
+    """
+    Computes exact Decimal perpetual funding drag in USD over `hours_held`:
+      - Positive output = funding COST paid by position (deducted from PnL).
+      - Negative output = funding CREDIT earned by position (added to PnL).
+    """
+    if notional_usd <= Decimal("0") or hours_held <= Decimal("0"):
+        return Decimal("0")
+    rate_8h = load_cached_binance_funding_rate_8h(symbol, data_dir=data_dir, default_rate_8h=default_rate_8h)
+    side_sign = Decimal("1") if str(side or "").upper() in ("BUY", "LONG") else Decimal("-1")
+    hourly_rate = rate_8h / Decimal("8")
+    raw_cost = notional_usd * hourly_rate * hours_held * side_sign
+    max_cap = notional_usd * Decimal("0.02")
+    bounded = max(-max_cap, min(max_cap, raw_cost))
+    return bounded.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)

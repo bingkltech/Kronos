@@ -794,3 +794,84 @@ def test_alphazero_multi_bar_self_play_gym_on_real_candles(tmp_path, monkeypatch
     assert oos.symbols_evaluated == 1
     assert oos.total_oos_bars >= 20
     assert isinstance(oos.net_calmar, Decimal) and isinstance(oos.max_drawdown_pct, Decimal)
+
+
+def test_sovereign_learner_sleeve1_paper_and_arena_persistence(tmp_path, monkeypatch):
+    """Verifies Gap Fixes: 0.25x direction scout floor, Sleeve 1 Decimal paper trader, and Arena persistence."""
+    from src.quant.alpha.self_play_gym import RealCandleBar
+    from src.quant.alpha.sleeve1_paper_engine import Sleeve1PaperTrader
+    from src.quant.alpha.sovereign_learner import AlphaSovereignLearner
+
+    monkeypatch.setenv("KRONOS_INSTANCE_TAG", "PC")
+
+    # 1. Sovereign Learner: direction bucket retains 0.25x exploration floor even after heavy losses
+    mem_path = str(tmp_path / "sov_mem.json")
+    learner = AlphaSovereignLearner(memory_path=mem_path)
+    recs = [
+        _make_fleet_record(f"long_loss_{i}", provenance=TradeProvenance.LIVE, net_ret="-0.0200", entry_ts_ms=10_000 + i * 600_000)
+        for i in range(30)
+    ]
+    assert learner.ingest_records(recs) == 30
+    assert learner.ingest_records(recs) == 0  # Deduplication across re-ingest
+    # Reload from disk and verify persistence + 0.25x direction floor (never 0.00x blind lock)
+    learner2 = AlphaSovereignLearner(memory_path=mem_path)
+    assert learner2.total_live_learned == 30
+    assert learner2.by_side["LONG"].risk_multiplier >= 0.25
+
+    # 2. Sleeve 1 Paper Trader: opens realistic Decimal paper position on new closed bar, no replay on repeat
+    bars = [
+        RealCandleBar(
+            timestamp_ms=1_700_000_000_000 + i * 3_600_000,
+            open=Decimal("100.0"), high=Decimal("101.0"), low=Decimal("99.0"),
+            close=Decimal("100.0"), volume=Decimal("1000"),
+        )
+        for i in range(1005)
+    ]
+    paper = Sleeve1PaperTrader(
+        state_path=str(tmp_path / "s1_state.json"),
+        ledger_db_path=str(tmp_path / "utl.db"),
+        sovereign=learner2,
+    )
+    sig_short = {
+        "BTCUSDT": {
+            "available": True, "direction": "SHORT", "conviction": 1.0,
+            "vol_parity_size_scale": 0.6, "recommended_stop_pct": 10.0,
+        }
+    }
+    snap1 = paper.step({"BTCUSDT": bars}, signals_by_sym=sig_short)
+    assert snap1["opened_this_step"] == 1
+    assert snap1["open_positions_count"] == 1
+    # Repeating exact same bar MUST NOT double-open or replay
+    snap2 = paper.step({"BTCUSDT": bars}, signals_by_sym=sig_short)
+    assert snap2["opened_this_step"] == 0 and snap2["closed_this_step"] == 0
+
+    # New closed bar flips signal to FLAT -> closes cleanly with Decimal fees & writes to unified_trade_ledger
+    bars_next = bars + [
+        RealCandleBar(
+            timestamp_ms=bars[-1].timestamp_ms + 3_600_000,
+            open=Decimal("98.0"), high=Decimal("98.5"), low=Decimal("97.5"),
+            close=Decimal("98.0"), volume=Decimal("1000"),
+        )
+    ]
+    sig_flat = {
+        "BTCUSDT": {
+            "available": True, "direction": "FLAT", "conviction": 0.0,
+            "vol_parity_size_scale": 0.6, "recommended_stop_pct": 10.0,
+        }
+    }
+    snap3 = paper.step({"BTCUSDT": bars_next}, signals_by_sym=sig_flat)
+    assert snap3["closed_this_step"] == 1
+    assert snap3["total_closed_trades"] == 1
+    assert Decimal(snap3["total_fees_usd"]) > Decimal("0")
+
+    # 3. Arena Persistence across restarts
+    ckpt_dir = str(tmp_path / "alpha_gens")
+    a1 = AlphaSelfPlayArena(checkpoint_dir=ckpt_dir, persist_state=True)
+    assert os.path.exists(os.path.join(ckpt_dir, "arena_state.json"))
+    assert os.path.exists(os.path.join(ckpt_dir, "ALPHA_Gen_1.pt"))
+    a1.generation_counter = 5
+    a1.peak_elo = Decimal("1245.50")
+    a1._save_persisted_state()
+    a2 = AlphaSelfPlayArena(checkpoint_dir=ckpt_dir, persist_state=True)
+    assert a2.generation_counter == 5
+    assert a2.peak_elo == Decimal("1245.50")

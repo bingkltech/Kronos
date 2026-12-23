@@ -53,6 +53,8 @@ class StrategyConfig:
     max_sl_pct: Decimal = field(default_factory=lambda: Decimal("0.08"))
     enable_pending_expiry: bool = True
     max_pending_bars: int = 12
+    max_leverage: Decimal = field(default_factory=lambda: Decimal("5.0"))
+    max_notional_usd: Optional[Decimal] = None
 
     def __post_init__(self) -> None:
         self.risk_pct = to_decimal(self.risk_pct)
@@ -63,6 +65,9 @@ class StrategyConfig:
         self.sl_buffer = to_decimal(self.sl_buffer)
         self.erl_overshoot_tolerance = to_decimal(self.erl_overshoot_tolerance)
         self.max_sl_pct = to_decimal(self.max_sl_pct)
+        self.max_leverage = to_decimal(self.max_leverage)
+        if self.max_notional_usd is not None:
+            self.max_notional_usd = to_decimal(self.max_notional_usd)
 
         tf_tuple = (self.htf, self.mtf, self.ltf)
         if self.strict_video_mode:
@@ -138,12 +143,17 @@ class RiskSizer:
 
         target_dist = sl_dist * self.config.reward_multiple
         if self.config.fee_adjusted_rr:
+            # Exact net-R math: (TP_dist - friction) / (SL_dist + friction) = R
+            #  => TP_dist = R * SL_dist + (1 + R) * friction (not 1 * friction!)
             friction_per_unit = entry * self.round_trip_friction_rate()
-            target_dist = target_dist + friction_per_unit
+            target_dist = target_dist + (friction_per_unit * (Decimal("1") + self.config.reward_multiple))
 
         if bias is Bias.BULLISH:
             return (entry + target_dist).quantize(Q6, rounding=ROUND_HALF_UP)
-        return (entry - target_dist).quantize(Q6, rounding=ROUND_HALF_UP)
+        bearish_tp = (entry - target_dist).quantize(Q6, rounding=ROUND_HALF_UP)
+        if bearish_tp <= ZERO:
+            return Q6
+        return bearish_tp
 
     def compute_position_size(
         self,
@@ -153,7 +163,8 @@ class RiskSizer:
         weight_multiplier: Decimal = Decimal("1.0"),
     ) -> Tuple[Decimal, Decimal]:
         """
-        Calculate `position_size = (account_equity * risk_pct * weight_multiplier) / abs(entry - sl)`.
+        Calculate `position_size = (account_equity * risk_pct * weight_multiplier) / abs(entry - sl)`,
+        clamped by `max_leverage` and optional `max_notional_usd` to prevent unbounded notional explosions.
         Returns `(position_size, risk_amount)`.
         """
         equity = to_decimal(account_equity)
@@ -161,11 +172,26 @@ class RiskSizer:
         sl = to_decimal(stop_loss)
         mult = to_decimal(weight_multiplier)
         sl_dist = abs(entry - sl)
-        if equity <= ZERO or sl_dist <= ZERO or mult <= ZERO:
+        if equity <= ZERO or entry <= ZERO or sl_dist <= ZERO or mult <= ZERO:
             return (ZERO, ZERO)
 
         risk_amount = (equity * self.config.risk_pct * mult).quantize(Q6, rounding=ROUND_HALF_UP)
         qty = (risk_amount / sl_dist).quantize(Q8, rounding=ROUND_HALF_UP)
+
+        # Hard leverage & notional cap
+        max_notional = equity * self.config.max_leverage if self.config.max_leverage > ZERO else None
+        if self.config.max_notional_usd is not None and self.config.max_notional_usd > ZERO:
+            max_notional = (
+                min(max_notional, self.config.max_notional_usd)
+                if max_notional is not None
+                else self.config.max_notional_usd
+            )
+        if max_notional is not None:
+            max_qty = (max_notional / entry).quantize(Q8, rounding=ROUND_HALF_UP)
+            if qty > max_qty:
+                qty = max_qty
+                risk_amount = (qty * sl_dist).quantize(Q6, rounding=ROUND_HALF_UP)
+
         return (qty, risk_amount)
 
     def evaluate_guardrails(
@@ -270,9 +296,11 @@ class RiskSizer:
         position_size: Decimal,
         bias: Bias,
         account_equity: Decimal,
+        is_stop_exit: Optional[bool] = None,
     ) -> Tuple[Decimal, Decimal, Decimal]:
         """
-        Compute `(fees_paid, net_pnl, net_pnl_pct)` in strict Decimal.
+        Compute realistic `(fees_paid, net_pnl, net_pnl_pct)` in strict Decimal,
+        including exchange fees AND execution slippage (no zero-slippage fantasy fills).
         """
         entry = to_decimal(entry_price)
         exit_p = to_decimal(exit_price)
@@ -280,9 +308,16 @@ class RiskSizer:
         equity = to_decimal(account_equity)
 
         gross = (exit_p - entry) * qty if bias is Bias.BULLISH else (entry - exit_p) * qty
-        notional = (entry + exit_p) * qty
-        fee_rate = (self.config.maker_fee_bps + self.config.taker_fee_bps) / (Decimal("2") * BPS_DIVISOR)
-        fees = (notional * fee_rate).quantize(Q6, rounding=ROUND_HALF_UP)
-        net_pnl = (gross - fees).quantize(Q6, rounding=ROUND_HALF_UP)
+        entry_notional = entry * qty
+        exit_notional = exit_p * qty
+        entry_fee_rate = self.config.maker_fee_bps / BPS_DIVISOR
+        if is_stop_exit is None:
+            is_stop_exit = gross <= ZERO
+        exit_fee_rate = (self.config.taker_fee_bps if is_stop_exit else self.config.maker_fee_bps) / BPS_DIVISOR
+        # Realistic slippage: market/stop exit pays full slippage_bps; limit TP pays 0.
+        slip_rate = (self.config.slippage_bps / BPS_DIVISOR) if is_stop_exit else ZERO
+        fees = (entry_notional * entry_fee_rate + exit_notional * exit_fee_rate).quantize(Q6, rounding=ROUND_HALF_UP)
+        slippage = (exit_notional * slip_rate).quantize(Q6, rounding=ROUND_HALF_UP)
+        net_pnl = (gross - fees - slippage).quantize(Q6, rounding=ROUND_HALF_UP)
         net_pnl_pct = (net_pnl / equity).quantize(Q6, rounding=ROUND_HALF_UP) if equity > ZERO else ZERO
         return (fees, net_pnl, net_pnl_pct)

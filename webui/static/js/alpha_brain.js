@@ -129,6 +129,228 @@ function renderState(data) {
   document.getElementById('prov-oll-status').textContent = oll.status || '—';
   document.getElementById('prov-oll-lat').textContent = `${oll.last_latency_ms ?? 0} ms`;
   document.getElementById('prov-oll-failovers').textContent = oll.failovers_handled ?? 0;
+
+  // Quadrant 5: 24/7 Sovereign Learner (Bayesian Memory & Mistakes)
+  const sov = data.sovereign_learner || {};
+  const sovBadge = document.getElementById('sov-learned-badge');
+  if (sovBadge) {
+    sovBadge.textContent = `${sov.total_trades_learned ?? 0} learned (${sov.live_trades_learned ?? 0}L / ${sov.paper_trades_learned ?? 0}P)`;
+    const db = sov.direction_bias || {};
+    const lg = db.LONG || {};
+    const sh = db.SHORT || {};
+    document.getElementById('sov-long-bias').textContent = lg.total_n ? `${lg.shrunk_ev_bps} bps · ${lg.risk_multiplier}x (N=${lg.total_n})` : '—';
+    document.getElementById('sov-short-bias').textContent = sh.total_n ? `${sh.shrunk_ev_bps} bps · ${sh.risk_multiplier}x (N=${sh.total_n})` : '—';
+    const mc = sov.mistake_counts || {};
+    const mRows = Object.entries(mc).slice(0, 5).map(([k, v]) => `<div>• <strong>${escHtml(k)}</strong>: ${escHtml(v)}</div>`);
+    document.getElementById('sov-mistakes-list').innerHTML = mRows.length ? mRows.join('') : 'No mistakes logged yet.';
+    const topS = (sov.top_symbols || []).slice(0, 4).map((r) => `${r.symbol.replace('USDT', '')} (${r.risk_multiplier}x)`).join(', ');
+    const bldS = (sov.bleeding_symbols || []).slice(0, 4).map((r) => `${r.symbol.replace('USDT', '')} (${r.risk_multiplier}x)`).join(', ');
+    document.getElementById('sov-top-syms').textContent = topS || '—';
+    document.getElementById('sov-bleed-syms').textContent = bldS || '—';
+    const rLes = (sov.recent_lessons || []).slice(0, 3).map(
+      (l) => `<div>[${escHtml(l.source)}] ${escHtml(l.symbol)} ${escHtml(l.side)} ${escHtml(l.net_pct)}% → ${escHtml(l.mistake)}</div>`
+    );
+    document.getElementById('sov-recent-lessons').innerHTML = rLes.length ? rLes.join('') : '';
+  }
+
+  // Quadrant 6: Sleeve 1 (20d/30d/40d Vol-Scaled Donchian Paper Portfolio)
+  const s1p = data.sleeve_1_paper || {};
+  const s1Badge = document.getElementById('s1-equity-badge');
+  if (s1Badge) {
+    const retVal = parseFloat(s1p.net_return_pct || '0');
+    s1Badge.textContent = `$${s1p.mtm_equity_usd ?? '200.00'} (${retVal >= 0 ? '+' : ''}${retVal.toFixed(2)}%)`;
+    document.getElementById('s1-mtm-dd').textContent = `$${s1p.mtm_equity_usd ?? '200.00'} · DD ${s1p.max_drawdown_pct ?? '0.00'}%`;
+    document.getElementById('s1-counts').textContent = `${s1p.open_positions_count ?? 0} open · ${s1p.total_closed_trades ?? 0} closed (WR ${s1p.win_rate_pct ?? '0'}%)`;
+    document.getElementById('s1-fees').textContent = `$${s1p.total_fees_usd ?? '0'} / $${s1p.total_slippage_usd ?? '0'}`;
+    document.getElementById('s1-fund').textContent = `$${s1p.total_funding_usd ?? '0'}`;
+
+    const dg = data.dynamic_genome || {};
+    const gFormEl = document.getElementById('s1-genome-formula');
+    const gCanEl = document.getElementById('s1-genome-canary');
+    if (gFormEl && dg.champion) {
+      const ch = dg.champion;
+      const cal = (ch.oos_metrics && ch.oos_metrics.mean_calmar) ? ` · OOS Calmar ${ch.oos_metrics.mean_calmar}` : '';
+      gFormEl.textContent = `${ch.genome_id} [${ch.formula}] · Policy=${ch.regime_policy} · Vol=${(Number(ch.target_daily_vol || 0.025) * 100).toFixed(2)}%${cal}`;
+    }
+    if (gCanEl) {
+      if (dg.canary) {
+        const cn = dg.canary;
+        gCanEl.innerHTML = `<span style="color:#34d399;font-weight:700;">GRADUAL REWRITE ACTIVE (${Math.round(Number(cn.blend_weight || 0.25) * 100)}% Canary):</span> ${escHtml(cn.genome_id)} [${escHtml(cn.formula)}] · Fwd ${cn.forward_trades || 0}T (${cn.forward_pnl_pct || '0.00'}%)`;
+      } else {
+        const aud = dg.last_arena_audit || {};
+        gCanEl.textContent = `Self-Rewrite Arena: Gen #${dg.generation_counter || 1} · ${aud.action || 'Champion Held'} (Quarantined: ${dg.quarantined_count || 0})`;
+      }
+    }
+
+    const sigs = data.sleeve_1_signals || {};
+    const openMap = {};
+    (s1p.open_positions || []).forEach((p) => { openMap[p.symbol] = p; });
+    const rows = Object.entries(sigs).sort().map(([sym, s]) => {
+      if (!s || !s.available) return '';
+      const dirColor = s.direction === 'LONG' ? '#34d399' : (s.direction === 'SHORT' ? '#f87171' : '#94a3b8');
+      const pos = openMap[sym];
+      const posTxt = pos ? ` · OPEN ${pos.side} $${pos.notional_usd} (uPnL $${pos.unrealized_pnl_usd})` : '';
+      return `<div><strong style="color:${dirColor};">${escHtml(sym.padEnd(8))} ${escHtml(s.direction.padEnd(5))}</strong> conv=${escHtml(s.conviction)} vol=${escHtml(s.daily_vol_pct)}% scale=${escHtml(s.vol_parity_size_scale)}x alpha=${escHtml(s.alpha_risk_multiplier)}x${escHtml(posTxt)}</div>`;
+    }).filter(Boolean);
+    document.getElementById('s1-signals-table').innerHTML = rows.length ? rows.join('') : 'Awaiting Sleeve 1 1h candles...';
+  }
+
+  renderAlphaPaperTradesTable(s1p);
+  if (window.alphaOctopusRadar && typeof window.alphaOctopusRadar.ingestAlphaState === 'function') {
+    window.alphaOctopusRadar.ingestAlphaState(data);
+  }
+
+  if (data.shadow_audit_forward) {
+    renderForwardShadowAudit(data.shadow_audit_forward);
+  }
+}
+
+function renderAlphaPaperTradesTable(s1p) {
+  const tbody = document.getElementById('alpha-paper-trades-body');
+  const badge = document.getElementById('alpha-paper-trades-badge');
+  if (!tbody) return;
+  const openList = Array.isArray(s1p.open_positions) ? s1p.open_positions : [];
+  const closedList = Array.isArray(s1p.recent_closed) ? s1p.recent_closed : [];
+  const wins = Number(s1p.wins || 0);
+  const losses = Number(s1p.losses || 0);
+  const totClosed = Number(s1p.total_closed_trades || closedList.length || 0);
+  if (badge) {
+    const retVal = parseFloat(s1p.net_return_pct || '0');
+    badge.textContent = `$${s1p.mtm_equity_usd ?? '200.00'} (${retVal >= 0 ? '+' : ''}${retVal.toFixed(2)}%) · ${openList.length} Open · ${totClosed} Closed (${wins}W/${losses}L · WR ${s1p.win_rate_pct ?? '0.00'}%)`;
+  }
+
+  const fmtPx = (v) => {
+    const n = parseFloat(v);
+    if (!Number.isFinite(n)) return '—';
+    return n >= 100 ? n.toFixed(2) : (n >= 1 ? n.toFixed(4) : n.toFixed(6));
+  };
+  const fmtTs = (s) => (s ? String(s).replace('T', ' ').slice(0, 16) : '—');
+
+  const trs = [];
+  openList.forEach((p) => {
+    const pnl = parseFloat(p.unrealized_pnl_usd || '0');
+    const pnlColor = pnl >= 0 ? '#34d399' : '#f87171';
+    const sideColor = p.side === 'LONG' ? '#34d399' : '#f87171';
+    trs.push(
+      `<tr style="border-bottom:1px solid #1e293b;">` +
+      `<td style="padding:6px 8px;"><span style="color:#38bdf8;font-weight:700;">OPEN</span></td>` +
+      `<td style="padding:6px 8px;font-weight:700;">${escHtml(p.symbol)}</td>` +
+      `<td style="padding:6px 8px;color:${sideColor};font-weight:700;">${escHtml(p.side)}</td>` +
+      `<td style="padding:6px 8px;text-align:right;">${fmtPx(p.entry_price)}</td>` +
+      `<td style="padding:6px 8px;text-align:right;">${fmtPx(p.last_price)}</td>` +
+      `<td style="padding:6px 8px;text-align:right;color:#94a3b8;">${fmtPx(p.stop_loss)}</td>` +
+      `<td style="padding:6px 8px;text-align:right;">$${escHtml(p.notional_usd ?? '0.00')}</td>` +
+      `<td style="padding:6px 8px;text-align:right;">${escHtml(p.alpha_multiplier ?? '1.0000')}x</td>` +
+      `<td style="padding:6px 8px;text-align:right;color:${pnlColor};font-weight:700;">${fmtSignedUsd(pnl)}</td>` +
+      `<td style="padding:6px 8px;color:#94a3b8;">MTM · Opened ${escHtml(fmtTs(p.opened_at_utc))}</td>` +
+      `</tr>`
+    );
+  });
+
+  closedList.forEach((t) => {
+    const pnl = parseFloat(t.net_pnl_usd || '0');
+    const isWin = pnl > 0;
+    const pnlColor = isWin ? '#34d399' : (pnl < 0 ? '#f87171' : '#94a3b8');
+    const sideColor = t.side === 'LONG' ? '#34d399' : '#f87171';
+    const statusTxt = isWin ? 'WIN' : (pnl < 0 ? 'LOSS' : 'FLAT');
+    trs.push(
+      `<tr style="border-bottom:1px solid #1e293b;background:rgba(15,23,42,0.45);">` +
+      `<td style="padding:6px 8px;"><span style="color:${pnlColor};font-weight:700;">${statusTxt}</span></td>` +
+      `<td style="padding:6px 8px;font-weight:700;">${escHtml(t.symbol)}</td>` +
+      `<td style="padding:6px 8px;color:${sideColor};font-weight:700;">${escHtml(t.side)}</td>` +
+      `<td style="padding:6px 8px;text-align:right;">${fmtPx(t.entry_price)}</td>` +
+      `<td style="padding:6px 8px;text-align:right;">${fmtPx(t.exit_price)}</td>` +
+      `<td style="padding:6px 8px;text-align:right;color:#64748b;">—</td>` +
+      `<td style="padding:6px 8px;text-align:right;">$${escHtml(t.notional_usd ?? '0.00')}</td>` +
+      `<td style="padding:6px 8px;text-align:right;">${escHtml(t.alpha_multiplier ?? '1.0000')}x</td>` +
+      `<td style="padding:6px 8px;text-align:right;color:${pnlColor};font-weight:700;">${fmtSignedUsd(pnl)}</td>` +
+      `<td style="padding:6px 8px;color:#94a3b8;">${escHtml(t.exit_reason || 'CLOSED')} · ${escHtml(fmtTs(t.closed_at_utc))}</td>` +
+      `</tr>`
+    );
+  });
+
+  tbody.innerHTML = trs.length
+    ? trs.join('')
+    : '<tr><td colspan="10" style="padding:10px 8px;color:#94a3b8;">No ALPHA paper trades recorded yet.</td></tr>';
+}
+
+function fmtSignedUsd(val) {
+  const n = parseFloat(val || '0');
+  if (!Number.isFinite(n)) return '$0.00';
+  return `${n >= 0 ? '+' : '-'}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function fmtUsd(val) {
+  const n = parseFloat(val || '0');
+  if (!Number.isFinite(n)) return '$0.00';
+  return `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function renderForwardShadowAudit(fwd) {
+  const badge = document.getElementById('sa-gate-badge');
+  if (!badge || !fwd) return;
+  const gate = fwd.promotion_gate || {};
+  const status = gate.status || 'INSUFFICIENT_SAMPLE';
+  const minReq = gate.min_trades_required || 30;
+  const n = fwd.trades || 0;
+  badge.textContent = `${status} (${n}/${minReq})`;
+  badge.style.color = status === 'PASS_SHADOW_READY_FOR_CANARY' ? '#34d399' : (status === 'FAIL_SHADOW_GATE' ? '#f87171' : '#fbbf24');
+
+  const bar = document.getElementById('sa-fwd-progress-bar');
+  if (bar) {
+    const pct = Math.min(100, Math.round((n / Math.max(1, minReq)) * 100));
+    bar.style.width = `${pct}%`;
+    bar.style.background = status === 'PASS_SHADOW_READY_FOR_CANARY' ? '#34d399' : (status === 'FAIL_SHADOW_GATE' ? '#f87171' : '#38bdf8');
+  }
+
+  document.getElementById('sa-fwd-sample').textContent = `${n} / ${minReq} trades (AvgMult ${fwd.avg_multiplier || '1.0'}x)`;
+  const fwdPnlEl = document.getElementById('sa-fwd-pnl');
+  fwdPnlEl.textContent = `${fmtUsd(fwd.raw_net_pnl_usd)} → ${fmtUsd(fwd.alpha_net_pnl_usd)} (Δ ${fmtSignedUsd(fwd.delta_pnl_usd)})`;
+  fwdPnlEl.style.color = parseFloat(fwd.delta_pnl_usd || '0') > 0 ? '#34d399' : (parseFloat(fwd.delta_pnl_usd || '0') < 0 ? '#f87171' : '#e2e8f0');
+
+  document.getElementById('sa-fwd-pf').textContent = `${fwd.raw_profit_factor || '0.00'} → ${fwd.alpha_profit_factor || '0.00'} | DD ${fmtUsd(fwd.alpha_max_drawdown_usd)}`;
+  document.getElementById('sa-fwd-veto').textContent = `${fwd.vetoed_count || 0} (Saved ${fmtSignedUsd(fwd.veto_savings_usd)})`;
+  document.getElementById('sa-fwd-reasons').textContent = (gate.reasons || []).join(' ');
+}
+
+async function fetchShadowAudit() {
+  const tableEl = document.getElementById('sa-bot-table');
+  if (!tableEl) return;
+  try {
+    const exclBox = document.getElementById('sa-excl-blowups');
+    const incLegacy = exclBox && !exclBox.checked ? '1' : '0';
+    const res = await fetch(`/api/alpha/shadow-audit?include_legacy_blowups=${incLegacy}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.recorded_forward) renderForwardShadowAudit(data.recorded_forward);
+
+    const wf = data.walk_forward_replay || {};
+    const wGate = wf.promotion_gate || {};
+    const qCnt = wf.quarantined_legacy_blowups || 0;
+    document.getElementById('sa-wf-sample').textContent = `${wf.trades || 0} trades · ${wGate.status || '—'}${qCnt ? ` (${qCnt} legacy >$1k quarantined)` : ''}`;
+    const wfPnlEl = document.getElementById('sa-wf-pnl');
+    wfPnlEl.textContent = `${fmtUsd(wf.raw_net_pnl_usd)} → ${fmtUsd(wf.alpha_net_pnl_usd)} (Δ ${fmtSignedUsd(wf.delta_pnl_usd)})`;
+    wfPnlEl.style.color = parseFloat(wf.delta_pnl_usd || '0') > 0 ? '#34d399' : '#f87171';
+
+    const wfPfEl = document.getElementById('sa-wf-pf');
+    wfPfEl.textContent = `${wf.raw_profit_factor || '0.00'} → ${wf.alpha_profit_factor || '0.00'} (AvgMult ${wf.avg_multiplier || '1.0'}x)`;
+    wfPfEl.style.color = parseFloat(wf.alpha_profit_factor || '0') >= parseFloat(wf.raw_profit_factor || '0') ? '#34d399' : '#fbbf24';
+
+    document.getElementById('sa-wf-dd').textContent = `${fmtUsd(wf.raw_max_drawdown_usd)} → ${fmtUsd(wf.alpha_max_drawdown_usd)} (${fmtSignedUsd(wf.drawdown_delta_usd)})`;
+    document.getElementById('sa-wf-veto').textContent = `${wf.vetoed_count || 0} saved ${fmtSignedUsd(wf.veto_savings_usd)} | Boost Δ ${fmtSignedUsd(wf.boosted_delta_usd)} (N=${wf.boosted_count || 0})`;
+
+    const byBot = wf.by_bot || {};
+    const rows = Object.entries(byBot).map(([bot, b]) => {
+      const dNum = parseFloat(b.delta_pnl_usd || '0');
+      const dCol = dNum > 0 ? '#34d399' : (dNum < 0 ? '#f87171' : '#94a3b8');
+      const pfImproved = parseFloat(b.alpha_profit_factor || '0') >= parseFloat(b.raw_profit_factor || '0');
+      const pfCol = pfImproved ? '#34d399' : '#fbbf24';
+      return `<div><strong>${escHtml(bot.padEnd(20))}</strong> N=${String(b.trades).padStart(4)} | Raw ${escHtml(fmtUsd(b.raw_net_pnl_usd).padStart(11))} (PF ${escHtml(String(b.raw_profit_factor).padStart(6))}) &rarr; Alpha ${escHtml(fmtUsd(b.alpha_net_pnl_usd).padStart(11))} (<span style="color:${pfCol};">PF ${escHtml(String(b.alpha_profit_factor).padStart(6))}</span>) | <span style="color:${dCol};">Δ ${escHtml(fmtSignedUsd(b.delta_pnl_usd).padStart(10))}</span> | Vetoes ${String(b.vetoed_count).padStart(3)} (Saved ${escHtml(fmtSignedUsd(b.veto_savings_usd))})</div>`;
+    });
+    tableEl.innerHTML = rows.length ? rows.join('') : 'No historical ledger rows available for replay.';
+  } catch (err) {
+    console.error('ALPHA shadow-audit poll error:', err);
+  }
 }
 
 async function postControl(url, body) {
@@ -179,5 +401,12 @@ document.getElementById('btn-pause').addEventListener('click', () => postControl
 document.getElementById('btn-quarantine').addEventListener('click', () => postControl('/api/alpha/control/quarantine', {}));
 document.getElementById('btn-rollback').addEventListener('click', () => postControl('/api/alpha/control/rollback', {}));
 
+const exclBlowupsEl = document.getElementById('sa-excl-blowups');
+if (exclBlowupsEl) {
+  exclBlowupsEl.addEventListener('change', () => fetchShadowAudit());
+}
+
 fetchAlphaState();
+fetchShadowAudit();
 setInterval(fetchAlphaState, 10000);
+setInterval(fetchShadowAudit, 60000);

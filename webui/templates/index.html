@@ -95,8 +95,8 @@
     <!-- Secondary Operational Status Strip (Click-Drag Pannable, Preserves All Live Telemetry IDs) -->
     <div class="workspace-status-strip" data-pannable="x" aria-label="Operational Telemetry Bar">
         <div class="status-strip-group">
-            <div class="status-pill status-online" id="topbar-swarm-pill" style="color: #eab308;" onclick="switchAppView('swarm')" title="Click to focus Neural Swarm Deck (10 Bots · 60 Agent Workers)">
-                <span class="pulse-dot" style="background: #eab308;"></span> <span id="topbar-swarm-pill-text">10 BOTS · 60 WORKERS</span>
+            <div class="status-pill status-online" id="topbar-swarm-pill" style="color: #eab308;" onclick="switchAppView('swarm')" title="Click to focus Neural Swarm Deck (13 Bots · 78 Agent Workers)">
+                <span class="pulse-dot" style="background: #eab308;"></span> <span id="topbar-swarm-pill-text">13 BOTS · 78 WORKERS</span>
             </div>
             <span class="status-strip-divider"></span>
             <div class="status-pill status-online" id="topbar-aws-tap-pill" style="color: #38bdf8;" title="Zero-Whitelist AWS Telemetry Relay Active (Static IP: 13.63.158.94)">
@@ -139,7 +139,7 @@
                 <div class="swarm-topbar-left">
                     <span class="swarm-title">Neural Swarm Command Deck</span>
                     <span class="swarm-meta-sep" aria-hidden="true">·</span>
-                    <span class="swarm-summary" id="swarmSummary">10 bots · 60 agent workers</span>
+                    <span class="swarm-summary" id="swarmSummary">13 bots · 78 agent workers</span>
                     <span class="swarm-meta-sep" aria-hidden="true">·</span>
                     <span class="swarm-neon-sync" id="swarmNeonSyncLabel">NEON Sync: Connecting...</span>
                 </div>
@@ -153,7 +153,7 @@
 
                     <div class="swarm-seg-group" role="group" aria-label="Swarm fleet size">
                         <span class="swarm-seg-prefix">Fleet</span>
-                        <button type="button" class="swarm-seg-btn active" id="btnFleet7" data-fleet="7">8</button>
+                        <button type="button" class="swarm-seg-btn active" id="btnFleet7" data-fleet="7">13</button>
                         <button type="button" class="swarm-seg-btn" id="btnFleet6" data-fleet="6">6</button>
                         <button type="button" class="swarm-seg-btn" id="btnFleet4" data-fleet="4">4</button>
                         <button type="button" class="swarm-seg-btn" id="btnFleet3" data-fleet="3">3</button>
@@ -3728,9 +3728,9 @@
     <div id="status-container"></div>
 
     <script src="/static/js/terminal.js"></script>
-    <script src="/static/js/kronos_bot_dash.js"></script>
+    <script src="/static/js/kronos_bot_dash.js?v=20261219b"></script>
     <script src="/static/scalper.js"></script>
-    <script src="/static/js/swarm_deck.js"></script>
+    <script src="/static/js/swarm_deck.js?v=20261223b"></script>
     <script src="/static/js/yearly_matrix.js"></script>
     <script src="/static/js/tiger_radar.js"></script>
     <script src="/static/js/neon_equity_d3.js"></script>

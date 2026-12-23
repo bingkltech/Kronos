@@ -295,22 +295,24 @@ class SymbolOrderflowTracker:
 
         total_cvd = sum(t.signed_delta for t in recent_trades)
 
-        # Compute z-score across 5-second micro-buckets
+        # Compute z-score across chronologically sorted 5-second micro-buckets
         bucket_size_ms = 5000
         buckets: Dict[int, Decimal] = {}
         for t in recent_trades:
             b_key = t.timestamp_ms // bucket_size_ms
             buckets[b_key] = buckets.get(b_key, Decimal("0")) + t.signed_delta
 
-        vals = list(buckets.values())
+        vals = [v for _, v in sorted(buckets.items())]
         if len(vals) < 3:
             return total_cvd, Decimal("0")
 
-        mean_val = sum(vals) / Decimal(str(len(vals)))
-        var = sum((v - mean_val) ** 2 for v in vals) / Decimal(str(len(vals)))
+        current_bucket = vals[-1]
+        # Exclude current bucket from baseline stats when >= 4 buckets exist to prevent Z-score self-dilution
+        baseline = vals[:-1] if len(vals) >= 4 else vals
+        mean_val = sum(baseline) / Decimal(str(len(baseline)))
+        var = sum((v - mean_val) ** 2 for v in baseline) / Decimal(str(len(baseline)))
         std = Decimal(str(math.sqrt(float(var)))) if var > Decimal("0") else Decimal("1")
 
-        current_bucket = vals[-1]
         zscore = (current_bucket - mean_val) / std if std > Decimal("0") else Decimal("0")
 
         return total_cvd, zscore

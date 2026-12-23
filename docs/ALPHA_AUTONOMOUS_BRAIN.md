@@ -1,58 +1,78 @@
-# Kronos Autonomous Agent "ALPHA" — Policy+Value Learner, Hybrid AI Coach & `#alpha-brain` Dashboard
+# Kronos Autonomous Agent "ALPHA" (`BOT-13 ALPHA-BRAIN`) — Sovereign Meta-Allocator, Sleeve 1 Paper Engine & `#alpha-brain` Dashboard
 
 > **One True Goal:** Become a **real, net-of-friction, profitable winning trader** (maximizing Out-of-Sample Net Compounded Profit per unit of Max Drawdown — **OOS Net Calmar**).  
-> **Live NEON Air-Gap & Read-Only Learning:** Live **NEON** execution on AWS EC2 remains 100% air-gapped and untouched (ALPHA never edits or gates live NEON). ALPHA learns **strictly read-only** from ALL settled fleet ledgers & institutional knowledge — including NEON (`data/live_audit_summary.json`, `data/neon_ai_assessments.json`, read-only AWS NEON trades isolated in `TRADFI_NEON`/`NEON_SWING`), Macro Storm, Apex Scalper, Stalking Tiger, HVN-DOM-Absorption, Capital Recycler autopsies, and all 59 verified lessons in `data/lessons.db`.
+> **Live NEON Air-Gap & PC-Only Compute (Lesson #23 & AGENTS.md #8):** Live **NEON** execution on AWS EC2 remains 100% air-gapped and untouched. All ALPHA learning, R&D, and paper trading execute strictly on PC (`KRONOS_INSTANCE_TAG=PC`).
 
 ---
 
-## 1. The AlphaGo Design Split: Fixed "Rules of the Game" vs. Zero Hardcoded Strategy Rules
-| Layer | Implementation | Mutability |
+## 1. Current Architecture (2026-12-22 Pivot)
+
+ALPHA pivoted from a deadlocked 5-action 1h MLP self-play loop (which collapsed to 100% `HOLD` against `0.22%` roundtrip friction) into a **Regime-Conditioned Meta-Allocator + Low-Turnover Trend Paper Engine**:
+
+| Layer | Module (`src/quant/alpha/`) | Role |
 |---|---|---|
-| **Rules of the Game (Physics & Survival)** | `realistic_paper_broker.py` (L2 depth-walk VWAP, `50–250ms` adverse latency drift, VIP0 fees, strict limit fill-through), `safety_wrapper.py` (8% drawdown kill-switch, spread/`R_drag <= 0.30` veto, `$50` small-account cap, Binance `RED` rate-limit block, AWS live guard), `QuantFlawAuditor`, and Purged & Embargoed Walk-Forward splits. | **FIXED & IMMUTABLE** *(Sits outside ALPHA)* |
-| **Strategy (How to Win)** | `policy_value_net.py` (`AlphaPolicyValueNet`): `D=18` normalized state vector (`AlphaStateTensor`) → `Policy(a|s)` over `[HOLD, ENTER_LONG, ENTER_SHORT, SCALE_OUT, EXIT_FLAT]` + friction-adjusted `Value(s)`. | **ZERO HARDCODED RULES** *(Discovered by ALPHA)* |
+| **Primary Brain (Meta-Allocator)** | `sovereign_learner.py` (`AlphaSovereignLearner`, `BAYESIAN_REGIME_META_ALLOCATOR_V2`) | Online Empirical-Bayes shrunk risk multipliers `[0.00, 1.35]` across `(bot\|strategy, bot\|symbol, symbol, regime\|side, utc_hour)` with causal BTC 20d SMA macro regime (`BULL` / `BEAR` / `NEUTRAL` via `compute_btc_macro_regime` & `build_btc_regime_lookup`). Persists atomically to `data/alpha_sovereign_memory.json`. |
+| **Dynamic Self-Rewriting Genome** | `genome_evolver.py` (`DynamicAlphaEvolver`, `AlphaStrategyGenome`) | Composable 4-primitive strategy genome (`Donchian`, `TSMom`, `Pullback`, `VolSqueeze`) + regime policy + ATR stop/ratchet genes. Evolves via 2-fold Purged Walk-Forward OOS at `1.25x` stressed friction (`27.5 bps` RT + funding) on `data/alpha_history_2y/`, graduating winning Challengers gradually (`25% -> 50% -> 100%` Canary blend) with instant `-3.0%` rollback + SHA-256 quarantine. Persists to `data/alpha_dynamic_genome.json`. |
+| **24/7 Realistic Paper Trader** | `sleeve1_paper_engine.py` (`Sleeve1PaperTrader`) | Executes live blended signals from `DynamicAlphaEvolver` (`(1 - α) * Champion + α * Canary`), scaled by `AlphaSovereignLearner`. Enforces `v3_sleeve1_l2_funding` realism: VIP0 `5 bps` taker fee/side, dynamic Almgren-Chriss + volatility slippage (`>= 6 bps` entry / `>= 9 bps` stop flush), worst-case intrabar stop gap-through, and **real bidirectional 8h Binance funding** (`data/shared_binance_funding.json`). Dual-writes closed trades to `data/unified_trade_ledger.db` & `data/unified_trades_ledger.jsonl`. |
+| **Dual-Track Shadow Auditor** | `shadow_audit.py` + `scripts/alpha_shadow_audit.py` | **Track A (`RECORDED_FORWARD`):** Promotion gate (`N >= 30`) over bots logging pre-trade `alpha_shadow_multiplier` (`BOT-11`, `BOT-12`, `Sleeve 1`). **Track B / B-EQ (`WALK_FORWARD_REPLAY`):** Causal zero-lookahead replay with fixed `$100/trade` equal-notional return scoring and `dollar_sizing_mirage_warning`. |
+| **Meta-Labeler R&D** | `meta_labeler.py` (`MetaLabelNet`) | Purged chronological Donchian `20d -> 7d` secondary classifier/regressor on 2-year Binance 1h history (`data/alpha_history_2y/`, 7-day purge gap, pure `Decimal` OOS scoring). |
+| **Rules of the Game (Immutable)** | `realistic_paper_broker.py`, `safety_wrapper.py`, `src/quant/execution_realism.py` | Fixed drawdown kill-switch, L2/funding realism, small-account caps, and AWS live guard. |
+| **Legacy Neural Arena (Paused)** | `policy_value_net.py`, `alpha_arena.py`, `self_play_gym.py` | Gated off by default (`ALPHA_ENABLE_NEURAL_ARENA_LOOP=0`); manual R&D trigger still available via `POST /api/alpha/control/train` with `{"force_neural_arena": true}`. |
+| **Hybrid AI Coach (Off-Path)** | `alpha_ai_router.py` | Ollama (`qwen3:4b`) default + Gemini VIP-only (`5 RPM / 50 RPD`, 429 backoff). |
 
 ---
 
-## 2. Single North-Star Judge & 3-Stage Graduation Curriculum
-- **Single Score (`alpha_arena.py`):**
-  $$\text{NetCalmar}(g) = \frac{\prod_i (1 + r_i) - 1}{\max(\text{MaxDD}_{\text{comp}}(g),\ 0.01)}$$
-- **Pass/Fail Survival Walls:** `N ∈ [15, 120]` trades/fold, `MaxDD <= 10%`, `1.5x` stressed-friction expectancy `> 0`, `QuantFlawAuditor == CLEAN`, sign-safe `>10%` beat across `>=2` consecutive purged folds, paired `t >= 1.50`.
-- **Anti-ELO-Farming Zero-Sum ELO:** Valid matches are strictly zero-sum; disqualified Challengers lose ELO (`S=0`) without inflating Champion ELO.
-- **4-Stage Sovereign Fleet Commander Graduation Path:**
-  1. **Stage 1 (`STAGE_1_FILTER_SIZER` — NOW):** Shadow learner & filter/sizer trained on **10x/12.5x LIVE gold-mine ground truth** + 18D entry-time telemetry from all 4 non-NEON paper bots (`Macro Storm`, `Apex Scalper`, `Stalking Tiger`, `HVN-DOM-Absorption`) + read-only NEON learnings. Zero live capital control.
-  2. **Stage 2 (`STAGE_2_AUTONOMOUS_PAPER`):** Unlocked after `ALPHA > Raw Fleet` on unseen OOS folds, `real_telemetry_ge_50`, `>= 200` clean episodes, and `Live-vs-Paper Parity >= 85%`. ALPHA actively commands the 24/7 PC paper fleet (gating entries, sizing risk, benching bleeders).
-  3. **Stage 3 (`STAGE_3_EARNED_AWS_LIVE_READY`):** Unlocked only after `>= 100` fresh Stage-2 OOS trades, `PF >= 1.35x`, `MaxDD <= 8%`, `Parity >= 85%`, `QuantFlawAuditor == CLEAN`, and explicit user sign-off. Commands a dedicated `$50` micro-lot AWS live lane (non-NEON first; NEON stays air-gapped as the live cash-flow anchor).
-  4. **Stage 4 (`STAGE_4_SOVEREIGN_COMMANDER` — Future Crown):** Unlocked only after ALPHA outperforms NEON on sustained live AWS Net Calmar and receives explicit authorization to command the full fleet.
-- **Training Rigor (`policy_value_net.py`, `self_play_gym.py`, `alpha_runtime_worker.py`):**
-  - **True AlphaZero Multi-Bar Self-Play Gym (`self_play_gym.py`):** Loads real Binance 1h OHLCV CSVs (`data/binance_*_1h.csv`, tail-sliced to 512 bars, native crypto only), runs bounded lookahead self-play with **DeepMind-style Legal-Action Masking** (Flat `{HOLD, ENTER_LONG, ENTER_SHORT}` vs. In-Position `{HOLD, SCALE_OUT, EXIT_FLAT}`) strictly on the pre-purge train segment, re-anchors on **10x/12.5x LIVE gold-mine ground truth**, and evaluates Champion vs. Challenger deterministically on **100% unseen future OOS bars** (`0.22%` baseline + `0.33%` stressed `1.5x` friction).
-  - **Counterfactual `HOLD` Learning:** Losing or fee-killed trades train `Policy(a|s)` toward counterfactual `HOLD (0)` while net-profitable trades reinforce the winning entry action; Value head trains via percentage-point Smooth-L1 loss (`val_s * 100` vs `returns * 100`) so Policy and Value gradients stay balanced.
-  - **True Zero-Leakage Purged Walk-Forward:** Challenger weights train strictly on bars `<= folds[0].train_bar_end` (before the purge gap) and are judged exclusively on unseen future OOS folds `folds[0..2]`.
-  - **Brain A vs. Brain B Compute Split:** Brain A (`AlphaPolicyValueNet`, ~6K PyTorch params) trains on PC CPU in `< 0.2s` and executes `< 1ms` inference without touching Ollama; Brain B (`qwen3:4b` via Ollama CPU RAM, `2.9 GB`) runs strictly off the execution hot path for `Ask ALPHA` and periodic loss-cluster tagging.
+## 2. Codebase Structure (`src/quant/alpha/`)
+
+```text
+src/quant/alpha/
+├── __init__.py                # Public package exports
+├── sovereign_learner.py       # Primary Bayesian meta-allocator + causal BTC 20d SMA regime sensor
+├── genome_evolver.py          # Dynamic self-rewriting 4-primitive genome evolver (2-fold OOS + Canary 25->50->100%)
+├── sleeve1_paper_engine.py    # 24/7 realistic Vol-Parity paper trader (v3 L2 + 8h bidirectional funding)
+├── shadow_audit.py            # Track A (Forward Gate) + Track B/B-EQ ($100 equal-notional replay)
+├── meta_labeler.py            # Purged 2y Donchian 20d->7d Meta-Labeler R&D engine
+├── alpha_runtime_worker.py    # Ledger hydrator, north-star scoreboard, 5m PC autonomous loop
+├── alpha_replay_buffer.py     # Provenance-weighted replay (LIVE 10x/12.5x, REALISTIC_PAPER 1x, LEGACY 0x)
+├── experience_recorder.py     # Real entry-time 18D telemetry recorder (data/alpha_experiences.jsonl)
+├── realistic_paper_broker.py  # Pessimistic L2 depth-walk paper broker & Live-vs-Paper parity monitor
+├── safety_wrapper.py          # Immutable survival envelope & NEON air-gap guard
+├── policy_value_net.py        # Legacy 6K-param MLP Policy+Value net (R&D / manual trigger)
+├── alpha_arena.py             # Purged Walk-Forward ELO arena & checkpoint rollback
+├── self_play_gym.py           # 1h historical self-play gym (prefers data/alpha_history_2y/)
+├── alpha_ai_router.py         # Ollama-first + Gemini VIP-only coach router
+├── fleet_knowledge_loader.py  # Read-only fleet & lessons.db digest loader
+└── schemas.py                 # Strict Decimal dataclasses & enums
+```
 
 ---
 
-## 3. Fleet Replay Buffer & Hybrid AI Provider Limits
-- **Anti-GIGO Data Hygiene Invariants (`experience_recorder.py`, `alpha_runtime_worker.py`):**
-  - **Pre-L2 Paper Quarantine:** Historical `PAPER` rows logged before the L2 broker cutover (`2026-12-07T18:00Z`) are automatically quarantined as `LEGACY_PAPER (0x)` so optimistic pre-L2 paper fills never poison gradients.
-  - **Real Entry-Time 18D Telemetry (`data/alpha_experiences.jsonl`):** `AlphaExperienceRecorder` snapshots the exact live 18D Darwin/microstructure vector at entry decision time `t` (zero exit-time backfill, zero `net_ret_hint` target leakage). Once `>= 60` real 18D episodes exist, ALPHA automatically switches to `PURE_REAL_18D` training (dropping legacy proxy-feature rows), and **Stage 2 / Stage 3 graduation hard-requires `real_telemetry_ge_50`**.
-  - **Zero Hardcoded Ghost Rewards:** Unverified quarantine blocks are never assigned fabricated `+0.0020` rewards; counterfactual `GHOST_BLOCKED` records require real forward mark prices (`price(t + horizon)`).
-- **Sovereign Live Gold-Mine Authority & Residual Forensics (`alpha_replay_buffer.py`, `alpha_runtime_worker.py`):**
-  - **`LIVE = 10x`** Sovereign Ground Truth (**`12.5x`** on LIVE fee-killed wins & `>= 2%` tail live outcomes), **`REALISTIC_PAPER = 1x`** (auxiliary L2 exploration simulator), **`GHOST_BLOCKED = 0.5x`**, **`LEGACY_PAPER = 0x`** (quarantined).
-  - Real exchange-settled LIVE trades are **never dropped** during `SOVEREIGN_LIVE_PLUS_REAL_18D` cutover, and post-trade residual forensics (`gross_return_pct`, fee-killed wins, `exit_reason`, hold-duration asymmetry, side asymmetry, symbol winners/bleeders) are exposed in `/api/alpha/state -> live_gold_mine` and `Ask ALPHA` strictly without lookahead leakage into entry `state_vector`.
-  - Simultaneous fleet losses in the same `(15m bucket, basket)` collapse into one `MarketEpisodeCluster` with `1/m` weight normalization so one crash counts as one lesson, not 30.
-  - Strict `(strategy_archetype, regime_cell, liquidity_tier)` niche isolation.
-- **Ollama-First + Gemini VIP-Only Router (`alpha_ai_router.py`):**
-  - **Local Ollama (`qwen3:4b`, `PRIMARY_DEFAULT`):** Handles Ask ALPHA default, 24/7 episode tagging (`1` cluster/cycle), and routine cycle updates with zero Gemini quota burn. Configured with `num_gpu=0` (prevents Vulkan0 VRAM crash), `num_ctx=1024`, `keep_alive=60m`, `/no_think`, and single-concurrency lock.
-  - **Gemini Free Tier (`gemini-3.5-flash-lite` → `gemini-3.8-flash`, `VIP_CRITICAL_ONLY`):** Strictly reserved for verified Champion promotions (`10m` cooldown), severe `PARITY_DRIFT` alerts (`6h` cooldown), or explicit `Gemini VIP` user queries. Guarded by `5 RPM / 50 RPD` caps, `15s` spacing, and exponential HTTP `429` circuit-breaker backoff (`60s → 180s → 600s`) with automatic failover to Ollama.
+## 3. Private Dashboard (`/alpha-brain`) & Swarm Deck (`BOT-13`)
+
+- **Private Dashboard (`http://localhost:7070/alpha-brain`, `webui/alpha_blueprint.py`, `webui/templates/alpha_brain.html`, `webui/static/js/alpha_brain.js`):**
+  - Quadrants 1–7: North-Star Scoreboard (honest `alpha_edge_delta_pct` + `alpha_loss_avoidance_pct`), ELO Arena, Neural Mastery, Direct Messenger, Controls (`POST /api/alpha/control/evolve` for on-demand genome sweeps), Sovereign Learner, Sleeve 1 Portfolio + **Dynamic Genome & Canary Blend strip** (Quadrant 6), and Counterfactual Shadow Audit.
+  - **Quadrant 8 (`#q8-alpha-paper-trades`):** Dedicated **ALPHA Own Paper Trade Ledger** displaying strictly Alpha's own `sleeve_1_paper` open positions + up to 50 recent closed trades.
+- **Swarm Command Deck (`BOT-13 ALPHA-BRAIN` in `data/bot_catalog.json` & `webui/static/js/swarm_deck.js`):**
+  - Integrated into the **13-Bot / 78-Worker** Swarm constellation with its **6 actual orbiting workers** (`20DSMA`, `BAYES`, `SLV-1`, `META`, `L2+FND`, `AUDIT`), live-synced every 15s from `/api/alpha/state`.
+- **Standalone Auto-Updating Windows App (`scripts/standalone_daemon.py`, `start_kronos_standalone.bat`, `stop_kronos_standalone.bat`, `install_kronos_autorun.bat`):**
+  - Runs detached from Antigravity, auto-starts on PC logon via Windows Startup folder, and auto-reloads `webui/app.py` (with 5s debounce + `py_compile` syntax guard) whenever code is patched.
 
 ---
 
-## 4. Dedicated `#alpha-brain` Dashboard & Verification
-- Mounted cleanly as an isolated Blueprint in `webui/app.py` at **`http://localhost:7070/alpha-brain`** (linked in the main terminal topbar):
-  - **North-Star Scoreboard & Stage 1→2→3 Strip:** Raw Fleet Net vs. ALPHA Net, Edge Δ, PF, MaxDD.
-  - **4 Quadrants:** (1) Learning Curve & ELO Arena, (2) Neural Mastery Parametrics & Provenance Split, (3) ALPHA Direct Messenger & Ask ALPHA, (4) Provider Health & 1-click Run Cycle / Pause / Quarantine / Rollback controls.
+## 4. Recent Alpha Patches & Upgrades (2026-12-22 → 2026-12-23)
+
+| Date | Upgrade / Patch | Key Files |
+|---|---|---|
+| **2026-12-22** | **Alpha Brain Pivot:** Paused deadlocked 1h MLP loop (`ALPHA_ENABLE_NEURAL_ARENA_LOOP=0`), upgraded `AlphaSovereignLearner` to regime-conditioned `BAYESIAN_REGIME_META_ALLOCATOR_V2` (`by_regime_side`), fixed `north_star` Edge Δ and `_policy_fold_eval` fallback, added Track B-EQ (`$100/trade`) equal-notional shadow audit & `meta_labeler.py` 2y R&D. | `sovereign_learner.py`, `shadow_audit.py`, `alpha_runtime_worker.py`, `meta_labeler.py` |
+| **2026-12-22** | **Alpha-Only Trade Table & Fleet Realism:** Added Quadrant 8 Alpha-Only Paper Trade Ledger on `/alpha-brain`, upgraded `Sleeve1PaperTrader` to `v3_sleeve1_l2_funding` (bidirectional 8h Binance funding + dynamic Almgren-Chriss slippage + worst-case stop gap-through), added 8h funding to `BOT-11` & `BOT-12`, and integrated `BOT-13 ALPHA-BRAIN` (6 workers) into the 13-bot Swarm Deck. | `sleeve1_paper_engine.py`, `execution_realism.py`, `alpha_brain.html`, `swarm_deck.js`, `bot_catalog.json` |
+| **2026-12-22** | **Standalone Auto-Run & Auto-Update:** Upgraded `standalone_daemon.py` with code-patch watcher + `py_compile` guard and installed Windows Startup autorun launcher. | `standalone_daemon.py`, `start_kronos_standalone.bat`, `install_kronos_autorun.bat` |
+| **2026-12-23** | **Dynamic Self-Rewriting Genome Engine:** Formulated and shipped `DynamicAlphaEvolver` (4-primitive composable genome, 2-fold Purged OOS at `1.25x` stressed friction, gradual `25% -> 50% -> 100%` Canary promotion, `-3.0%` rollback + SHA-256 quarantine) wired into `Sleeve1PaperTrader`, `/api/alpha/control/evolve`, and Quadrant 6 UI. | `genome_evolver.py`, `alpha_runtime_worker.py`, `alpha_blueprint.py`, `test_alpha_shadow_audit.py` |
+
+---
+
+## 5. Verification Commands
 
 ```bash
-python -m pytest tests/test_alpha_agent.py tests/test_darwin_engine.py -q
-python scripts/audit_quant_flaws.py
+python -m pytest tests/test_smoke.py tests/test_alpha_shadow_audit.py tests/test_alpha_agent.py -q
+python scripts/alpha_shadow_audit.py
 ```

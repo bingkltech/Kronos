@@ -50,10 +50,13 @@ class OrderflowConfig:
     vol_trap_mult: Decimal = field(default_factory=lambda: Decimal("1.35"))
     sl_atr_buffer: Decimal = field(default_factory=lambda: Decimal("0.35"))
     level_tolerance_atr: Decimal = field(default_factory=lambda: Decimal("1.25"))
+    min_sl_pct: Decimal = field(default_factory=lambda: Decimal("0.0035"))
     max_sl_pct: Decimal = field(default_factory=lambda: Decimal("0.05"))
     maker_fee_bps: Decimal = field(default_factory=lambda: Decimal("2"))
-    taker_fee_bps: Decimal = field(default_factory=lambda: Decimal("4"))
+    taker_fee_bps: Decimal = field(default_factory=lambda: Decimal("5"))
     slippage_bps: Decimal = field(default_factory=lambda: Decimal("2"))
+    max_leverage: Decimal = field(default_factory=lambda: Decimal("5.0"))
+    max_notional_usd: Optional[Decimal] = field(default_factory=lambda: Decimal("50000"))
 
     def __post_init__(self) -> None:
         self.risk_pct = to_dec(self.risk_pct)
@@ -61,7 +64,14 @@ class OrderflowConfig:
         self.vol_trap_mult = to_dec(self.vol_trap_mult)
         self.sl_atr_buffer = to_dec(self.sl_atr_buffer)
         self.level_tolerance_atr = to_dec(self.level_tolerance_atr)
+        self.min_sl_pct = to_dec(self.min_sl_pct)
         self.max_sl_pct = to_dec(self.max_sl_pct)
+        self.maker_fee_bps = to_dec(self.maker_fee_bps)
+        self.taker_fee_bps = to_dec(self.taker_fee_bps)
+        self.slippage_bps = to_dec(self.slippage_bps)
+        self.max_leverage = to_dec(self.max_leverage)
+        if self.max_notional_usd is not None:
+            self.max_notional_usd = to_dec(self.max_notional_usd)
 
 
 @dataclass
@@ -115,10 +125,23 @@ class OrderflowFSM:
 
     def _size_position(self, equity: Decimal, entry: Decimal, sl: Decimal, mult: Decimal) -> Decimal:
         sl_dist = abs(entry - sl)
-        if equity <= ZERO or sl_dist <= ZERO or mult <= ZERO:
+        if equity <= ZERO or entry <= ZERO or sl_dist <= ZERO or mult <= ZERO:
             return ZERO
         risk_amt = (equity * self.config.risk_pct * mult).quantize(Q6, rounding=ROUND_HALF_UP)
-        return (risk_amt / sl_dist).quantize(Q8, rounding=ROUND_HALF_UP)
+        qty = (risk_amt / sl_dist).quantize(Q8, rounding=ROUND_HALF_UP)
+        # Hard leverage & notional cap prevents runaway notional/fee explosions on tight 5m stops
+        max_notional = equity * self.config.max_leverage if self.config.max_leverage > ZERO else None
+        if self.config.max_notional_usd is not None and self.config.max_notional_usd > ZERO:
+            max_notional = (
+                min(max_notional, self.config.max_notional_usd)
+                if max_notional is not None
+                else self.config.max_notional_usd
+            )
+        if max_notional is not None:
+            max_qty = (max_notional / entry).quantize(Q8, rounding=ROUND_HALF_UP)
+            if qty > max_qty:
+                qty = max_qty
+        return qty
 
     def _manage_open_setup(self, bar: Bar5m) -> List[OrderflowEvent]:
         setup = self.active_setup
@@ -171,13 +194,14 @@ class OrderflowFSM:
     ) -> List[OrderflowEvent]:
         entry = sig.trigger_price
         buf = max(atr * self.config.sl_atr_buffer, entry * Decimal("0.001"))
+        min_sl_dist = entry * self.config.min_sl_pct
         if sig.mode is TrapMode.FAILED_BUYER_SHORT:
-            sl = (sig.trap_extreme + buf).quantize(Q6, rounding=ROUND_HALF_UP)
+            sl = max(sig.trap_extreme + buf, entry + min_sl_dist).quantize(Q6, rounding=ROUND_HALF_UP)
             sl_dist = sl - entry
             tp = (entry - sl_dist * self.config.reward_multiple).quantize(Q6, rounding=ROUND_HALF_UP)
             tag = "ORDERFLOW_FAILED_BUYER_SHORT"
         else:
-            sl = (sig.trap_extreme - buf).quantize(Q6, rounding=ROUND_HALF_UP)
+            sl = min(sig.trap_extreme - buf, entry - min_sl_dist).quantize(Q6, rounding=ROUND_HALF_UP)
             sl_dist = entry - sl
             tp = (entry + sl_dist * self.config.reward_multiple).quantize(Q6, rounding=ROUND_HALF_UP)
             tag = "ORDERFLOW_HVN_ABSORPTION_LONG"
@@ -267,16 +291,31 @@ class OrderflowFSM:
         return []
 
     def compute_trade_pnl(self, setup: OrderflowSetup, account_equity: Decimal) -> tuple[Decimal, Decimal, Decimal]:
-        """Return `(fees_paid, net_pnl, net_pnl_pct)` in exact Decimal."""
+        """Return realistic `(fees_paid, net_pnl, net_pnl_pct)` in exact Decimal.
+
+        BOT-12 uses market bracket entries (`PLACE_MARKET_BRACKET`), so BOTH entry and
+        stop exit pay Binance Futures taker fees + slippage (no fantasy maker discounts).
+        """
         assert setup.exit_price is not None
         gross = (
             (setup.entry_price - setup.exit_price) * setup.position_size
             if setup.mode is TrapMode.FAILED_BUYER_SHORT
             else (setup.exit_price - setup.entry_price) * setup.position_size
         )
-        notional = (setup.entry_price + setup.exit_price) * setup.position_size
-        fee_rate = (self.config.maker_fee_bps + self.config.taker_fee_bps) / (Decimal("2") * BPS_DIV)
-        fees = (notional * fee_rate).quantize(Q6, rounding=ROUND_HALF_UP)
-        net_pnl = (gross - fees).quantize(Q6, rounding=ROUND_HALF_UP)
+        entry_notional = setup.entry_price * setup.position_size
+        exit_notional = setup.exit_price * setup.position_size
+        taker_rate = self.config.taker_fee_bps / BPS_DIV
+        exit_fee_rate = (
+            self.config.maker_fee_bps / BPS_DIV
+            if setup.status is OrderflowStatus.CLOSED_TP
+            else taker_rate
+        )
+        fees = (entry_notional * taker_rate + exit_notional * exit_fee_rate).quantize(Q6, rounding=ROUND_HALF_UP)
+        slip_rate = self.config.slippage_bps / BPS_DIV
+        slip_sides = Decimal("1") if setup.status is OrderflowStatus.CLOSED_TP else Decimal("2")
+        slippage = ((entry_notional + exit_notional) / Decimal("2") * slip_rate * slip_sides).quantize(
+            Q6, rounding=ROUND_HALF_UP
+        )
+        net_pnl = (gross - fees - slippage).quantize(Q6, rounding=ROUND_HALF_UP)
         net_pct = (net_pnl / account_equity).quantize(Q6, rounding=ROUND_HALF_UP) if account_equity > ZERO else ZERO
         return (fees, net_pnl, net_pct)

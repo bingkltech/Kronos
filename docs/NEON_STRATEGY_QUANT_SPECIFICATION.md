@@ -1,5 +1,8 @@
 # NEON Strategy v1.0 — Institutional Regime-Adaptive Quant Specification
 
+> [!IMPORTANT]
+> **Superseded by v2.0:** See [NEON_V2_PATIENT_SNIPER_AND_FLEET_AUDIT.md](./NEON_V2_PATIENT_SNIPER_AND_FLEET_AUDIT.md) for the **NEON v2.0 ("Patient Sniper, Zero Revenge")** upgrade, empirical UTC hour correction, escalating anti-revenge 24h lockout, `evaluate_neon_v2_conviction()`, and full fleet realism audit.
+
 > **Quantitative Research & Production Specification**  
 > **Derived From:** Exact-Decimal Forensic Audit of **293 Real Live Binance Futures Trades** (`2026-11-09` → `2026-11-16`) + Out-of-Sample 1h OHLCV Historical Validation (`BTCUSDT` Real Bear & Mirrored Bull Regimes)  
 > **Accounting Standard:** Strict Zero-Float (`decimal.js` / `Decimal`)  

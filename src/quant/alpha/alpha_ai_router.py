@@ -193,7 +193,7 @@ class AlphaAIRouter:
                     out = self._ollama_caller(prompt, target_model)
                 else:
                     url = f"{self.cfg.ollama_base_url}/api/generate"
-                    clean_prompt = f"/no_think\n{prompt[:1500]}" if "qwen3" in target_model.lower() else prompt[:1600]
+                    clean_prompt = prompt[:1600]
                     body = json.dumps({
                         "model": target_model,
                         "prompt": clean_prompt,

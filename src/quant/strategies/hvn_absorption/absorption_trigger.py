@@ -76,9 +76,11 @@ class FootprintAbsorptionTrigger:
         displacement = abs(close_p - open_p)
         bar_range = max(high_p - low_p, self.cfg.tick_size)
 
-        # Normalize displacement in ticks and scale by 1m ATR in ticks
+        # Normalize displacement using max(net close-open, 50% intrabar range) so chaotic whipsaw
+        # dojis that spike wildly and close near open cannot fake 20x absorption efficiency.
+        effective_disp = max(displacement, bar_range * Decimal("0.50"))
         tick = max(self.cfg.tick_size, Decimal("1e-8"))
-        disp_ticks = max(float(displacement / tick), 1.0)
+        disp_ticks = max(float(effective_disp / tick), 1.0)
         atr_ticks = max(float(atr_1m / tick), 1.0)
         vol_unit = max(float(dom_wall.median_depth), 1e-6)
 
