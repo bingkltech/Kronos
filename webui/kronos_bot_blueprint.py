@@ -25,9 +25,13 @@ def create_kronos_bot_blueprint(
     runner: PureKronosBotRunner | None = None,
     auto_warmup: bool = False,
     experience_recorder: object | None = None,
+    darwin_daemon: object | None = None,
 ) -> Blueprint:
     bp = Blueprint("kronos_pure_ai_bot", __name__)
-    bot = runner or PureKronosBotRunner(experience_recorder=experience_recorder)
+    bot = runner or PureKronosBotRunner(
+        experience_recorder=experience_recorder,
+        darwin_daemon=darwin_daemon,
+    )
     bp.kronos_bot_runner = bot  # type: ignore[attr-defined]
     if auto_warmup and "PYTEST_CURRENT_TEST" not in os.environ:
         bot.start_background_warmup(run_initial_scan=True)
@@ -38,7 +42,8 @@ def create_kronos_bot_blueprint(
 
     @bp.route("/api/kronos-bot/symbol/<symbol>", methods=["GET"])
     def get_symbol_detail(symbol: str):
-        detail = bot.get_symbol_detail(symbol)
+        chart_tf = request.args.get("chart_tf")
+        detail = bot.get_symbol_detail(symbol, chart_tf=chart_tf)
         status_code = 200 if detail.get("success") else 502
         return jsonify(detail), status_code
 
@@ -63,6 +68,12 @@ def create_kronos_bot_blueprint(
         req = request.get_json(silent=True) or {}
         allow_auto = req.get("allow_auto_entry", None)
         res = bot.run_cycle_now(allow_auto_entry=allow_auto)
+        code = 200 if res.get("success") else 409
+        return jsonify(res), code
+
+    @bp.route("/api/kronos-bot/forecast/<symbol>", methods=["POST"])
+    def post_forecast_symbol(symbol: str):
+        res = bot.refresh_symbol_forecast(symbol)
         code = 200 if res.get("success") else 409
         return jsonify(res), code
 

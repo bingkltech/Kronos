@@ -20,6 +20,7 @@ from decimal import Decimal
 import logging
 import os
 import signal
+import socket
 import sys
 import time
 
@@ -70,62 +71,82 @@ def build_5m_config() -> KronosBotConfig:
 
 
 def main() -> None:
-    logger.info("Booting BOT-08B (15m) & BOT-08C (5m) Pure Kronos-AI Paper Challengers...")
-    shared_registry = KronosModelRegistry(device="cpu")
-    shared_registry.load_model("kronos-mini")
-    logger.info("Shared read-only Kronos-mini (4.1M) loaded in RAM.")
-
-    recorder = AlphaExperienceRecorder()
-
-    bot_15m = PureKronosBotRunner(
-        config=build_15m_config(),
-        registry=shared_registry,
-        data_dir=os.path.join(ROOT, "data", "kronos_ai_bot_15m"),
-        experience_recorder=recorder,
-        bot_source="PURE_KRONOS_AI_15M",
-    )
-    bot_5m = PureKronosBotRunner(
-        config=build_5m_config(),
-        registry=shared_registry,
-        data_dir=os.path.join(ROOT, "data", "kronos_ai_bot_5m"),
-        experience_recorder=recorder,
-        bot_source="PURE_KRONOS_AI_5M",
-    )
-
-    # Start both in 24/7 live paper auto-trade mode (staggered initial cycle)
-    bot_15m.auto_trade = True
-    bot_15m.start_daemon()
-    logger.info("[BOT-08B 15m] Live 24/7 paper daemon started -> data/kronos_ai_bot_15m")
-
-    bot_5m.auto_trade = True
-    bot_5m.start_daemon()
-    logger.info("[BOT-08C 5m]  Live 24/7 paper daemon started -> data/kronos_ai_bot_5m")
-
-    # Run immediate first cycle staggered so they don't collide on CPU
+    lock_sock = None
+    if os.getenv("KRONOS_DISABLE_INSTANCE_LOCK", "0") != "1":
+        lock_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            lock_sock.bind(("127.0.0.1", 7076))
+            lock_sock.listen(1)
+        except OSError:
+            try:
+                lock_sock.close()
+            except Exception:
+                pass
+            logger.info("[SINGLE-INSTANCE] Another run_kronos_ai_challengers instance is already running (lock port 7076). Exiting cleanly.")
+            return
     try:
-        bot_15m.run_cycle_now(allow_auto_entry=True)
-    except Exception as exc:
-        logger.warning("[BOT-08B 15m] initial cycle notice: %s", exc)
-    try:
-        bot_5m.run_cycle_now(allow_auto_entry=True)
-    except Exception as exc:
-        logger.warning("[BOT-08C 5m] initial cycle notice: %s", exc)
+        logger.info("Booting BOT-08B (15m) & BOT-08C (5m) Pure Kronos-AI Paper Challengers...")
+        shared_registry = KronosModelRegistry(device="cpu")
+        shared_registry.load_model("kronos-mini")
+        logger.info("Shared read-only Kronos-mini (4.1M) loaded in RAM.")
 
-    stop_flag = False
+        recorder = AlphaExperienceRecorder()
 
-    def _handle_sig(_sig, _frame):
-        nonlocal stop_flag
-        stop_flag = True
+        bot_15m = PureKronosBotRunner(
+            config=build_15m_config(),
+            registry=shared_registry,
+            data_dir=os.path.join(ROOT, "data", "kronos_ai_bot_15m"),
+            experience_recorder=recorder,
+            bot_source="PURE_KRONOS_AI_15M",
+        )
+        bot_5m = PureKronosBotRunner(
+            config=build_5m_config(),
+            registry=shared_registry,
+            data_dir=os.path.join(ROOT, "data", "kronos_ai_bot_5m"),
+            experience_recorder=recorder,
+            bot_source="PURE_KRONOS_AI_5M",
+        )
 
-    signal.signal(signal.SIGINT, _handle_sig)
-    signal.signal(signal.SIGTERM, _handle_sig)
+        # Start both in 24/7 live paper auto-trade mode (staggered initial cycle)
+        bot_15m.auto_trade = True
+        bot_15m.start_daemon()
+        logger.info("[BOT-08B 15m] Live 24/7 paper daemon started -> data/kronos_ai_bot_15m")
 
-    while not stop_flag:
-        time.sleep(5.0)
+        bot_5m.auto_trade = True
+        bot_5m.start_daemon()
+        logger.info("[BOT-08C 5m]  Live 24/7 paper daemon started -> data/kronos_ai_bot_5m")
 
-    logger.info("Shutting down BOT-08B & BOT-08C challengers...")
-    bot_15m.stop_daemon()
-    bot_5m.stop_daemon()
+        # Run immediate first cycle staggered so they don't collide on CPU
+        try:
+            bot_15m.run_cycle_now(allow_auto_entry=True)
+        except Exception as exc:
+            logger.warning("[BOT-08B 15m] initial cycle notice: %s", exc)
+        try:
+            bot_5m.run_cycle_now(allow_auto_entry=True)
+        except Exception as exc:
+            logger.warning("[BOT-08C 5m] initial cycle notice: %s", exc)
+
+        stop_flag = False
+
+        def _handle_sig(_sig, _frame):
+            nonlocal stop_flag
+            stop_flag = True
+
+        signal.signal(signal.SIGINT, _handle_sig)
+        signal.signal(signal.SIGTERM, _handle_sig)
+
+        while not stop_flag:
+            time.sleep(5.0)
+
+        logger.info("Shutting down BOT-08B & BOT-08C challengers...")
+        bot_15m.stop_daemon()
+        bot_5m.stop_daemon()
+    finally:
+        if lock_sock is not None:
+            try:
+                lock_sock.close()
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

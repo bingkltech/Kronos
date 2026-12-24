@@ -2602,6 +2602,12 @@
           window.switchAppView('neon');
         } else if ((bot && bot.isHvn) || idUpper.includes('BOT-07') || nameUpper.includes('HVN')) {
           window.switchAppView('hvn');
+        } else if (idUpper.includes('BOT-08') || nameUpper.includes('KRONOS')) {
+          window.switchAppView('forecaster');
+          if (bot && bot.pair && typeof window.selectPureKronosSymbol === 'function') {
+            const sym = String(bot.pair).replace('/', '').toUpperCase();
+            if (sym.endsWith('USDT')) window.selectPureKronosSymbol(sym);
+          }
         } else if (idUpper.includes('SCALP') || nameUpper.includes('LIGHTNING')) {
           window.switchAppView('scalper');
         } else if (idUpper.includes('TIGER') || nameUpper.includes('TIGER')) {
@@ -2707,14 +2713,39 @@
         const bot8 = bots.find(b => b.id === 'BOT-08');
         if (bot8 && st) {
           const active = Array.isArray(st.active_positions) ? st.active_positions : [];
+          const wl = Array.isArray(st.watchlist) ? st.watchlist : [];
           const eq = parseFloat(st.account && st.account.equity_usd ? st.account.equity_usd : '200') || 200;
           const initEq = parseFloat(st.account && st.account.initial_equity_usd ? st.account.initial_equity_usd : '200') || 200;
-          const pnl = eq - initEq;
-          bot8.paused = false;
-          bot8.pair = active.length ? `${String(active[0].symbol).replace('USDT', '')}/USDT` : 'BTC/USDT';
+          const openUpnl = active.reduce((acc, p) => acc + (parseFloat(p.unrealized_pnl_usd || '0') || 0), 0);
+          const pnl = (eq - initEq) + openUpnl;
+          const cal = st.calibration || {};
+          const trades = Number(cal.trades_count || 0);
+          const wins = Number(cal.wins || 0);
+          const losses = Number(cal.losses || 0);
+          const wlTxt = `${wins}W-${losses}L`;
+          const wr = cal.win_rate_pct !== undefined ? `${Number(cal.win_rate_pct).toFixed(0)}%` : '--';
+          const dd = st.darwin_defense || {};
+          const darwinTag = dd.enabled ? (dd.source === 'DARWIN_DYNAMIC' ? 'DARWIN' : 'SHIELD') : '1H';
+          const topSym = active.length
+            ? String(active[0].symbol)
+            : (wl.length && wl[0].symbol ? String(wl[0].symbol) : 'BTCUSDT');
+
+          bot8.paused = (st.bot_state === 'UNLOADED_FLAT' || st.bot_state === 'DAILY_HALTED');
+          bot8.pair = `${topSym.replace('USDT', '')}/USDT`;
           bot8.pnlText = `${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`;
           bot8.pnlPositive = pnl >= 0;
-          bot8.winRateText = active.length ? `1H · ${active.length} OPEN` : '1H SCAN';
+          bot8.role = dd.enabled ? 'Neural 1H · Darwin' : 'Pure Neural 1H';
+          if (active.length) {
+            bot8.winRateText = trades > 0
+              ? `1H · ${active.length} OPEN · ${wlTxt}`
+              : `1H · ${active.length} OPEN · WR ${wr}`;
+          } else if (st.auto_trade) {
+            bot8.winRateText = trades > 0 ? `PAPER · ${wlTxt} · ${wr}` : `PAPER · ${darwinTag}`;
+          } else {
+            bot8.winRateText = st.bot_state === 'UNLOADED_FLAT'
+              ? 'UNLOADED'
+              : (trades > 0 ? `STANDBY · ${wlTxt}` : `STANDBY · ${darwinTag}`);
+          }
         }
       }
     } catch (_) { /* silent */ }

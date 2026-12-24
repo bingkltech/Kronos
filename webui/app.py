@@ -25,6 +25,29 @@ logger = logging.getLogger("webui")
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(PROJECT_ROOT, 'data')
 
+
+def acquire_single_instance_lock(port: int = 7071, max_retries: int = 5):
+    import socket
+    for attempt in range(max_retries):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind(('127.0.0.1', port))
+            s.listen(1)
+            return s
+        except Exception as e:
+            s.close()
+            if attempt < max_retries - 1:
+                time.sleep(1)
+            else:
+                print(f"FATAL: Another instance of Kronos WebUI is already running on port {port} ({e}). Exiting to prevent dual-execution collision.")
+                sys.exit(0)
+
+
+# Acquire single-instance lock BEFORE any blueprint/daemon/fleet spawns at module level
+_lock_sock = None
+if __name__ == '__main__':
+    _lock_sock = acquire_single_instance_lock(7071)
+
 # Lazy model import to ensure instant WebUI startup (<1s)
 Kronos = None
 KronosTokenizer = None
@@ -73,11 +96,16 @@ try:
 except Exception as _alpha_bp_err:
     logger.warning(f"ALPHA Blueprint init notice: {_alpha_bp_err}")
 
-# Independent Pure Kronos-AI Bot Blueprint (dedicated backend for Neural Forecaster Dashboard)
+# Independent Pure Kronos-AI Bot Blueprint (dedicated backend for Neural Forecaster Dashboard;
+# wired to shared Darwin First-Defense daemon & shared cross-bot Binance data cache)
 kronos_pure_bot_runner = None
 try:
     from webui.kronos_bot_blueprint import create_kronos_bot_blueprint
-    _kronos_bot_bp = create_kronos_bot_blueprint(auto_warmup=True, experience_recorder=alpha_experience_recorder)
+    _kronos_bot_bp = create_kronos_bot_blueprint(
+        auto_warmup=True,
+        experience_recorder=alpha_experience_recorder,
+        darwin_daemon=darwin_daemon,
+    )
     app.register_blueprint(_kronos_bot_bp)
     kronos_pure_bot_runner = getattr(_kronos_bot_bp, "kronos_bot_runner", None)
 except Exception as _kronos_bot_err:
@@ -90,15 +118,13 @@ try:
 except Exception as _apha_ledger_err:
     logger.warning(f"APHA Unified Ledger Blueprint init notice: {_apha_ledger_err}")
 
-# 24/7 Always-On Paper Trading Fleet Manager (embedded inside Kronos app)
+# 24/7 Always-On Paper Trading Fleet Manager (embedded inside Kronos app; started only under __main__)
 paper_fleet_manager = None
 try:
     from runtime.paper_fleet import PaperFleetManager
     from webui.fleet_blueprint import create_fleet_blueprint
     paper_fleet_manager = PaperFleetManager()
     app.register_blueprint(create_fleet_blueprint(paper_fleet_manager))
-    if os.getenv("KRONOS_DISABLE_FLEET", "0") != "1":
-        paper_fleet_manager.start()
 except Exception as _fleet_err:
     logger.warning(f"Paper Fleet Manager init notice: {_fleet_err}")
 
@@ -108,10 +134,9 @@ model = None
 predictor = None
 aws_bridge = None
 
-# Auto-start AWS Telemetry Bridge (Zero-Whitelist Relay to 13.63.158.94)
+# Import AWS Telemetry Bridge (Zero-Whitelist Relay to 13.63.158.94; started only under __main__)
 try:
     from src.quant.aws_telemetry_bridge import aws_bridge
-    aws_bridge.start()
 except Exception as e:
     print(f">> [AWS Bridge Init Notice] {e}")
 
@@ -5736,22 +5761,6 @@ def post_hvn_absorption_validate():
         return jsonify({"success": False, "error": str(e)}), 500
 
 
-def acquire_single_instance_lock(port: int = 7071, max_retries: int = 5):
-    import socket
-    for attempt in range(max_retries):
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            s.bind(('127.0.0.1', port))
-            s.listen(1)
-            return s
-        except Exception as e:
-            s.close()
-            if attempt < max_retries - 1:
-                time.sleep(1)
-            else:
-                print(f"FATAL: Another instance of Kronos WebUI is already running on port {port} ({e}). Exiting to prevent dual-execution collision.")
-                sys.exit(0)
-
 class _SuppressHealthyPollingLogs(logging.Filter):
     """Eliminate 80+ MB/day Werkzeug stdout bloat from 200 OK read-only UI polling endpoints."""
 
@@ -5781,11 +5790,26 @@ class _SuppressHealthyPollingLogs(logging.Filter):
 
 
 if __name__ == '__main__':
-    _lock_sock = acquire_single_instance_lock(7071)
+    if _lock_sock is None:
+        _lock_sock = acquire_single_instance_lock(7071)
     logging.getLogger("werkzeug").addFilter(_SuppressHealthyPollingLogs())
     print("Starting Kronos Web UI...")
     print("Model availability: Ready (lazy loading on demand)")
     print("Tip: You can load Kronos model through /api/load-model endpoint")
+    _instance_tag = os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper()
+    # Auto-start AWS Telemetry Bridge & 24/7 Paper Fleet only on PC primary instance after lock is held
+    if _instance_tag != "AWS":
+        if aws_bridge is not None:
+            try:
+                aws_bridge.start()
+            except Exception as e:
+                print(f">> [AWS Bridge Start Notice] {e}")
+        if paper_fleet_manager is not None and os.getenv("KRONOS_DISABLE_FLEET", "0") != "1":
+            try:
+                paper_fleet_manager.start()
+                print(">> [Paper Fleet Manager] 24/7 PC paper trading fleet started.")
+            except Exception as e:
+                print(f">> [Paper Fleet Manager Start Notice] {e}")
     # Auto-start Swarm WebSocket Telemetry Hub on ws://0.0.0.0:8765/swarm
     try:
         from webui.telemetry_hub import telemetry_hub

@@ -310,3 +310,378 @@ def test_rebuilt_neural_forecaster_template_has_zero_demo_artifacts():
         "agent-sim-log-stream",
     ]:
         assert banned not in html, f"Legacy demo/HVN artifact still present: {banned}"
+
+
+def test_darwin_first_defense_selection_and_toxic_chop_shield(tmp_path):
+    from src.quant.kronos_ai_bot.bot_runner import PureKronosBotRunner
+
+    class _FakeDarwinDaemon:
+        def build_dashboard_payload(self):
+            return {
+                "slots": [
+                    {
+                        "symbol": "AVAXUSDT",
+                        "stage": "EXECUTION_RING",
+                        "cell_micro": "CELL_A_TREND",
+                        "cell_macro": "CELL_A_TREND",
+                        "warmup_macro": 5,
+                        "opportunity_score": "0.92",
+                        "x_t": "0.61",
+                        "y_t": "0.22",
+                    },
+                    {
+                        "symbol": "SOLUSDT",
+                        "stage": "ACTIVE_ARENA",
+                        "cell_micro": "CELL_D_VOL_IMPULSE",
+                        "cell_macro": "CELL_D_VOL_IMPULSE",
+                        "warmup_macro": 3,
+                        "opportunity_score": "0.81",
+                        "x_t": "0.55",
+                        "y_t": "0.68",
+                    },
+                    {
+                        "symbol": "XRPUSDT",
+                        "stage": "EXECUTION_RING",
+                        "cell_micro": "CELL_C_TOXIC_CHOP",
+                        "cell_macro": "CELL_C_TOXIC_CHOP",
+                        "warmup_macro": 4,
+                        "opportunity_score": "0.75",
+                        "x_t": "0.05",
+                        "y_t": "0.88",
+                    },
+                    {
+                        "symbol": "ADAUSDT",
+                        "stage": "COOLDOWN_BENCH",
+                        "cell_micro": "CELL_B_RANGE",
+                        "cell_macro": "CELL_B_RANGE",
+                        "warmup_macro": 2,
+                        "opportunity_score": "0.40",
+                        "x_t": "0.10",
+                        "y_t": "0.15",
+                    },
+                ]
+            }
+
+    runner = PureKronosBotRunner(data_dir=str(tmp_path), darwin_daemon=_FakeDarwinDaemon())
+    res = runner.resolve_darwin_watchlist()
+    assert res["source"] == "DARWIN_DYNAMIC"
+    assert res["selected_symbols"] == ["AVAXUSDT", "SOLUSDT"]
+    blocked_syms = {b["symbol"]: b["reason"] for b in res["blocked_symbols"]}
+    assert blocked_syms["XRPUSDT"] == "DARWIN_TOXIC_CHOP"
+    assert blocked_syms["ADAUSDT"] == "DARWIN_COOLDOWN_BENCH"
+
+    # State snapshot exposes Darwin first-defense telemetry and per-symbol condition badges
+    st = runner.get_state_snapshot()
+    assert st["darwin_defense"]["source"] == "DARWIN_DYNAMIC"
+    assert st["darwin_defense"]["selected_symbols"] == ["AVAXUSDT", "SOLUSDT"]
+    assert st["darwin_defense"]["blocked_count"] == 2
+    wl_by_sym = {r["symbol"]: r for r in st["watchlist"]}
+    assert wl_by_sym["AVAXUSDT"]["darwin_regime"]["condition"] == "TREND"
+    assert wl_by_sym["SOLUSDT"]["darwin_regime"]["condition"] == "IMPULSE"
+
+    # Entry shield blocks opening a paper trade on a TOXIC_CHOP asset even if cone qualified
+    paths = _make_directional_paths(n_paths=32, horizon=12, spot=1.0, drift_per_bar=0.003, noise_scale=0.002)
+    f_ts = pd.date_range("2026-01-10 01:00:00", periods=12, freq="1h")
+    ev_xrp = evaluate_paths_to_signal(
+        symbol="XRPUSDT",
+        spot_price=Decimal("1.00"),
+        sample_paths=paths,
+        future_timestamps=f_ts,
+        cfg=KronosBotConfig(),
+        model_ids=("kronos-mini",),
+    )
+    assert ev_xrp.qualified is True
+    ok, msg, pos = runner._open_paper_position(ev_xrp, source="AUTO")
+    assert ok is False
+    assert pos is None
+    assert "DARWIN_FIRST_DEFENSE_BLOCK:DARWIN_TOXIC_CHOP" in msg
+
+
+def test_shared_market_cache_zero_redundant_fetch_for_live_chart(tmp_path, monkeypatch):
+    import json
+    from src.quant import shared_market_cache as smc
+    from src.quant.kronos_ai_bot.bot_runner import PureKronosBotRunner
+
+    # Isolate shared cache directory in tmp_path
+    klines_dir = tmp_path / "shared_klines_cache"
+    klines_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(smc, "SHARED_KLINES_DIR", str(klines_dir))
+    monkeypatch.setattr(smc, "SHARED_FUNDING_PATH", str(tmp_path / "funding.json"))
+
+    # Simulate another bot (e.g., HVN or Macro) having ALREADY fetched AVAXUSDT 1h (500 bars)
+    now_ms = int(time.time() * 1000)
+    hour_ms = 3600 * 1000
+    base_open = ((now_ms // hour_ms) - 499) * hour_ms
+    raw_klines = []
+    for i in range(500):
+        o_ms = base_open + i * hour_ms
+        c_ms = o_ms + hour_ms - 1 if i < 499 else now_ms + 600_000  # last bar is currently forming!
+        p = 25.0 + i * 0.01
+        raw_klines.append([
+            o_ms,
+            f"{p:.4f}",
+            f"{p + 0.15:.4f}",
+            f"{p - 0.10:.4f}",
+            f"{p + 0.05:.4f}",
+            "12000.0",
+            c_ms,
+            "300000.0",
+        ])
+    (klines_dir / "AVAXUSDT_1h_500.json").write_text(json.dumps(raw_klines), encoding="utf-8")
+    (tmp_path / "funding.json").write_text(
+        json.dumps([{"symbol": "AVAXUSDT", "markPrice": "30.0400", "lastFundingRate": "0.0001"}]),
+        encoding="utf-8",
+    )
+
+    # Hard-fail if any live network REST call is attempted — proves ZERO redundant Binance fetches!
+    def _forbid_http(*args, **kwargs):
+        raise AssertionError("Redundant Binance REST call detected despite fresh shared cache!")
+
+    monkeypatch.setattr(smc, "_fetch_json", _forbid_http)
+
+    runner = PureKronosBotRunner(data_dir=str(tmp_path / "bot"))
+    detail = runner.get_symbol_detail("AVAXUSDT")
+    assert detail["success"] is True
+    assert detail["data_source"] == "SHARED_SUPERSET_HIT"
+    assert len(detail["candles"]) == 140
+    assert detail["forming_candle"] is not None
+    assert detail["forming_candle"]["is_forming"] is True
+    assert detail["live_mark_price"] == "30.0400"
+
+
+def test_always_on_15m_forecast_refresh_and_fast_endpoint(tmp_path):
+    from flask import Flask
+    from src.quant.kronos_ai_bot.bot_runner import PureKronosBotRunner
+    from webui.kronos_bot_blueprint import create_kronos_bot_blueprint
+
+    app = Flask(__name__)
+    runner = PureKronosBotRunner(data_dir=str(tmp_path))
+    app.register_blueprint(create_kronos_bot_blueprint(runner=runner))
+    client = app.test_client()
+
+    # 15m auto-refresh cadence + 30m TTL prevents false STALE between cycles
+    st = client.get("/api/kronos-bot/state").get_json()["state"]
+    assert st["forecast_refresh_sec"] == 900
+    assert 0 <= st["next_forecast_refresh_sec"] <= 900
+    assert st["config"]["signal_ttl_sec"] == 1800
+
+    # Fast single-symbol forecast endpoint fails closed when no model is loaded
+    r_fc = client.post("/api/kronos-bot/forecast/BTCUSDT")
+    assert r_fc.status_code == 409
+    assert r_fc.get_json()["success"] is False
+
+
+def test_scoreboard_win_loss_and_partial_tp_accounting(tmp_path):
+    from src.quant.kronos_ai_bot.bot_runner import ActivePaperPosition, PureKronosBotRunner
+
+    runner = PureKronosBotRunner(data_dir=str(tmp_path))
+    now_ms = int(time.time() * 1000)
+
+    def _mk_pos(pid: str, sym: str, entry: str, sl: str, tp: str, notional: str = "100.00") -> ActivePaperPosition:
+        return ActivePaperPosition(
+            position_id=pid,
+            packet_id=f"PKT-{pid}",
+            symbol=sym,
+            direction="LONG",
+            side="BUY",
+            entry_price=entry,
+            stop_loss=sl,
+            take_profit=tp,
+            quantity="1.0",
+            notional_usd=notional,
+            margin_used_usd="20.00",
+            leverage=5,
+            horizon_hours=12,
+            opened_at_ms=now_ms - 3600_000,
+            expires_at_ms=now_ms + 3600_000,
+            p_dir="0.7200",
+            p_tp_predicted="0.4500",
+            ev_net_predicted_pct="0.006000",
+            model_ids=["kronos-mini"],
+            funding_rate_8h="0.0001",
+            last_mark_price=entry,
+        )
+
+    # 1. SL loss
+    runner.active_positions["BTCUSDT"] = _mk_pos("POS-L1", "BTCUSDT", "100.00", "98.00", "104.00")
+    runner._close_paper_position("BTCUSDT", Decimal("98.00"), "SL")
+
+    # 2. TP win
+    runner.active_positions["ETHUSDT"] = _mk_pos("POS-W1", "ETHUSDT", "100.00", "98.00", "104.00")
+    runner._close_paper_position("ETHUSDT", Decimal("104.00"), "TP")
+
+    # 3. Partial-TP (+1R) trade: equity already credited $1.50 when half closed, remaining half closes at BE
+    p_ptp = _mk_pos("POS-W2", "SOLUSDT", "100.00", "100.00", "104.00", notional="50.00")
+    p_ptp.partial_tp_taken = True
+    p_ptp.breakeven_armed = True
+    p_ptp.partial_tp_realized_usd = "1.50"
+    runner.equity_usd = (runner.equity_usd + Decimal("1.50")).quantize(Decimal("0.01"))
+    runner.active_positions["SOLUSDT"] = p_ptp
+    runner._close_paper_position("SOLUSDT", Decimal("100.00"), "BREAKEVEN_SL")
+
+    st = runner.get_state_snapshot()
+    sb = st["scoreboard"]
+    assert sb == st["calibration"]
+    assert sb["wins"] == 2
+    assert sb["losses"] == 1
+    assert sb["breakevens"] == 0
+    assert sb["trades_count"] == 3
+    assert sb["current_streak"] == "W2"
+    assert Decimal(sb["win_rate_pct"]) == Decimal("66.67")
+    assert Decimal(sb["profit_factor"]) > ZERO
+    assert Decimal(sb["avg_win_usd"]) > ZERO
+    assert Decimal(sb["avg_loss_usd"]) < ZERO
+
+    # Equity delta MUST equal sum of closed_trades net_pnl_usd (zero double-counting!)
+    sum_closed_pnl = sum((Decimal(t["net_pnl_usd"]) for t in st["closed_trades"]), ZERO)
+    equity_delta = Decimal(st["account"]["equity_usd"]) - Decimal(st["account"]["initial_equity_usd"])
+    assert equity_delta == sum_closed_pnl
+    assert Decimal(sb["total_pnl_usd"]) == equity_delta
+
+    # Template includes new always-visible scoreboard bar & tab id
+    with open("webui/templates/index.html", "r", encoding="utf-8") as f:
+        html = f.read()
+    for expected_id in [
+        'id="kb-scoreboard-bar"',
+        'id="kb-sb-wins"',
+        'id="kb-sb-losses"',
+        'id="kb-sb-loop-status"',
+        'id="kb-tab-positions-btn"',
+    ]:
+        assert expected_id in html, f"Missing scoreboard element: {expected_id}"
+
+
+def test_independent_visual_poc_on_symbol_detail_and_zero_gate_contamination(tmp_path, monkeypatch):
+    import json
+    from src.quant import shared_market_cache as smc
+    from src.quant.kronos_ai_bot.bot_runner import PureKronosBotRunner
+
+    # Build 80 hourly candles with heavy 10x volume concentrated tightly around $100.00
+    ts = pd.date_range("2026-01-01 00:00:00", periods=80, freq="1h")
+    rows = []
+    for i, t in enumerate(ts):
+        if 60 <= i < 72:
+            o, h, l, c, v = 99.90, 100.15, 99.85, 100.05, 50000.0
+        elif i < 60:
+            o, h, l, c, v = 96.0 + (i % 15) * 0.15, 96.4 + (i % 15) * 0.15, 95.8 + (i % 15) * 0.15, 96.2 + (i % 15) * 0.15, 4000.0
+        else:
+            p = 98.0 + (i - 72) * 0.02
+            o, h, l, c, v = p, p + 0.3, p - 0.3, p + 0.05, 4000.0
+        rows.append({"timestamps": t, "open": o, "high": h, "low": l, "close": c, "volume": v, "amount": v * c})
+    df = pd.DataFrame(rows)
+
+    paths = _make_directional_paths(n_paths=32, horizon=12, spot=98.50, drift_per_bar=0.0028, noise_scale=0.0018)
+    f_ts = pd.date_range("2026-01-04 08:00:00", periods=12, freq="1h")
+    ev_bull = evaluate_paths_to_signal(
+        symbol="AVAXUSDT",
+        spot_price=Decimal("98.50"),
+        sample_paths=paths,
+        future_timestamps=f_ts,
+        cfg=KronosBotConfig(),
+        model_ids=("kronos-mini",),
+    )
+
+    runner = PureKronosBotRunner(data_dir=str(tmp_path / "bot"))
+    poc = runner._compute_independent_poc("AVAXUSDT", df, spot_price=Decimal("98.50"), ev=ev_bull)
+    assert poc is not None
+    assert poc["visual_only"] is True
+    assert abs(Decimal(poc["poc"]) - Decimal("100.00")) <= Decimal("0.50")
+    assert Decimal(poc["spot_vs_poc_pct"]) < ZERO
+    assert poc["relation"] in ("TOWARD POC (MAGNET)", "CROSSING ABOVE POC")
+    assert Decimal(poc["vah"]) >= Decimal(poc["poc"]) >= Decimal(poc["val"])
+
+    # Verify get_symbol_detail returns independent_poc with zero redundant HTTP calls via shared cache
+    klines_dir = tmp_path / "shared_klines_cache"
+    klines_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(smc, "SHARED_KLINES_DIR", str(klines_dir))
+    monkeypatch.setattr(smc, "SHARED_FUNDING_PATH", str(tmp_path / "funding.json"))
+
+    now_ms = int(time.time() * 1000)
+
+    def _seed_tf(tf_name: str, step_ms: int, cluster_start: int, cluster_end: int):
+        base_open = ((now_ms // step_ms) - 299) * step_ms
+        rows = []
+        for i in range(300):
+            o_ms = base_open + i * step_ms
+            c_ms = o_ms + step_ms - 1 if i < 299 else now_ms + 600_000
+            if cluster_start <= i < cluster_end:
+                p, vol = 100.00, "50000.0"
+            else:
+                p, vol = 96.0 + (i % 10) * 0.25, "4000.0"
+            rows.append([o_ms, f"{p:.4f}", f"{p + 0.20:.4f}", f"{p - 0.20:.4f}", f"{p:.4f}", vol, c_ms, "100000.0"])
+        (klines_dir / f"AVAXUSDT_{tf_name}_300.json").write_text(json.dumps(rows), encoding="utf-8")
+
+    _seed_tf("1h", 3600 * 1000, 280, 292)
+    _seed_tf("15m", 900 * 1000, 260, 280)
+    _seed_tf("1m", 60 * 1000, 100, 140)
+    (tmp_path / "funding.json").write_text(
+        json.dumps([{"symbol": "AVAXUSDT", "markPrice": "98.5000", "lastFundingRate": "0.0001"}]),
+        encoding="utf-8",
+    )
+
+    def _forbid_http(*args, **kwargs):
+        raise AssertionError("Unexpected REST call while computing independent POC!")
+
+    monkeypatch.setattr(smc, "_fetch_json", _forbid_http)
+
+    for tf_name, exp_label, exp_bars in [
+        ("1h", "24H (1H)", 24),
+        ("15m", "12H (15M)", 48),
+        ("1m", "4H (1M)", 240),
+    ]:
+        detail = runner.get_symbol_detail("AVAXUSDT", chart_tf=tf_name)
+        assert detail["success"] is True
+        assert detail["independent_poc"] is not None
+        assert detail["independent_poc"]["visual_only"] is True
+        assert detail["independent_poc"]["window_label"] == exp_label
+        assert detail["independent_poc"]["bars_used"] == exp_bars
+        assert abs(Decimal(detail["independent_poc"]["poc"]) - Decimal("100.00")) <= Decimal("0.50")
+
+    # Verify UI template contains POC hero box & toggle button
+    with open("webui/templates/index.html", "r", encoding="utf-8") as f:
+        html = f.read()
+    for expected_id in ['id="kb-lbl-poc"', 'id="kb-val-poc"', 'id="kb-val-poc-rel"', 'id="kb-tog-poc"']:
+        assert expected_id in html, f"Missing POC UI element: {expected_id}"
+
+
+def test_qualified_13h_pin_persists_on_watchlist_and_expires(tmp_path):
+    from src.quant.kronos_ai_bot.bot_runner import PureKronosBotRunner
+
+    runner = PureKronosBotRunner(data_dir=str(tmp_path))
+    paths = _make_directional_paths(n_paths=32, horizon=12, spot=15.00, drift_per_bar=0.003, noise_scale=0.002)
+    f_ts = pd.date_range("2026-01-10 01:00:00", periods=12, freq="1h")
+    ev = evaluate_paths_to_signal(
+        symbol="LINKUSDT",
+        spot_price=Decimal("15.00"),
+        sample_paths=paths,
+        future_timestamps=f_ts,
+        cfg=KronosBotConfig(),
+        model_ids=("kronos-mini",),
+    )
+    assert ev.qualified is True
+
+    runner._pin_qualified_evaluation(ev)
+    runner._save_state()
+
+    # Survives restart via bot_state.json and stays pinned for 13h
+    reloaded = PureKronosBotRunner(data_dir=str(tmp_path))
+    assert "LINKUSDT" in reloaded.qualified_pins
+    pin = reloaded.qualified_pins["LINKUSDT"]
+    assert len(pin["cone"]) == 12
+    assert pin["expires_at_ms"] - pin["pinned_at_ms"] == 13 * 3600 * 1000
+
+    # Stays on watchlist in state snapshot with remaining_sec > 12h
+    st = reloaded.get_state_snapshot()
+    wl_by_sym = {r["symbol"]: r for r in st["watchlist"]}
+    assert "LINKUSDT" in wl_by_sym
+    assert wl_by_sym["LINKUSDT"]["qualified_pin"] is not None
+    assert wl_by_sym["LINKUSDT"]["qualified_pin"]["remaining_sec"] > 12 * 3600
+
+    # Automatically pruned after 13 hours
+    future_ms = pin["expires_at_ms"] + 1000
+    assert reloaded._prune_qualified_pins(now_ms=future_ms) == {}
+
+    # Template includes Actual Line toggle button
+    with open("webui/templates/index.html", "r", encoding="utf-8") as f:
+        html = f.read()
+    assert 'id="kb-tog-actual"' in html

@@ -192,14 +192,31 @@ def simulate_first_passage(
             path_net_returns.append(t_ret - cost_to)
 
     n_dec = Decimal(n_paths)
-    p_tp = q_dec(Decimal(tp_hits) / n_dec, Q4)
+    raw_p_tp = q_dec(Decimal(tp_hits) / n_dec, Q4)
     p_sl = q_dec(Decimal(sl_hits) / n_dec, Q4)
-    p_to = q_dec(Decimal(timeouts) / n_dec, Q4)
+    raw_p_to = q_dec(Decimal(timeouts) / n_dec, Q4)
 
     avg_to_ret = q_dec(sum(timeout_returns, ZERO) / Decimal(len(timeout_returns)), Q6) if timeout_returns else ZERO
     exp_gross = q_dec(sum(path_gross_returns, ZERO) / n_dec, Q6)
-    ev_net = q_dec(sum(path_net_returns, ZERO) / n_dec, Q6)
-    avg_cost = q_dec(exp_gross - ev_net, Q6)
+    raw_ev_net = q_dec(sum(path_net_returns, ZERO) / n_dec, Q6)
+    avg_cost = q_dec(exp_gross - raw_ev_net, Q6)
+
+    # Empirical calibration haircut (0.75x on raw P(TP)) to correct foundation-model overconfidence
+    haircut = getattr(cfg, "tp_prob_calibration_haircut", ONE)
+    if haircut < ONE and raw_p_tp > ZERO:
+        p_tp = q_dec(raw_p_tp * haircut, Q4)
+        shifted_mass = raw_p_tp - p_tp
+        p_to = q_dec(raw_p_to + shifted_mass, Q4)
+        cal_ev = (
+            p_tp * (tp_ret - cost_tp)
+            + p_sl * (sl_ret - cost_sl)
+            + p_to * (avg_to_ret - cost_to)
+        )
+        ev_net = q_dec(min(raw_ev_net, cal_ev), Q6)
+    else:
+        p_tp = raw_p_tp
+        p_to = raw_p_to
+        ev_net = raw_ev_net
 
     if len(path_net_returns) >= 2:
         mean_r = ev_net
@@ -223,6 +240,26 @@ def simulate_first_passage(
     )
 
 
+def _compute_atr_pct(df: pd.DataFrame, period: int = 14) -> Optional[Decimal]:
+    """Compute 14-bar ATR as a Decimal fraction of the latest closed price."""
+    try:
+        if df is None or len(df) < 3:
+            return None
+        tail = df.iloc[-max(period + 1, 3):]
+        hi = tail["high"].astype(float).values
+        lo = tail["low"].astype(float).values
+        cl = tail["close"].astype(float).values
+        prev_c = np.concatenate([[cl[0]], cl[:-1]])
+        tr = np.maximum(hi - lo, np.maximum(np.abs(hi - prev_c), np.abs(lo - prev_c)))
+        atr_val = float(np.mean(tr[-min(period, len(tr)):]))
+        last_c = float(cl[-1])
+        if last_c <= 0.0 or not np.isfinite(atr_val):
+            return None
+        return q_dec(d(round(atr_val / last_c, 8)), Q6)
+    except Exception:
+        return None
+
+
 def evaluate_paths_to_signal(
     symbol: str,
     spot_price: Decimal,
@@ -240,6 +277,7 @@ def evaluate_paths_to_signal(
     btc_opposing_veto: bool = False,
     generated_at_ms: Optional[int] = None,
     latency_ms: int = 0,
+    atr_pct: Optional[Decimal] = None,
 ) -> KronosAssetEvaluation:
     """
     Pure mathematical translation from raw Kronos N x H x 6 trajectories into:
@@ -313,7 +351,12 @@ def evaluate_paths_to_signal(
     path_ranges = (np.max(highs, axis=1) - np.min(lows, axis=1)) / max(spot_f, 1e-9)
     forecast_range_pct = q_dec(d(round(float(np.median(path_ranges)), 8)), Q6)
 
-    # 4. Cone-derived Decimal bracket
+    # 4. Cone-derived Decimal bracket (with ATR-floored SL to eliminate 1-bar wick stop-outs)
+    effective_min_sl_pct = cfg.min_sl_pct
+    if atr_pct is not None and atr_pct > ZERO:
+        atr_floor = atr_pct * getattr(cfg, "atr_sl_multiplier", Decimal("1.50"))
+        effective_min_sl_pct = max(cfg.min_sl_pct, min(cfg.max_sl_pct, atr_floor))
+
     entry = spot
     if direction == "LONG":
         path_min_lows = np.min(lows, axis=1)
@@ -322,7 +365,7 @@ def evaluate_paths_to_signal(
         raw_tp = d(round(float(np.quantile(path_max_highs, cfg.tp_quantile)), 10))
 
         sl_dist_pct = (entry - raw_sl) / entry
-        clamped_sl_pct = max(cfg.min_sl_pct, min(cfg.max_sl_pct, sl_dist_pct))
+        clamped_sl_pct = max(effective_min_sl_pct, min(cfg.max_sl_pct, sl_dist_pct))
         stop_loss = _quantize_price(entry * (ONE - clamped_sl_pct), sym_cfg)
 
         tp_candidate = max(raw_tp, med_term)
@@ -340,7 +383,7 @@ def evaluate_paths_to_signal(
         raw_tp = d(round(float(np.quantile(path_min_lows, 1.0 - cfg.tp_quantile)), 10))
 
         sl_dist_pct = (raw_sl - entry) / entry
-        clamped_sl_pct = max(cfg.min_sl_pct, min(cfg.max_sl_pct, sl_dist_pct))
+        clamped_sl_pct = max(effective_min_sl_pct, min(cfg.max_sl_pct, sl_dist_pct))
         stop_loss = _quantize_price(entry * (ONE + clamped_sl_pct), sym_cfg)
 
         tp_candidate = min(raw_tp, med_term)
@@ -653,6 +696,7 @@ class PureKronosEngine:
                 news_reason=news_reason,
                 generated_at_ms=now_ms,
                 latency_ms=lat_a_ms,
+                atr_pct=_compute_atr_pct(df_list_a[idx]),
             )
             stage_a_evals[sym] = ev_a
 

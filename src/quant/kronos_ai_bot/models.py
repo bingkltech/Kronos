@@ -97,12 +97,14 @@ class KronosBotConfig:
     sl_quantile: float = 0.18                          # Wider adverse path quantile to clear 12h wicks
     tp_quantile: float = 0.60                          # Core favorable path excursion
     min_sl_pct: Decimal = Decimal("0.0110")            # 1.10% 12h crypto noise floor (calibrated from Phase 2)
-    max_sl_pct: Decimal = Decimal("0.0220")            # 2.20% hard max SL (risk sized strictly to 1.5% equity)
+    max_sl_pct: Decimal = Decimal("0.0250")            # 2.50% hard max SL (ATR-floored; risk sized strictly to 1.5% equity)
+    atr_sl_multiplier: Decimal = Decimal("1.50")       # ATR(14) floor multiplier to prevent 1-bar wick stop-outs
+    tp_prob_calibration_haircut: Decimal = Decimal("0.75")  # 0.75x calibration haircut on raw P(TP) to eliminate overconfidence
     max_dispersion_ratio: Decimal = Decimal("4.50")    # (p90-p10)/spot divided by |median_drift|
     min_forecast_range_pct: Decimal = Decimal("0.0100")  # Reject dead chop cones (<1.00% 12h range)
 
-    # Pure-Kronos BTC cross-check (optional; model-to-model, no external indicators)
-    enable_btc_crosscheck: bool = False
+    # Pure-Kronos BTC cross-check (model-to-model macro tide alignment)
+    enable_btc_crosscheck: bool = True
     btc_oppose_veto_consensus: Decimal = Decimal("0.65")
 
     # Execution & exogenous cost assumptions (Binance USD-M VIP0)
@@ -111,18 +113,28 @@ class KronosBotConfig:
     est_slippage_rate: Decimal = Decimal("0.0002")     # 0.02% conservative slippage per side
     max_funding_rate_8h: Decimal = Decimal("0.00075")  # 0.075% 8h funding ceiling
 
-    # Tradability hygiene only (no Darwin regime/opportunity scoring)
+    # Tradability hygiene + Darwin First-Defense Asset Selection & Toxic Chop Shield
     max_spread_bps: Decimal = Decimal("5.0")
     min_24h_turnover_usd: Decimal = Decimal("10000000")  # $10M 24h liquidity floor
     max_24h_abs_change_pct: Decimal = Decimal("35.0")
+    use_darwin_selection: bool = True
+    darwin_max_watchlist: int = 9
+    darwin_block_toxic_chop: bool = True
+    darwin_enforce_trend_direction: bool = True
+    darwin_allowed_cells: Tuple[str, ...] = (
+        "CELL_A_TREND",
+        "CELL_D_VOL_IMPULSE",
+    )
 
     # Risk & Lifecycle
-    signal_ttl_sec: int = 180
+    forecast_refresh_sec: int = 900                    # Auto-refresh Kronos AI forecast every 15m (independent of auto_trade)
+    signal_ttl_sec: int = 1800                         # 30m validity window (2x refresh cadence; prevents false STALE between cycles)
     max_concurrent_slots: int = 1
     risk_per_trade_ratio: Decimal = Decimal("0.015")
     max_leverage: int = 5
     daily_drawdown_limit: Decimal = Decimal("0.03")
-    breakeven_trigger_r: Decimal = Decimal("1.35")     # Delay BE trail to +1.35R (avoids premature wick-outs)
+    partial_tp_r_multiple: Decimal = Decimal("1.00")   # Realize 50% at +1.0R & arm true fee-adjusted BE
+    breakeven_trigger_r: Decimal = Decimal("1.00")     # True fee-adjusted BE armed with +1.0R partial TP
     flip_exit_consensus: Decimal = Decimal("0.65")
     maker_entry_timeout_sec: int = 90
     news_blackout_minutes: int = 30

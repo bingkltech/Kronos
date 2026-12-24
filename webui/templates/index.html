@@ -684,8 +684,54 @@
                 </div>
             </div>
 
+            <!-- ALWAYS-VISIBLE WIN/LOSS SCOREBOARD BAR -->
+            <div class="kb-scoreboard-bar" id="kb-scoreboard-bar">
+                <div class="kb-sb-cell kb-sb-loop-cell">
+                    <div class="kb-sb-lbl">Paper Trading Loop</div>
+                    <span class="kb-sb-loop-pill loop-off" id="kb-sb-loop-status">STANDBY · AUTO-TRADE OFF</span>
+                </div>
+                <div class="kb-sb-cell kb-sb-wl-cell">
+                    <div class="kb-sb-lbl">Win / Loss Record</div>
+                    <div class="kb-sb-wl-row kb-mono">
+                        <span class="kb-c-win" id="kb-sb-wins">0W</span>
+                        <span class="kb-sb-sep">-</span>
+                        <span class="kb-c-loss" id="kb-sb-losses">0L</span>
+                        <span class="kb-sb-be" id="kb-sb-be" style="display:none;">0BE</span>
+                        <span class="kb-sb-wr-pill" id="kb-sb-wr">0.0% WR</span>
+                    </div>
+                    <div class="kb-sb-wl-track">
+                        <div class="kb-sb-wl-fill-win" id="kb-sb-bar-win" style="width:0%;"></div>
+                        <div class="kb-sb-wl-fill-loss" id="kb-sb-bar-loss" style="width:0%;"></div>
+                    </div>
+                </div>
+                <div class="kb-sb-cell">
+                    <div class="kb-sb-lbl">Realized PnL</div>
+                    <div class="kb-sb-val kb-mono" id="kb-sb-realized">$0.00</div>
+                </div>
+                <div class="kb-sb-cell">
+                    <div class="kb-sb-lbl">Unrealized PnL</div>
+                    <div class="kb-sb-val kb-mono" id="kb-sb-unrealized">$0.00</div>
+                </div>
+                <div class="kb-sb-cell">
+                    <div class="kb-sb-lbl">Total Net PnL / ROI</div>
+                    <div class="kb-sb-val kb-mono" id="kb-sb-total">$0.00 (0.00%)</div>
+                </div>
+                <div class="kb-sb-cell">
+                    <div class="kb-sb-lbl">Profit Factor</div>
+                    <div class="kb-sb-val kb-mono" id="kb-sb-pf">0.00</div>
+                </div>
+                <div class="kb-sb-cell">
+                    <div class="kb-sb-lbl">Avg Win / Avg Loss</div>
+                    <div class="kb-sb-val kb-mono" id="kb-sb-avg-wl">$0.00 / $0.00</div>
+                </div>
+                <div class="kb-sb-cell">
+                    <div class="kb-sb-lbl">Streak / Trades</div>
+                    <div class="kb-sb-val kb-mono" id="kb-sb-streak">-- · 0T</div>
+                </div>
+            </div>
+
             <!-- MAIN WORKSPACE: ZONE 2 (LEFT RAIL) + ZONES 3 & 4 (HERO + CONE CHART) -->
-            <div class="kb-main-grid">
+            <div class="kb-main-grid" id="kb-main-grid">
 
                 <!-- ZONE 2: CROSS-SECTIONAL RANKED WATCHLIST RAIL -->
                 <div class="kb-panel">
@@ -697,6 +743,9 @@
                         <div style="padding:16px;color:#64748b;font-size:12px;">Loading Pure Kronos watchlist...</div>
                     </div>
                 </div>
+
+                <!-- COORDINATED HORIZONTAL SPLITTER (LEFT RAIL <-> RIGHT CHART) -->
+                <div class="kb-col-resize-handle" id="kb-col-resize-handle" title="Drag left/right to resize Watchlist &amp; Chart · Double-click to reset"></div>
 
                 <!-- RIGHT CORE COLUMN -->
                 <div class="kb-right-col">
@@ -739,6 +788,11 @@
                                 <div class="kb-stat-lbl">Signal Age / TTL</div>
                                 <div class="kb-stat-val kb-mono" id="kb-val-age">--</div>
                             </div>
+                            <div class="kb-stat-box" id="kb-box-poc" title="Auto-adaptive independent Volume Profile POC (1h→24h, 15m→12h, 1m→4h; visual reference only — does not alter Kronos AI signals)">
+                                <div class="kb-stat-lbl" id="kb-lbl-poc">Indep. POC</div>
+                                <div class="kb-stat-val kb-mono" id="kb-val-poc" style="color:#e879f9;">--</div>
+                                <div class="kb-mono" id="kb-val-poc-rel" style="font-size:9.5px;color:#94a3b8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Visual ref only</div>
+                            </div>
                         </div>
 
                         <div class="kb-gates-row" id="kb-gates-row">
@@ -749,10 +803,18 @@
                     <!-- ZONE 4: PRIMARY KRONOS MULTI-PATH CONE CHART -->
                     <div class="kb-panel kb-chart-panel">
                         <div class="kb-chart-toolbar">
-                            <span class="kb-mono" style="font-size:11px;color:#cbd5e1;">REAL CLOSED 1H CANDLES + KRONOS p10/p25/p50/p75/p90 CONE</span>
-                            <div style="display:flex;gap:6px;">
+                            <span id="kb-chart-toolbar-lbl" class="kb-mono" style="font-size:11px;color:#cbd5e1;">1H LIVE CONE (0-REST WS) · KRONOS AI PROJECTION · TREND-FOLLOWER</span>
+                            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                                <div style="display:inline-flex;border:1px solid #334155;border-radius:6px;overflow:hidden;">
+                                    <button type="button" id="kb-tf-1m" class="kb-btn" style="padding:3px 8px;font-size:10.5px;border:none;border-radius:0;" onclick="kbSwitchChartTf('1m')">1m Live</button>
+                                    <button type="button" id="kb-tf-15m" class="kb-btn" style="padding:3px 8px;font-size:10.5px;border:none;border-radius:0;" onclick="kbSwitchChartTf('15m')">15m</button>
+                                    <button type="button" id="kb-tf-1h" class="kb-btn kb-btn-primary" style="padding:3px 8px;font-size:10.5px;border:none;border-radius:0;" onclick="kbSwitchChartTf('1h')">1h Cone</button>
+                                </div>
+                                <button type="button" id="kb-btn-fast-forecast" class="kb-btn" style="padding:3px 8px;font-size:10.5px;border-color:rgba(56,189,248,0.5);color:#38bdf8;" onclick="kbForecastActiveSymbol()" title="Run fast single-symbol Kronos AI forecast (~10s)">⚡ Forecast</button>
                                 <button type="button" id="kb-tog-paths" class="kb-btn" style="padding:3px 8px;font-size:10.5px;" onclick="kbToggleChartOpt('paths')">Sample Paths</button>
                                 <button type="button" id="kb-tog-bracket" class="kb-btn" style="padding:3px 8px;font-size:10.5px;" onclick="kbToggleChartOpt('bracket')">Entry / SL / TP</button>
+                                <button type="button" id="kb-tog-poc" class="kb-btn" style="padding:3px 8px;font-size:10.5px;border-color:rgba(232,121,249,0.55);color:#e879f9;" onclick="kbToggleChartOpt('poc')" title="Toggle auto-adaptive independent Volume Profile POC line (1h→24h, 15m→12h, 1m→4h; visual reference only)">POC Line</button>
+                                <button type="button" id="kb-tog-actual" class="kb-btn" style="padding:3px 8px;font-size:10.5px;border-color:rgba(255,255,255,0.55);color:#ffffff;" onclick="kbToggleChartOpt('actual')" title="Toggle thick actual-price tracking line vs frozen H+12 prediction">Actual Line</button>
                             </div>
                         </div>
                         <div class="kb-canvas-host" id="kb-canvas-host">
@@ -760,6 +822,7 @@
                             <canvas id="kb-canvas-crosshair"></canvas>
                             <div class="kb-canvas-overlay-msg" id="kb-chart-overlay"></div>
                         </div>
+                        <div class="kb-chart-resize-handle" id="kb-chart-resize-handle" title="Drag down to enlarge chart · Double-click to reset height"></div>
                     </div>
 
                 </div>
@@ -767,8 +830,9 @@
 
             <!-- ZONE 5: BOTTOM 3-TAB OPERATIONAL DRAWER -->
             <div class="kb-drawer">
+                <div class="kb-drawer-resize-handle" id="kb-drawer-resize-handle" title="Drag up to enlarge table · Double-click to reset height"></div>
                 <div class="kb-tabs-bar">
-                    <button type="button" class="kb-tab-btn active" data-tab="positions" onclick="kbSwitchTab('positions')">1. Active Position &amp; Risk Ledger</button>
+                    <button type="button" id="kb-tab-positions-btn" class="kb-tab-btn active" data-tab="positions" onclick="kbSwitchTab('positions')">1. Paper Trades &amp; Active Positions</button>
                     <button type="button" class="kb-tab-btn" data-tab="audit" onclick="kbSwitchTab('audit')">2. Decision &amp; Execution Audit Log</button>
                     <button type="button" class="kb-tab-btn" data-tab="lab" onclick="kbSwitchTab('lab')">3. Calibration, Replay &amp; Kronos Knobs</button>
                 </div>

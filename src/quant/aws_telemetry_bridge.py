@@ -12,6 +12,7 @@ import os
 import sys
 import time
 import json
+import atexit
 import datetime
 import logging
 import threading
@@ -91,6 +92,7 @@ class AWSTelemetryBridge:
 
         self._sync_thread = threading.Thread(target=self._telemetry_sync_loop, daemon=True, name="AWSTelemetrySync")
         self._sync_thread.start()
+        atexit.register(self.stop)
         logger.info("AWS Telemetry Tap supervisor started for %s@%s (Local Port %d -> Remote %d)",
                     self.user, self.host, self.local_port, self.remote_port)
 
@@ -114,6 +116,11 @@ class AWSTelemetryBridge:
         while self._running:
             try:
                 if self._ssh_proc is None or self._ssh_proc.poll() is not None:
+                    # First check if an existing tunnel is already healthy before spawning ssh
+                    if self._probe_health():
+                        self._tunnel_healthy = True
+                        time.sleep(3.0)
+                        continue
                     # Tunnel died or not started: spawn it
                     self._tunnel_healthy = False
                     cmd = [
@@ -129,12 +136,14 @@ class AWSTelemetryBridge:
                         f"{self.user}@{self.host}"
                     ]
                     logger.info("Spawning SSH tunnel to %s (L:%d->%d, R:7073->7070)...", self.host, self.local_port, self.remote_port)
-                    self._ssh_proc = subprocess.Popen(
-                        cmd,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        stdin=subprocess.DEVNULL
-                    )
+                    popen_kwargs = {
+                        "stdout": subprocess.DEVNULL,
+                        "stderr": subprocess.DEVNULL,
+                        "stdin": subprocess.DEVNULL,
+                    }
+                    if os.name == "nt":
+                        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                    self._ssh_proc = subprocess.Popen(cmd, **popen_kwargs)
                     time.sleep(1.5)
 
                 # Check HTTP health over tunnel

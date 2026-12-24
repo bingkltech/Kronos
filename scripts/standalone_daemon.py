@@ -26,6 +26,7 @@ DATA_DIR = os.path.join(WORKSPACE_ROOT, "data")
 PID_FILE = os.path.join(DATA_DIR, "kronos.pid")
 LOG_FILE = os.path.join(LOGS_DIR, "kronos_standalone.log")
 MAX_LOG_SIZE = 10 * 1024 * 1024  # 10 MB
+SUPERVISOR_LOCK_PORT = 7074
 WATCH_DIRS = ("webui", "src", "bots", "scripts")
 WATCH_EXTS = (".py", ".html", ".js", ".css")
 WATCH_FILES = (os.path.join(DATA_DIR, "bot_catalog.json"),)
@@ -69,6 +70,21 @@ def _py_files_compile_ok(changed_paths):
                 log_message(f"Auto-update deferred: syntax error in {os.path.basename(p)} ({exc})")
                 return False
     return True
+
+
+def _acquire_supervisor_lock(port: int = SUPERVISOR_LOCK_PORT):
+    """Atomically bind a localhost lock socket to enforce a single supervisor instance."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(("127.0.0.1", port))
+        sock.listen(1)
+        return sock
+    except OSError:
+        try:
+            sock.close()
+        except Exception:
+            pass
+        return None
 
 
 def _is_pid_alive(pid: int) -> bool:
@@ -126,17 +142,41 @@ class KronosSupervisor:
         self.running = True
         self.child_process = None
         self.restart_times = []
+        self._lock_sock = None
+
+    def _release_lock(self):
+        if self._lock_sock is not None:
+            try:
+                self._lock_sock.close()
+            except Exception:
+                pass
+            self._lock_sock = None
 
     def handle_signal(self, signum, frame):
         log_message(f"Received termination signal ({signum}). Initiating graceful shutdown...")
         self.running = False
         self.stop_child()
         clear_pid()
+        self._release_lock()
         sys.exit(0)
 
     def stop_child(self):
         if self.child_process and self.child_process.poll() is None:
-            log_message(f"Terminating child process (PID {self.child_process.pid})...")
+            pid = self.child_process.pid
+            log_message(f"Terminating child process tree (PID {pid})...")
+            if os.name == "nt":
+                try:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/T", "/F"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        timeout=10,
+                    )
+                    self.child_process.wait(timeout=5)
+                    return
+                except Exception:
+                    pass
             try:
                 self.child_process.terminate()
                 self.child_process.wait(timeout=5)
@@ -151,16 +191,13 @@ class KronosSupervisor:
         signal.signal(signal.SIGTERM, self.handle_signal)
 
         rotate_log_if_needed()
-        # Single-instance guard: exit cleanly if another supervisor is already alive
-        if os.path.exists(PID_FILE):
-            try:
-                raw_pid = open(PID_FILE, "r", encoding="utf-8").read().strip().split(":")[0]
-                old_pid = int(raw_pid)
-                if old_pid != os.getpid() and _is_pid_alive(old_pid):
-                    log_message(f"Another Kronos Supervisor (PID {old_pid}) is already running. Exiting duplicate.")
-                    return
-            except Exception:
-                pass
+        # Atomic single-instance lock: auto-releases on crash/reboot (immune to PID reuse)
+        self._lock_sock = _acquire_supervisor_lock(SUPERVISOR_LOCK_PORT)
+        if self._lock_sock is None:
+            log_message(
+                f"Another Kronos Supervisor is already running (lock port {SUPERVISOR_LOCK_PORT}). Exiting duplicate."
+            )
+            return
 
         log_message("Kronos 24/7 Standalone Supervisor starting up (Auto-Restart + Code Patch Watcher)...")
         log_message(f"Workspace root: {WORKSPACE_ROOT}")
@@ -183,12 +220,21 @@ class KronosSupervisor:
             log_file_handle = open(LOG_FILE, "a", encoding="utf-8", buffering=1)
 
             log_message(f"Spawning Kronos Web UI process: {python_exe} -X utf8 {app_script}")
+            child_env = os.environ.copy()
+            child_env.setdefault("KRONOS_INSTANCE_TAG", "PC")
+            child_env["PYTHONUNBUFFERED"] = "1"
+            child_env["PYTHONIOENCODING"] = "utf-8"
+            popen_kwargs = {
+                "cwd": WORKSPACE_ROOT,
+                "stdout": log_file_handle,
+                "stderr": subprocess.STDOUT,
+                "env": child_env,
+            }
+            if os.name == "nt":
+                popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             self.child_process = subprocess.Popen(
                 [python_exe, "-X", "utf8", app_script],
-                cwd=WORKSPACE_ROOT,
-                stdout=log_file_handle,
-                stderr=subprocess.STDOUT,
-                env=os.environ.copy()
+                **popen_kwargs,
             )
 
             write_pid(os.getpid(), self.child_process.pid)
@@ -239,6 +285,7 @@ class KronosSupervisor:
 
         self.stop_child()
         clear_pid()
+        self._release_lock()
         log_message("Kronos Standalone Supervisor shutdown complete.")
 
 if __name__ == "__main__":

@@ -16,10 +16,11 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 try:
     import requests as _requests
@@ -30,6 +31,7 @@ logger = logging.getLogger("kronos.shared_cache")
 
 DATA_DIR = os.path.join(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")), "data")
 SHARED_TICKERS_PATH = os.path.join(DATA_DIR, "shared_binance_tickers.json")
+SHARED_BOOK_TICKERS_PATH = os.path.join(DATA_DIR, "shared_binance_book_tickers.json")
 SHARED_FUNDING_PATH = os.path.join(DATA_DIR, "shared_binance_funding.json")
 SHARED_BACKOFF_PATH = os.path.join(DATA_DIR, "binance_ip_backoff.json")
 SHARED_KLINES_DIR = os.path.join(DATA_DIR, "shared_klines_cache")
@@ -39,6 +41,17 @@ BINANCE_FAPI_BASE = "https://fapi.binance.com"
 _MEM_BACKOFF_UNTIL: float = 0.0
 _MEM_BACKOFF_REASON: str = ""
 _MEM_BACKOFF_STRIKES: int = 0
+_INFLIGHT_GUARD = threading.Lock()
+_INFLIGHT_KEYS: Dict[str, threading.Lock] = {}
+
+
+def _key_lock(key: str) -> threading.Lock:
+    with _INFLIGHT_GUARD:
+        lk = _INFLIGHT_KEYS.get(key)
+        if lk is None:
+            lk = threading.Lock()
+            _INFLIGHT_KEYS[key] = lk
+        return lk
 
 
 def _atomic_write_json(path: str, payload: Any) -> None:
@@ -199,16 +212,45 @@ def get_shared_24h_tickers(ttl_seconds: int = 15, timeout: int = 10) -> List[Dic
         stale = _read_json_any(SHARED_TICKERS_PATH)
         return stale if isinstance(stale, list) else []
 
-    try:
-        data = _fetch_json(f"{BINANCE_FAPI_BASE}/fapi/v1/ticker/24hr", timeout=timeout)
-        if isinstance(data, list) and data:
-            _atomic_write_json(SHARED_TICKERS_PATH, data)
-        return data if isinstance(data, list) else []
-    except Exception:
-        stale = _read_json_any(SHARED_TICKERS_PATH)
-        if isinstance(stale, list) and stale:
-            return stale
-        raise
+    with _key_lock("tickers_24hr"):
+        cached = _read_fresh_json(SHARED_TICKERS_PATH, ttl_seconds)
+        if isinstance(cached, list) and cached:
+            return cached
+        try:
+            data = _fetch_json(f"{BINANCE_FAPI_BASE}/fapi/v1/ticker/24hr", timeout=timeout)
+            if isinstance(data, list) and data:
+                _atomic_write_json(SHARED_TICKERS_PATH, data)
+            return data if isinstance(data, list) else []
+        except Exception:
+            stale = _read_json_any(SHARED_TICKERS_PATH)
+            if isinstance(stale, list) and stale:
+                return stale
+            raise
+
+
+def get_shared_book_tickers(ttl_seconds: int = 10, timeout: int = 10) -> List[Dict[str, Any]]:
+    """Return Binance USD-M bookTicker list cached across all bots (10s TTL, single-flight)."""
+    cached = _read_fresh_json(SHARED_BOOK_TICKERS_PATH, ttl_seconds)
+    if isinstance(cached, list) and cached:
+        return cached
+    if is_binance_ip_backed_off():
+        stale = _read_json_any(SHARED_BOOK_TICKERS_PATH)
+        return stale if isinstance(stale, list) else []
+
+    with _key_lock("book_tickers"):
+        cached = _read_fresh_json(SHARED_BOOK_TICKERS_PATH, ttl_seconds)
+        if isinstance(cached, list) and cached:
+            return cached
+        try:
+            data = _fetch_json(f"{BINANCE_FAPI_BASE}/fapi/v1/ticker/bookTicker", timeout=timeout)
+            if isinstance(data, list) and data:
+                _atomic_write_json(SHARED_BOOK_TICKERS_PATH, data)
+            return data if isinstance(data, list) else []
+        except Exception:
+            stale = _read_json_any(SHARED_BOOK_TICKERS_PATH)
+            if isinstance(stale, list) and stale:
+                return stale
+            raise
 
 
 def get_shared_funding_rates(ttl_seconds: int = 60, timeout: int = 10) -> List[Dict[str, Any]]:
@@ -223,18 +265,112 @@ def get_shared_funding_rates(ttl_seconds: int = 60, timeout: int = 10) -> List[D
         stale = _read_json_any(SHARED_FUNDING_PATH)
         return stale if isinstance(stale, list) else []
 
+    with _key_lock("funding_rates"):
+        cached = _read_fresh_json(SHARED_FUNDING_PATH, ttl_seconds)
+        if isinstance(cached, list) and cached:
+            return cached
+        try:
+            data = _fetch_json(f"{BINANCE_FAPI_BASE}/fapi/v1/premiumIndex", timeout=timeout)
+            if isinstance(data, dict):
+                data = [data]
+            if isinstance(data, list) and data:
+                _atomic_write_json(SHARED_FUNDING_PATH, data)
+            return data if isinstance(data, list) else []
+        except Exception:
+            stale = _read_json_any(SHARED_FUNDING_PATH)
+            if isinstance(stale, list) and stale:
+                return stale
+            raise
+
+
+def _find_fresh_superset_klines(
+    sym: str,
+    interval: str,
+    min_limit: int,
+    ttl_seconds: int,
+) -> Optional[List[Any]]:
+    """
+    Reuse a fresh cached klines file fetched by ANY other bot for the same (symbol, interval)
+    whose cached bar count >= min_limit (e.g., HVN fetched AVAXUSDT_1h_500.json -> Neural Forecaster
+    needing 264 bars gets instant tail slice with ZERO redundant Binance REST calls).
+    """
+    if not os.path.isdir(SHARED_KLINES_DIR):
+        return None
+    prefix = f"{sym}_{interval}_"
+    now = time.time()
+    best_path: Optional[str] = None
+    best_mtime: float = -1.0
     try:
-        data = _fetch_json(f"{BINANCE_FAPI_BASE}/fapi/v1/premiumIndex", timeout=timeout)
-        if isinstance(data, dict):
-            data = [data]
-        if isinstance(data, list) and data:
-            _atomic_write_json(SHARED_FUNDING_PATH, data)
-        return data if isinstance(data, list) else []
+        for fname in os.listdir(SHARED_KLINES_DIR):
+            if not (fname.startswith(prefix) and fname.endswith(".json")):
+                continue
+            limit_part = fname[len(prefix) : -5]
+            if not limit_part.isdigit():
+                continue
+            cached_lim = int(limit_part)
+            if cached_lim < min_limit:
+                continue
+            fpath = os.path.join(SHARED_KLINES_DIR, fname)
+            mtime = os.path.getmtime(fpath)
+            if (now - mtime) <= ttl_seconds and mtime > best_mtime:
+                best_mtime = mtime
+                best_path = fpath
     except Exception:
-        stale = _read_json_any(SHARED_FUNDING_PATH)
-        if isinstance(stale, list) and stale:
-            return stale
-        raise
+        return None
+    if best_path is None:
+        return None
+    data = _read_json_any(best_path)
+    if isinstance(data, list) and len(data) >= min_limit:
+        return data[-min_limit:]
+    return None
+
+
+def get_shared_klines_with_meta(
+    symbol: str,
+    interval: str = "1m",
+    limit: int = 100,
+    ttl_seconds: int = 30,
+    timeout: int = 10,
+) -> Tuple[List[Any], str]:
+    """
+    Return `(klines, source_tag)` sharing across ALL bots with exact + superset reuse,
+    single-flight per `(symbol, interval)` lock, and global 418/429 IP backoff.
+    """
+    sym = symbol.upper().strip()
+    lim = max(1, min(1500, int(limit)))
+    cache_path = os.path.join(SHARED_KLINES_DIR, f"{sym}_{interval}_{lim}.json")
+
+    cached = _read_fresh_json(cache_path, ttl_seconds)
+    if isinstance(cached, list) and cached:
+        return cached, "SHARED_CACHE_HIT"
+
+    superset = _find_fresh_superset_klines(sym, interval, lim, ttl_seconds)
+    if superset is not None:
+        return superset, "SHARED_SUPERSET_HIT"
+
+    if is_binance_ip_backed_off():
+        stale = _read_json_any(cache_path)
+        return (stale if isinstance(stale, list) else []), "BACKOFF_STALE_CACHE"
+
+    with _key_lock(f"klines:{sym}:{interval}"):
+        cached = _read_fresh_json(cache_path, ttl_seconds)
+        if isinstance(cached, list) and cached:
+            return cached, "SHARED_CACHE_HIT"
+        superset = _find_fresh_superset_klines(sym, interval, lim, ttl_seconds)
+        if superset is not None:
+            return superset, "SHARED_SUPERSET_HIT"
+
+        url = f"{BINANCE_FAPI_BASE}/fapi/v1/klines?symbol={sym}&interval={interval}&limit={lim}"
+        try:
+            data = _fetch_json(url, timeout=timeout)
+            if isinstance(data, list) and data:
+                _atomic_write_json(cache_path, data)
+            return (data if isinstance(data, list) else []), "LIVE_BINANCE_FETCH"
+        except Exception:
+            stale = _read_json_any(cache_path)
+            if isinstance(stale, list) and stale:
+                return stale, "STALE_CACHE_FALLBACK"
+            raise
 
 
 def get_shared_klines(
@@ -245,23 +381,11 @@ def get_shared_klines(
     timeout: int = 10,
 ) -> List[Any]:
     """Return Binance USD-M klines for (symbol, interval), sharing across all bots with 418 backoff."""
-    sym = symbol.upper()
-    cache_path = os.path.join(SHARED_KLINES_DIR, f"{sym}_{interval}_{limit}.json")
-    cached = _read_fresh_json(cache_path, ttl_seconds)
-    if isinstance(cached, list) and cached:
-        return cached
-    if is_binance_ip_backed_off():
-        stale = _read_json_any(cache_path)
-        return stale if isinstance(stale, list) else []
-
-    url = f"{BINANCE_FAPI_BASE}/fapi/v1/klines?symbol={sym}&interval={interval}&limit={limit}"
-    try:
-        data = _fetch_json(url, timeout=timeout)
-        if isinstance(data, list) and data:
-            _atomic_write_json(cache_path, data)
-        return data if isinstance(data, list) else []
-    except Exception:
-        stale = _read_json_any(cache_path)
-        if isinstance(stale, list) and stale:
-            return stale
-        raise
+    data, _source = get_shared_klines_with_meta(
+        symbol=symbol,
+        interval=interval,
+        limit=limit,
+        ttl_seconds=ttl_seconds,
+        timeout=timeout,
+    )
+    return data

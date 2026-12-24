@@ -2,6 +2,11 @@
 setlocal
 cd /d "%~dp0"
 set STARTUP_VBS=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\KronosStandalone24x7.vbs
+set LEGACY_VBS=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Kronos247PaperFleet.vbs
+if exist "%LEGACY_VBS%" (
+    echo Removing legacy conflicting Startup launcher: %LEGACY_VBS%
+    del /f /q "%LEGACY_VBS%"
+)
 for /f "delims=" %%p in ('where pythonw 2^>nul') do set PYW=%%p
 if not defined PYW (
     for /f "delims=" %%p in ('where python 2^>nul') do set PYW=%%p

@@ -1212,7 +1212,30 @@ def main():
         return
 
     if args.paper:
-        run_realtime_paper_trading(cfg, is_paper=True, quota=args.quota)
+        lock_sock = None
+        if os.getenv("KRONOS_DISABLE_INSTANCE_LOCK", "0") != "1":
+            import socket
+            lock_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                lock_sock.bind(("127.0.0.1", 7075))
+                lock_sock.listen(1)
+            except OSError:
+                try:
+                    lock_sock.close()
+                except Exception:
+                    pass
+                logger.info("[SINGLE-INSTANCE] Another tiger_worker (--paper) is already running (lock port 7075). Standing down cleanly.")
+                if os.getenv("KRONOS_SINGLE_INSTANCE_NO_SLEEP", "0") != "1":
+                    time.sleep(60)
+                return
+        try:
+            run_realtime_paper_trading(cfg, is_paper=True, quota=args.quota)
+        finally:
+            if lock_sock is not None:
+                try:
+                    lock_sock.close()
+                except Exception:
+                    pass
         return
 
     logger.info("Strategy #3 (Stalking Tiger) initialized. Run with --live --quota 5 for real money live trading or --paper.")

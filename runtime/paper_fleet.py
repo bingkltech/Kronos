@@ -51,18 +51,46 @@ class _BotRuntime:
 
 
 def build_default_paper_fleet() -> List[PaperBotSpec]:
-    """Declarative registry of all 24/7 paper-trading bots managed by the app."""
+    """Declarative registry of all 24/7 PC paper-trading bots managed by the app (PAPER only)."""
     py = sys.executable
     return [
         PaperBotSpec(
             bot_id="bot_tiger_paper",
             display_name="BOT-02 TIGER (24/7 Paper Scalper)",
-            command=[py, str(REPO_ROOT / "scripts" / "tiger_worker.py"), "--paper"],
+            command=[
+                py,
+                str(REPO_ROOT / "scripts" / "tiger_worker.py"),
+                "--paper",
+                "--config",
+                str(REPO_ROOT / "data" / "tiger_config.json"),
+            ],
         ),
         PaperBotSpec(
             bot_id="bot_kronos_challengers",
             display_name="BOT-09 (15m) & BOT-10 (5m) Pure Kronos-AI Challengers",
             command=[py, str(REPO_ROOT / "scripts" / "run_kronos_ai_challengers.py")],
+        ),
+        PaperBotSpec(
+            bot_id="bot_neon_paper",
+            display_name="BOT-05/06 NEON v2.0 (24/7 Paper Daemon)",
+            command=[py, str(REPO_ROOT / "scripts" / "neon_paper_daemon.py"), "--poll-sec", "120"],
+        ),
+        PaperBotSpec(
+            bot_id="bot_one_model_paper",
+            display_name="BOT-11 ONE-MODEL MTF FVG (24/7 Paper Daemon)",
+            command=[
+                py,
+                str(REPO_ROOT / "scripts" / "one_model_worker_daemon.py"),
+                "--preset",
+                "VIDEO_DEFAULT",
+                "--poll-sec",
+                "60",
+            ],
+        ),
+        PaperBotSpec(
+            bot_id="bot_orderflow_trap_paper",
+            display_name="BOT-12 ORDERFLOW TRAP (24/7 Paper Daemon)",
+            command=[py, str(REPO_ROOT / "scripts" / "orderflow_trap_daemon.py"), "--poll-sec", "60"],
         ),
     ]
 
@@ -124,7 +152,7 @@ class PaperFleetManager:
         rt.log_handle = open(log_path, "a", encoding="utf-8", buffering=1)
         env = os.environ.copy()
         env.setdefault("PYTHONUNBUFFERED", "1")
-        env.setdefault("KRONOS_INSTANCE_TAG", "PC")
+        env["KRONOS_INSTANCE_TAG"] = "PC"
         env.update(rt.spec.env_overrides)
 
         creationflags = 0
@@ -150,6 +178,17 @@ class PaperFleetManager:
                 proc.terminate()
                 proc.wait(timeout=5)
             except Exception:
+                if os.name == "nt":
+                    try:
+                        subprocess.run(
+                            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                            timeout=10,
+                        )
+                    except Exception:
+                        pass
                 try:
                     proc.kill()
                 except Exception:
