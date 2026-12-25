@@ -34,6 +34,7 @@ from src.quant.darwin.models import RegimeCell, RegimePlane
 from src.quant.alpha.alpha_ai_router import AlphaAIRouter
 from src.quant.alpha.alpha_arena import AlphaSelfPlayArena, ArenaMatchResult
 from src.quant.alpha.alpha_replay_buffer import AlphaReplayBuffer
+from src.quant.alpha.fleet_meta_labeler import AlphaFleetMetaLabeler
 from src.quant.alpha.policy_value_net import AlphaPolicyValueNet
 from src.quant.alpha.realistic_paper_broker import RealisticPaperBroker
 from src.quant.alpha.self_play_gym import AlphaZeroSelfPlayGym, load_real_binance_candles
@@ -965,29 +966,35 @@ def run_autonomous_alpha_cycle(
             is_new_elo_high=match.is_new_elo_high,
         )
     else:
-        # Record concise non-promotional cycle telemetry in local feed via Ollama
-        summary_msg = AlphaMessage(
-            message_id=f"cyc_{arena.generation_counter}",
-            timestamp_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            severity=MessageSeverity.RECOMMENDATION,
-            category=MessageCategory.REGIME_ACTION,
-            provider_used="OLLAMA",
-            model_used=ai_router.cfg.ollama_model,
-            title=f"Self-Play Cycle Complete: {challenger_id} Evaluated",
-            body=(
-                f"{challenger_id} scored J={match.challenger_mean_score} vs {match.champion_id} "
-                f"J={match.champion_mean_score} (ELO {match.challenger_new_elo}, t={match.paired_t_stat}). "
-                f"Verdict: {match.reason}."
-            ),
-            metrics_snapshot={
-                "challenger_id": challenger_id,
-                "challenger_elo": str(match.challenger_new_elo),
-                "champion_elo": str(match.champion_new_elo),
-                "parity_pct": str(parity.parity_pct),
-            },
-            recommended_action="Continue collecting live/realistic-paper episodes before promotion.",
+        # Deduplicate repeated identical non-promotional rejection loops to prevent log bloat
+        body_text = (
+            f"{challenger_id} scored J={match.challenger_mean_score} vs {match.champion_id} "
+            f"J={match.champion_mean_score} (ELO {match.challenger_new_elo}, t={match.paired_t_stat}). "
+            f"Verdict: {match.reason}."
         )
-        ai_router._record_message(summary_msg)
+        dedup_sig = f"J={match.challenger_mean_score}|{match.reason}"
+        prev_msgs = ai_router.list_messages(limit=1)
+        prev_sig = (prev_msgs[0].get("metrics_snapshot") or {}).get("dedup_sig") if prev_msgs else None
+        if prev_sig != dedup_sig:
+            summary_msg = AlphaMessage(
+                message_id=f"cyc_{arena.generation_counter}",
+                timestamp_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                severity=MessageSeverity.RECOMMENDATION,
+                category=MessageCategory.REGIME_ACTION,
+                provider_used="OLLAMA",
+                model_used=ai_router.cfg.ollama_model,
+                title=f"Self-Play Cycle Complete: {challenger_id} Evaluated",
+                body=body_text,
+                metrics_snapshot={
+                    "challenger_id": challenger_id,
+                    "challenger_elo": str(match.challenger_new_elo),
+                    "champion_elo": str(match.champion_new_elo),
+                    "parity_pct": str(parity.parity_pct),
+                    "dedup_sig": dedup_sig,
+                },
+                recommended_action="Continue collecting live/realistic-paper episodes before promotion.",
+            )
+            ai_router._record_message(summary_msg)
 
     return {
         "ran": True,
@@ -1264,6 +1271,9 @@ class AlphaAutonomousLoop:
         self.data_dir = data_dir
         self.interval_seconds = max(30, int(interval_seconds))
         self.sovereign = AlphaSovereignLearner(os.path.join(data_dir, "alpha_sovereign_memory.json"))
+        self.fleet_meta_labeler = AlphaFleetMetaLabeler(
+            state_path=os.path.join(arena.checkpoint_dir, "fleet_meta_labeler_state.json")
+        )
         self.evolver = DynamicAlphaEvolver(
             state_path=os.path.join(data_dir, "alpha_dynamic_genome.json"),
             data_dir=data_dir,
@@ -1372,13 +1382,21 @@ class AlphaAutonomousLoop:
                 logger.debug("Genome evolution notice: %s", evo_exc)
                 res["genome_evolution"] = {"ran": False, "reason": str(evo_exc)}
 
-            # 2. Purged causal Meta-Labeler R&D pass on 2y Binance 1h history
+            # 2. Purged causal Meta-Labeler R&D pass on 2y Binance 1h history + 18D Fleet Meta-Labeler
             try:
                 from src.quant.alpha.meta_labeler import run_meta_labeler_cycle
                 self.last_meta_labeler_result = run_meta_labeler_cycle(data_dir=self.data_dir)
             except Exception as exc:
                 logger.debug("Meta-labeler R&D notice: %s", exc)
                 self.last_meta_labeler_result = {"available": False, "reason": str(exc)}
+            try:
+                fleet_ml_rep = self.fleet_meta_labeler.evaluate_and_train(
+                    self.replay_buffer.get_records(include_ghosts=False)
+                )
+                res["fleet_meta_labeler"] = fleet_ml_rep.to_dict()
+            except Exception as ml_exc:
+                logger.debug("Fleet 18D meta-labeler notice: %s", ml_exc)
+                res["fleet_meta_labeler"] = {"status": "ERROR", "reason": str(ml_exc)}
             s1_sigs = self._compute_sleeve1_snapshot(allow_refresh=True, step_paper=True)
             # Re-ingest immediately if Sleeve 1 closed any paper trades this step
             self.sovereign.ingest_records(

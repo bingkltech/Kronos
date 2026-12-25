@@ -105,6 +105,7 @@ class AlphaDashboardRuntime:
             "last_cycle_result": self.worker.last_cycle_result,
             "north_star": scoreboard,
             "live_gold_mine": live_gold_mine,
+            "fleet_meta_labeler": self.worker.fleet_meta_labeler.snapshot(),
             "sovereign_learner": self.worker.sovereign.snapshot(),
             "dynamic_genome": self.worker.evolver.snapshot(),
             "meta_labeler_rd": dict(self.worker.last_meta_labeler_result),
@@ -157,11 +158,13 @@ def create_alpha_blueprint(
     def api_alpha_shadow_audit():
         min_trades = request.args.get("min_trades", default=30, type=int)
         inc_legacy = str(request.args.get("include_legacy_blowups", "0")).strip().lower() in ("1", "true", "yes")
+        eval_epoch = str(request.args.get("eval_epoch", "")).strip() or None
         report = build_shadow_audit_report(
             ledger_db_path=os.path.join(rt.data_dir, "unified_trade_ledger.db"),
             sleeve1_state_path=os.path.join(rt.data_dir, "sleeve1_paper_state.json"),
             min_trades_for_gate=max(1, min_trades),
             exclude_legacy_blowups=not inc_legacy,
+            eval_epoch=eval_epoch,
         )
         return jsonify(report)
 

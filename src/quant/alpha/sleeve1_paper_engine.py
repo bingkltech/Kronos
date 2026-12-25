@@ -107,7 +107,7 @@ class Sleeve1PaperTrader:
             if ep <= ZERO or qty <= ZERO or px <= ZERO:
                 continue
             unr = (px - ep) * qty if pos["side"] == "LONG" else (ep - px) * qty
-            unr_total += unr - _dec(pos.get("accumulated_funding_usd"), "0")
+            unr_total += unr - _dec(pos.get("entry_fee_usd"), "0") - _dec(pos.get("accumulated_funding_usd"), "0")
         return max(Decimal("1.00"), (self.realized_equity + unr_total).quantize(Q2, rounding=ROUND_HALF_UP))
 
     def _record_to_unified_ledger(self, closed: Dict[str, Any]) -> None:
@@ -131,6 +131,7 @@ class Sleeve1PaperTrader:
                 "net_pnl_pct": float(_dec(closed["net_return_pct"]) * Decimal("100")),
                 "market_regime_snapshot": {
                     "realism_version": "v3_sleeve1_l2_funding",
+                    "alpha_eval_epoch": "v2",
                     "exit_reason": closed["exit_reason"],
                     "alpha_multiplier": closed.get("alpha_multiplier", "1.0000"),
                     "vol_parity_scale": closed.get("vol_parity_scale", "1.0"),
@@ -445,13 +446,20 @@ class Sleeve1PaperTrader:
             tot = self.wins + self.losses
             wr = (Decimal(self.wins) / Decimal(tot) * Decimal("100")).quantize(Q2) if tot > 0 else ZERO
             open_list: List[Dict[str, Any]] = []
+            open_fees_total = ZERO
+            open_slip_total = ZERO
+            open_fund_total = ZERO
             for sym, p in sorted(self.positions.items()):
                 ep = _dec(p["entry_price"])
                 lp = prices.get(sym, _dec(p.get("last_price") or p["entry_price"]))
                 qty = _dec(p["quantity"])
-                unr = ((lp - ep) * qty if p["side"] == "LONG" else (ep - lp) * qty) - _dec(
-                    p.get("accumulated_funding_usd"), "0"
-                )
+                efee = _dec(p.get("entry_fee_usd"), "0")
+                eslip = _dec(p.get("entry_slip_usd"), "0")
+                afund = _dec(p.get("accumulated_funding_usd"), "0")
+                open_fees_total += efee
+                open_slip_total += eslip
+                open_fund_total += afund
+                unr = ((lp - ep) * qty if p["side"] == "LONG" else (ep - lp) * qty) - efee - afund
                 open_list.append({
                     "symbol": sym,
                     "side": p["side"],
@@ -460,9 +468,15 @@ class Sleeve1PaperTrader:
                     "notional_usd": p["notional_usd"],
                     "stop_loss": p["stop_loss"],
                     "unrealized_pnl_usd": str(unr.quantize(Q2)),
+                    "entry_fee_usd": str(efee.quantize(Q4)),
+                    "entry_slip_usd": str(eslip.quantize(Q4)),
+                    "accumulated_funding_usd": str(afund.quantize(Q4)),
                     "alpha_multiplier": p.get("alpha_multiplier", "1.0000"),
-                    "opened_at_utc": p.get("opened_at_utc", ""),
+                    "opened_at_utc": p.get("entry_time_utc") or p.get("opened_at_utc", ""),
                 })
+            incl_fees = (self.total_fees_usd + open_fees_total).quantize(Q4, rounding=ROUND_HALF_UP)
+            incl_slip = (self.total_slippage_usd + open_slip_total).quantize(Q4, rounding=ROUND_HALF_UP)
+            incl_fund = (self.total_funding_usd + open_fund_total).quantize(Q4, rounding=ROUND_HALF_UP)
             return {
                 "engine": "SLEEVE_1_DONCHIAN_VOL_PARITY_PAPER",
                 "mode": "PAPER_24_7_REALISTIC",
@@ -476,9 +490,15 @@ class Sleeve1PaperTrader:
                 "wins": self.wins,
                 "losses": self.losses,
                 "win_rate_pct": str(wr),
-                "total_fees_usd": str(self.total_fees_usd),
-                "total_slippage_usd": str(self.total_slippage_usd),
-                "total_funding_usd": str(self.total_funding_usd),
+                "total_fees_usd": str(incl_fees),
+                "total_slippage_usd": str(incl_slip),
+                "total_funding_usd": str(incl_fund),
+                "realized_fees_usd": str(self.total_fees_usd),
+                "realized_slippage_usd": str(self.total_slippage_usd),
+                "realized_funding_usd": str(self.total_funding_usd),
+                "open_fees_usd": str(open_fees_total.quantize(Q4)),
+                "open_slippage_usd": str(open_slip_total.quantize(Q4)),
+                "open_funding_usd": str(open_fund_total.quantize(Q4)),
                 "open_positions_count": len(open_list),
                 "open_positions": open_list,
                 "recent_closed": list(self.closed_trades[-50:][::-1]),

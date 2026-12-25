@@ -279,6 +279,7 @@ class OneModelWorker:
                 "slippage_usd": str(slip_usd),
                 "funding_usd": str(funding_usd),
                 "realism_version": "v3_slip_funding_dedup",
+                "alpha_eval_epoch": "v2",
                 "alpha_shadow_multiplier": alpha_shadow_mult,
                 "alpha_shadow_verdict": alpha_shadow_verdict,
             },

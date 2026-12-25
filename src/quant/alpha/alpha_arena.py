@@ -347,6 +347,11 @@ class AlphaSelfPlayArena:
             champ_m = self.manifests.get(self.active_champion_id)
             if champ_net is not None and champ_m is not None:
                 champ_net.save_checkpoint(champ_m.checkpoint_path)
+            recent_manifests = dict(list(self.manifests.items())[-50:])
+            # Always retain active champion and champion lineage so restarts never wipe arena state
+            for keep_id in list(self.champion_history[-50:]) + [self.active_champion_id]:
+                if keep_id in self.manifests and keep_id not in recent_manifests:
+                    recent_manifests[keep_id] = self.manifests[keep_id]
             payload = {
                 "version": 1,
                 "generation_counter": self.generation_counter,
@@ -355,7 +360,7 @@ class AlphaSelfPlayArena:
                 "training_paused": self.training_paused,
                 "champion_history": self.champion_history[-50:],
                 "elo_history": self.elo_history[-250:],
-                "manifests": {k: v.to_dict() for k, v in list(self.manifests.items())[-50:]},
+                "manifests": {k: v.to_dict() for k, v in recent_manifests.items()},
             }
             tmp = f"{self._state_path}.{os.getpid()}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:

@@ -24,6 +24,7 @@ from __future__ import annotations
 import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
+import math
 import os
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -87,9 +88,25 @@ def _profit_factor(gross_profit: Decimal, gross_loss_abs: Decimal) -> Tuple[Deci
     return ZERO, "0.0000"
 
 
+def _pearson_corr(xs: Sequence[float], ys: Sequence[float]) -> float:
+    n = len(xs)
+    if n < 3 or n != len(ys):
+        return 0.0
+    mx = sum(xs) / n
+    my = sum(ys) / n
+    num = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    dx = math.sqrt(sum((x - mx) ** 2 for x in xs))
+    dy = math.sqrt(sum((y - my) ** 2 for y in ys))
+    if dx <= 1e-12 or dy <= 1e-12:
+        return 0.0
+    return round(max(-1.0, min(1.0, num / (dx * dy))), 4)
+
+
 def evaluate_counterfactual_series(
     rows: Sequence[Tuple[Decimal, Decimal, Decimal]],
     min_trades_for_gate: int = 30,
+    distinct_bots_count: Optional[int] = None,
+    enforce_blind_haircut: bool = False,
 ) -> Dict[str, Any]:
     """
     Computes pure-Decimal counterfactual metrics from a chronological sequence of
@@ -177,6 +194,20 @@ def evaluate_counterfactual_series(
     delta_pnl = (alpha_net - raw_net).quantize(Q4, rounding=ROUND_HALF_UP)
     dd_delta = (alpha_max_dd - raw_max_dd).quantize(Q4, rounding=ROUND_HALF_UP)
     avg_mult = (mult_sum / Decimal(n)).quantize(Q4, rounding=ROUND_HALF_UP) if n > 0 else ONE
+
+    # Null Hypothesis #2: Blind Constant Haircut (`avg_mult` applied identically to every trade).
+    # True Selectivity Alpha requires beating a blind constant haircut, not merely shrinking size!
+    blind_net = (raw_net * avg_mult).quantize(Q4, rounding=ROUND_HALF_UP)
+    blind_gp = (raw_gp * avg_mult).quantize(Q4, rounding=ROUND_HALF_UP)
+    blind_gl = (raw_gl * avg_mult).quantize(Q4, rounding=ROUND_HALF_UP)
+    blind_pf_num, blind_pf_str = _profit_factor(blind_gp, blind_gl)
+    selectivity_delta = (alpha_net - blind_net).quantize(Q4, rounding=ROUND_HALF_UP)
+    beats_blind_haircut = (n > 0) and (selectivity_delta > ZERO) and (alpha_pf_num >= blind_pf_num)
+    mult_ret_corr = _pearson_corr(
+        [float(m) for _, _, m in rows],
+        [float(rp) for rp, _, _ in rows],
+    )
+
     raw_wr = (Decimal(raw_wins * 100) / Decimal(n)).quantize(Q2, rounding=ROUND_HALF_UP) if n > 0 else ZERO
     alpha_wr = (
         (Decimal(alpha_wins * 100) / Decimal(alpha_active)).quantize(Q2, rounding=ROUND_HALF_UP)
@@ -192,6 +223,8 @@ def evaluate_counterfactual_series(
         raw_max_dd_usd=raw_max_dd,
         alpha_max_dd_usd=alpha_max_dd,
         min_trades=min_trades_for_gate,
+        selectivity_delta_vs_haircut_usd=selectivity_delta if enforce_blind_haircut else None,
+        distinct_bots_count=distinct_bots_count if enforce_blind_haircut else None,
     )
 
     return {
@@ -201,6 +234,12 @@ def evaluate_counterfactual_series(
         "raw_net_pnl_usd": str(raw_net.quantize(Q4, rounding=ROUND_HALF_UP)),
         "alpha_net_pnl_usd": str(alpha_net.quantize(Q4, rounding=ROUND_HALF_UP)),
         "delta_pnl_usd": str(delta_pnl),
+        "blind_haircut_net_pnl_usd": str(blind_net),
+        "blind_haircut_profit_factor": blind_pf_str,
+        "selectivity_delta_vs_haircut_usd": str(selectivity_delta),
+        "beats_blind_haircut": beats_blind_haircut,
+        "multiplier_return_corr": mult_ret_corr,
+        "distinct_bots_count": distinct_bots_count if distinct_bots_count is not None else 0,
         "raw_profit_factor": raw_pf_str,
         "alpha_profit_factor": alpha_pf_str,
         "raw_win_rate_pct": str(raw_wr),
@@ -233,6 +272,9 @@ def evaluate_promotion_gate(
     raw_max_dd_usd: Decimal,
     alpha_max_dd_usd: Decimal,
     min_trades: int = 30,
+    selectivity_delta_vs_haircut_usd: Optional[Decimal] = None,
+    distinct_bots_count: Optional[int] = None,
+    min_distinct_bots: int = 3,
 ) -> Tuple[str, List[str]]:
     """
     Hard institutional gate before AlphaSovereignLearner may graduate from shadow to canary sizing.
@@ -252,6 +294,16 @@ def evaluate_promotion_gate(
     if raw_max_dd_usd > ZERO and alpha_max_dd_usd > (raw_max_dd_usd * Decimal("1.05")):
         reasons.append(
             f"Alpha MaxDD ({alpha_max_dd_usd} USD) exceeded Raw MaxDD ({raw_max_dd_usd} USD) by >5%."
+        )
+        failed = True
+    if selectivity_delta_vs_haircut_usd is not None and selectivity_delta_vs_haircut_usd <= ZERO:
+        reasons.append(
+            f"Selectivity vs Blind Haircut ({selectivity_delta_vs_haircut_usd} USD) <= 0 (no selectivity beyond size reduction)."
+        )
+        failed = True
+    if distinct_bots_count is not None and distinct_bots_count < min_distinct_bots:
+        reasons.append(
+            f"Fleet breadth {distinct_bots_count} < {min_distinct_bots} distinct bots (selection bias guard)."
         )
         failed = True
 
@@ -288,17 +340,21 @@ def audit_recorded_forward(
     ledger_db_path: str = "data/unified_trade_ledger.db",
     sleeve1_state_path: Optional[str] = "data/sleeve1_paper_state.json",
     min_trades_for_gate: int = 30,
+    eval_epoch: Optional[str] = None,
+    enforce_blind_haircut: bool = False,
 ) -> Dict[str, Any]:
     """
     Track A: Strict Forward Shadow Audit.
     Evaluates ONLY closed trades that carry an explicitly recorded pre-trade multiplier:
       - Shadow bots (`alpha_shadow_multiplier` in `market_regime_snapshot`): raw = net_pnl, alpha = net_pnl * mult
       - Sleeve 1 (`alpha_multiplier` applied at entry): alpha = net_pnl, raw = net_pnl / mult (when mult > 0)
+    Optional `eval_epoch` isolates a clean post-retune forward cohort (e.g., `v2`).
     """
     rows = _load_ledger_rows(ledger_db_path)
     seen_ids: set[str] = set()
     all_series: List[Tuple[Decimal, Decimal, Decimal]] = []
     by_bot_series: Dict[str, List[Tuple[Decimal, Decimal, Decimal]]] = {}
+    epoch_counts: Dict[str, int] = {}
 
     for r in rows:
         tid = str(r.get("trade_id") or "")
@@ -307,6 +363,7 @@ def audit_recorded_forward(
         snap = _parse_snapshot(r.get("market_regime_snapshot"))
         bot_id = str(r.get("bot_id") or "UNKNOWN")
         net_pnl = _dec(r.get("net_pnl"), "0")
+        row_epoch = str(snap.get("alpha_eval_epoch") or "v1")
 
         if "alpha_shadow_multiplier" in snap:
             mult = _dec(snap.get("alpha_shadow_multiplier"), "1")
@@ -323,6 +380,10 @@ def audit_recorded_forward(
         else:
             continue
 
+        epoch_counts[row_epoch] = epoch_counts.get(row_epoch, 0) + 1
+        if eval_epoch and row_epoch != eval_epoch:
+            continue
+
         seen_ids.add(tid)
         item = (raw_pnl, alpha_pnl, mult)
         all_series.append(item)
@@ -337,6 +398,9 @@ def audit_recorded_forward(
                 tid = str(ct.get("trade_id") or "")
                 if not tid or tid in seen_ids:
                     continue
+                ct_epoch = str(ct.get("alpha_eval_epoch") or "v1")
+                if eval_epoch and ct_epoch != eval_epoch:
+                    continue
                 mult = _dec(ct.get("alpha_multiplier"), "1")
                 if mult <= ZERO:
                     continue
@@ -349,10 +413,17 @@ def audit_recorded_forward(
         except Exception:
             pass
 
-    summary = evaluate_counterfactual_series(all_series, min_trades_for_gate=min_trades_for_gate)
+    summary = evaluate_counterfactual_series(
+        all_series,
+        min_trades_for_gate=min_trades_for_gate,
+        distinct_bots_count=len(by_bot_series),
+        enforce_blind_haircut=enforce_blind_haircut,
+    )
     summary["track"] = "RECORDED_FORWARD"
+    summary["eval_epoch_filter"] = eval_epoch or "ALL"
+    summary["epoch_counts"] = epoch_counts
     summary["by_bot"] = {
-        bot: evaluate_counterfactual_series(series, min_trades_for_gate=min_trades_for_gate)
+        bot: evaluate_counterfactual_series(series, min_trades_for_gate=min_trades_for_gate, distinct_bots_count=1)
         for bot, series in sorted(by_bot_series.items())
     }
     return summary
@@ -508,8 +579,16 @@ def audit_walk_forward_replay(
         except ValueError:
             continue
 
-    summary = evaluate_counterfactual_series(all_series, min_trades_for_gate=min_trades_for_gate)
-    eq_summary = evaluate_counterfactual_series(eq_all_series, min_trades_for_gate=min_trades_for_gate)
+    summary = evaluate_counterfactual_series(
+        all_series,
+        min_trades_for_gate=min_trades_for_gate,
+        distinct_bots_count=len(by_bot_series),
+    )
+    eq_summary = evaluate_counterfactual_series(
+        eq_all_series,
+        min_trades_for_gate=min_trades_for_gate,
+        distinct_bots_count=len(eq_by_bot_series),
+    )
     eq_summary["notional_per_trade_usd"] = str(eq_notional)
     eq_summary["by_bot"] = {
         bot: evaluate_counterfactual_series(series, min_trades_for_gate=min_trades_for_gate)
@@ -536,6 +615,8 @@ def build_shadow_audit_report(
     sleeve1_state_path: Optional[str] = "data/sleeve1_paper_state.json",
     min_trades_for_gate: int = 30,
     exclude_legacy_blowups: bool = True,
+    eval_epoch: Optional[str] = None,
+    enforce_blind_haircut: bool = False,
 ) -> Dict[str, Any]:
     """Builds the unified dual-track counterfactual shadow audit report."""
     return {
@@ -544,6 +625,8 @@ def build_shadow_audit_report(
             ledger_db_path=ledger_db_path,
             sleeve1_state_path=sleeve1_state_path,
             min_trades_for_gate=min_trades_for_gate,
+            eval_epoch=eval_epoch,
+            enforce_blind_haircut=enforce_blind_haircut,
         ),
         "walk_forward_replay": audit_walk_forward_replay(
             ledger_db_path=ledger_db_path,

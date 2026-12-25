@@ -74,6 +74,8 @@ class ActivePaperPosition:
     last_mark_price: str = "0"
     unrealized_pnl_usd: str = "0"
     last_alignment_note: str = "OPENED"
+    alpha_shadow_multiplier: str = "1.0000"
+    alpha_shadow_verdict: str = "UNAVAILABLE"
 
 
 @dataclass
@@ -99,6 +101,8 @@ class ClosedPaperTrade:
     net_pnl_usd: str
     net_return_pct: str
     equity_after_usd: str
+    alpha_shadow_multiplier: str = "1.0000"
+    alpha_shadow_verdict: str = "UNAVAILABLE"
 
 
 class PureKronosBotRunner:
@@ -799,6 +803,27 @@ class PureKronosBotRunner:
             self.latest_packet = pkt
             now_ms = int(time.time() * 1000)
 
+            # Strictly pre-trade causal shadow consultation of AlphaSovereignLearner (zero execution impact)
+            alpha_shadow_mult = "1.0000"
+            alpha_shadow_verdict = "UNAVAILABLE"
+            try:
+                from datetime import datetime as _dt, timezone as _tz
+                from src.quant.alpha.sovereign_learner import AlphaSovereignLearner, compute_btc_macro_regime
+                _sov = AlphaSovereignLearner()
+                _tf_tag = str(getattr(self.cfg, "timeframe", "1h")).upper()
+                _alloc = _sov.recommend_risk_multiplier(
+                    self.bot_source,
+                    f"KRONOS_PURE_{_tf_tag}",
+                    ev.symbol,
+                    ev.direction,
+                    utc_hour=_dt.fromtimestamp(now_ms / 1000.0, tz=_tz.utc).hour,
+                    macro_regime=compute_btc_macro_regime(),
+                )
+                alpha_shadow_mult = str(_alloc.get("multiplier", "1.0000"))
+                alpha_shadow_verdict = str(_alloc.get("verdict", "NEUTRAL"))
+            except Exception:
+                pass
+
             pos = ActivePaperPosition(
                 position_id=f"POS-{uuid.uuid4().hex[:8].upper()}",
                 packet_id=pkt.packet_id,
@@ -821,6 +846,8 @@ class PureKronosBotRunner:
                 model_ids=list(ev.model_ids),
                 funding_rate_8h=str(ev.funding_rate_8h),
                 last_mark_price=str(ev.entry_price),
+                alpha_shadow_multiplier=alpha_shadow_mult,
+                alpha_shadow_verdict=alpha_shadow_verdict,
             )
             self.active_positions[ev.symbol] = pos
             if self.experience_recorder is not None:
@@ -905,6 +932,8 @@ class PureKronosBotRunner:
                 net_pnl_usd=str(total_net_pnl),
                 net_return_pct=str(total_net_ret_pct),
                 equity_after_usd=str(self.equity_usd),
+                alpha_shadow_multiplier=getattr(pos, "alpha_shadow_multiplier", "1.0000"),
+                alpha_shadow_verdict=getattr(pos, "alpha_shadow_verdict", "UNAVAILABLE"),
             )
             self.closed_trades.append(closed)
             self._emit_to_unified_ledger(closed)
@@ -977,6 +1006,10 @@ class PureKronosBotRunner:
                     "p_tp_predicted": closed.p_tp_predicted,
                     "ev_net_predicted_pct": closed.ev_net_predicted_pct,
                     "regime": "UNKNOWN",
+                    "realism_version": "v3_kronos_ai_paper",
+                    "alpha_eval_epoch": "v2",
+                    "alpha_shadow_multiplier": getattr(closed, "alpha_shadow_multiplier", "1.0000"),
+                    "alpha_shadow_verdict": getattr(closed, "alpha_shadow_verdict", "UNAVAILABLE"),
                 },
             })
         except Exception as exc:

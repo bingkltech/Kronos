@@ -52,6 +52,24 @@ def _dec_q4(v: float) -> Decimal:
     return Decimal(str(round(v, 4))).quantize(Q4, rounding=ROUND_HALF_UP)
 
 
+def normalize_archetype_family(bot_id: str, strategy_archetype: str) -> str:
+    """
+    Maps bot_id + strategy_archetype into orthogonal trading archetype families
+    for Hierarchical Bayesian Isolation so short-horizon scalper/mean-reversion
+    drawdowns cannot poison slow macro trend direction priors (Simpson's paradox guard).
+    """
+    combined = f"{bot_id or ''} {strategy_archetype or ''}".upper()
+    if any(k in combined for k in ("DONCHIAN", "SLEEVE_1", "4H_CHAIN", "ONE_MODEL", "MACRO", "TREND")):
+        return "TREND"
+    if any(k in combined for k in ("KRONOS_PURE", "PURE_KRONOS", "FORECAST", "NEURAL")):
+        return "AI_FORECAST"
+    if any(k in combined for k in ("ORDERFLOW", "TRAP", "CVD", "IMPULSE", "TIGER")):
+        return "ORDERFLOW"
+    if any(k in combined for k in ("HVN", "MEAN_REVERSION", "REVERSION", "ABSORPTION", "SCALP")):
+        return "MEAN_REVERSION"
+    return "OTHER"
+
+
 class _BayesianBucket:
     """
     Normal-Normal conjugate posterior over per-trade net return (in decimal fraction, e.g. 0.01 = 1%).
@@ -160,6 +178,8 @@ class AlphaSovereignLearner:
         self.by_bot_symbol: Dict[str, _BayesianBucket] = {}
         self.by_symbol: Dict[str, _BayesianBucket] = {}
         self.by_side: Dict[str, _BayesianBucket] = {}
+        self.by_archetype_side: Dict[str, _BayesianBucket] = {}
+        self.by_archetype_regime_side: Dict[str, _BayesianBucket] = {}
         self.by_regime_side: Dict[str, _BayesianBucket] = {}
         self.by_hour: Dict[str, _BayesianBucket] = {}
         self.mistakes: Counter[str] = Counter()
@@ -243,6 +263,12 @@ class AlphaSovereignLearner:
                 self._get_bucket(self.by_symbol, sym_key, prior_n=15.0, decay=0.985, allow_zero_veto=False).update(net_r, w)
                 # Direction & UTC-hour buckets retain 0.25x scout floor so ALPHA detects bull/bear flips
                 self._get_bucket(self.by_side, side_key, prior_n=20.0, decay=0.980, allow_zero_veto=False).update(net_r, w)
+                # Hierarchical Archetype-Isolated direction bucket prevents cross-archetype prior poisoning
+                arch_family = normalize_archetype_family(r.bot_id, r.strategy_archetype)
+                arch_side_key = f"{arch_family}|{side_key}"
+                self._get_bucket(
+                    self.by_archetype_side, arch_side_key, prior_n=16.0, decay=0.985, allow_zero_veto=False
+                ).update(net_r, w)
                 if macro_regime_lookup is not None:
                     try:
                         reg_lbl = str(macro_regime_lookup(r.entry_ts_ms) or "").upper()
@@ -252,6 +278,10 @@ class AlphaSovereignLearner:
                         reg_side_key = f"{reg_lbl}|{side_key}"
                         self._get_bucket(
                             self.by_regime_side, reg_side_key, prior_n=15.0, decay=0.985, allow_zero_veto=False
+                        ).update(net_r, w)
+                        arch_reg_key = f"{arch_family}|{reg_lbl}|{side_key}"
+                        self._get_bucket(
+                            self.by_archetype_regime_side, arch_reg_key, prior_n=15.0, decay=0.985, allow_zero_veto=False
                         ).update(net_r, w)
                 self._get_bucket(self.by_hour, utc_hr, prior_n=18.0, decay=0.990, allow_zero_veto=False).update(net_r, w)
 
@@ -324,6 +354,8 @@ class AlphaSovereignLearner:
         sym_key = symbol.upper()
         bot_sym_key = f"{bot_id.upper()}|{sym_key}"
         side_key = "LONG" if side.upper() in ("BUY", "LONG") else "SHORT"
+        arch_family = normalize_archetype_family(bot_id, strategy_archetype)
+        arch_side_key = f"{arch_family}|{side_key}"
         hr_key = str(utc_hour if utc_hour is not None else datetime.datetime.now(datetime.timezone.utc).hour)
         reg_u = str(macro_regime or "").upper() if macro_regime else ""
 
@@ -337,14 +369,39 @@ class AlphaSovereignLearner:
                 m_bot_sym = 1.0
                 w_local = 0.0
             m_sym_global = self.by_symbol[sym_key].risk_multiplier if sym_key in self.by_symbol else 1.0
+            arch_bucket = self.by_archetype_side.get(arch_side_key)
+            has_arch_data = arch_bucket is not None and arch_bucket.total_n >= 3
+            arch_side_source = arch_side_key
             if reg_u in ("BULL", "BEAR", "NEUTRAL"):
                 reg_side_key = f"{reg_u}|{side_key}"
-                # Regime-isolated posterior: neutral 1.0x prior when entering a new macro regime
-                m_side = self.by_regime_side[reg_side_key].risk_multiplier if reg_side_key in self.by_regime_side else 1.0
+                arch_reg_key = f"{arch_family}|{reg_u}|{side_key}"
+                arch_reg_bucket = self.by_archetype_regime_side.get(arch_reg_key)
+                if arch_reg_bucket is not None and arch_reg_bucket.total_n >= 3:
+                    # Strictly isolated by BOTH archetype family AND macro regime
+                    m_side = arch_reg_bucket.risk_multiplier
+                    arch_side_source = arch_reg_key
+                elif reg_side_key in self.by_regime_side and arch_family != "OTHER":
+                    # Cold-start archetype in this macro regime: gentle shrinkage only, never cross-archetype slam
+                    m_reg = self.by_regime_side[reg_side_key].risk_multiplier
+                    m_side = round(_clamp_float(0.80 + 0.20 * m_reg, 0.75, 1.15), 4)
+                    arch_side_source = f"{arch_reg_key}:COLD_PRIOR"
+                else:
+                    m_side = self.by_regime_side[reg_side_key].risk_multiplier if reg_side_key in self.by_regime_side else 1.0
+                    arch_side_source = reg_side_key
                 side_source = reg_side_key
+            elif has_arch_data:
+                m_side = arch_bucket.risk_multiplier
+                side_source = arch_side_key
+                arch_side_source = arch_side_key
+            elif arch_family != "OTHER" and side_key in self.by_side:
+                # Hierarchical cold-start guard: incompatible archetypes never slam a fresh sleeve to 0.25x
+                m_side = round(_clamp_float(0.80 + 0.20 * self.by_side[side_key].risk_multiplier, 0.75, 1.15), 4)
+                side_source = f"{arch_side_key}:COLD_PRIOR"
+                arch_side_source = side_source
             else:
                 m_side = self.by_side[side_key].risk_multiplier if side_key in self.by_side else 1.0
                 side_source = side_key
+                arch_side_source = side_key
             m_hr = self.by_hour[hr_key].risk_multiplier if hr_key in self.by_hour else 1.0
 
         # Hierarchical Empirical-Bayes blend: global symbol acts only as soft [0.55, 1.20] cold-start prior.
@@ -377,6 +434,8 @@ class AlphaSovereignLearner:
                 "symbol_global_prior": round(m_sym_global_soft, 4),
                 "side": m_side,
                 "side_source": side_source,
+                "archetype_family": arch_family,
+                "archetype_side_source": arch_side_source,
                 "utc_hour": m_hr,
             },
         }
@@ -396,6 +455,7 @@ class AlphaSovereignLearner:
                 reverse=True,
             )
             sides = {k: b.to_dict() for k, b in self.by_side.items()}
+            archetype_sides = {k: b.to_dict() for k, b in sorted(self.by_archetype_side.items())}
             regime_sides = {k: b.to_dict() for k, b in sorted(self.by_regime_side.items())}
             hours_ranked = sorted(
                 ((int(k), b.to_dict()) for k, b in self.by_hour.items() if b.total_n >= 5),
@@ -403,7 +463,7 @@ class AlphaSovereignLearner:
                 reverse=True,
             )
             return {
-                "mode": "BAYESIAN_REGIME_META_ALLOCATOR_V2",
+                "mode": "BAYESIAN_HIERARCHICAL_META_ALLOCATOR_V3",
                 "updated_at_utc": self.updated_at_utc,
                 "current_macro_regime": compute_btc_macro_regime(),
                 "total_trades_learned": tot,
@@ -416,6 +476,7 @@ class AlphaSovereignLearner:
                 "top_symbols": [{"symbol": k, **v} for k, v in symbols[:6]],
                 "bleeding_symbols": [{"symbol": k, **v} for k, v in symbols[-6:][::-1]],
                 "direction_bias": sides,
+                "archetype_side_bias": archetype_sides,
                 "regime_side_bias": regime_sides,
                 "best_utc_hours": [{"hour": h, **v} for h, v in hours_ranked[:5]],
                 "worst_utc_hours": [{"hour": h, **v} for h, v in hours_ranked[-5:][::-1]],
@@ -439,6 +500,8 @@ class AlphaSovereignLearner:
                 "by_bot_symbol": {k: b.to_dict() for k, b in self.by_bot_symbol.items()},
                 "by_symbol": {k: b.to_dict() for k, b in self.by_symbol.items()},
                 "by_side": {k: b.to_dict() for k, b in self.by_side.items()},
+                "by_archetype_side": {k: b.to_dict() for k, b in self.by_archetype_side.items()},
+                "by_archetype_regime_side": {k: b.to_dict() for k, b in self.by_archetype_regime_side.items()},
                 "by_regime_side": {k: b.to_dict() for k, b in self.by_regime_side.items()},
                 "by_hour": {k: b.to_dict() for k, b in self.by_hour.items()},
                 "mistakes": dict(self.mistakes),
@@ -474,6 +537,12 @@ class AlphaSovereignLearner:
                 for k, v in (d.get("by_symbol") or {}).items()
             }
             self.by_side = {k: _BayesianBucket.from_dict(v, False) for k, v in (d.get("by_side") or {}).items()}
+            self.by_archetype_side = {
+                k: _BayesianBucket.from_dict(v, False) for k, v in (d.get("by_archetype_side") or {}).items()
+            }
+            self.by_archetype_regime_side = {
+                k: _BayesianBucket.from_dict(v, False) for k, v in (d.get("by_archetype_regime_side") or {}).items()
+            }
             self.by_regime_side = {
                 k: _BayesianBucket.from_dict(v, False) for k, v in (d.get("by_regime_side") or {}).items()
             }

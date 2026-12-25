@@ -303,9 +303,9 @@ function renderForwardShadowAudit(fwd) {
     bar.style.background = status === 'PASS_SHADOW_READY_FOR_CANARY' ? '#34d399' : (status === 'FAIL_SHADOW_GATE' ? '#f87171' : '#38bdf8');
   }
 
-  document.getElementById('sa-fwd-sample').textContent = `${n} / ${minReq} trades (AvgMult ${fwd.avg_multiplier || '1.0'}x)`;
+  document.getElementById('sa-fwd-sample').textContent = `${n} / ${minReq} trades (${fwd.distinct_bots_count || 0} bots · AvgMult ${fwd.avg_multiplier || '1.0'}x)`;
   const fwdPnlEl = document.getElementById('sa-fwd-pnl');
-  fwdPnlEl.textContent = `${fmtUsd(fwd.raw_net_pnl_usd)} → ${fmtUsd(fwd.alpha_net_pnl_usd)} (Δ ${fmtSignedUsd(fwd.delta_pnl_usd)})`;
+  fwdPnlEl.textContent = `${fmtUsd(fwd.raw_net_pnl_usd)} → ${fmtUsd(fwd.alpha_net_pnl_usd)} (Δ ${fmtSignedUsd(fwd.delta_pnl_usd)} · Sel ${fmtSignedUsd(fwd.selectivity_delta_vs_haircut_usd)})`;
   fwdPnlEl.style.color = parseFloat(fwd.delta_pnl_usd || '0') > 0 ? '#34d399' : (parseFloat(fwd.delta_pnl_usd || '0') < 0 ? '#f87171' : '#e2e8f0');
 
   document.getElementById('sa-fwd-pf').textContent = `${fwd.raw_profit_factor || '0.00'} → ${fwd.alpha_profit_factor || '0.00'} | DD ${fmtUsd(fwd.alpha_max_drawdown_usd)}`;
@@ -329,7 +329,7 @@ async function fetchShadowAudit() {
     const qCnt = wf.quarantined_legacy_blowups || 0;
     document.getElementById('sa-wf-sample').textContent = `${wf.trades || 0} trades · ${wGate.status || '—'}${qCnt ? ` (${qCnt} legacy >$1k quarantined)` : ''}`;
     const wfPnlEl = document.getElementById('sa-wf-pnl');
-    wfPnlEl.textContent = `${fmtUsd(wf.raw_net_pnl_usd)} → ${fmtUsd(wf.alpha_net_pnl_usd)} (Δ ${fmtSignedUsd(wf.delta_pnl_usd)})`;
+    wfPnlEl.textContent = `${fmtUsd(wf.raw_net_pnl_usd)} → ${fmtUsd(wf.alpha_net_pnl_usd)} (Δ ${fmtSignedUsd(wf.delta_pnl_usd)} · Sel ${fmtSignedUsd(wf.selectivity_delta_vs_haircut_usd)})`;
     wfPnlEl.style.color = parseFloat(wf.delta_pnl_usd || '0') > 0 ? '#34d399' : '#f87171';
 
     const wfPfEl = document.getElementById('sa-wf-pf');
