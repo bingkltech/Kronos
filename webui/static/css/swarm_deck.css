@@ -1,7 +1,7 @@
-/* Kronos Neural Swarm — luna_uiux truth-first pass (UI only).
-   Faster: no perpetual CSS animation; pulses come from real fetch/update
-   state in JS and stop when idle. Readable labels (>=11px), mobile stack,
-   keyboard-focusable bot cards/roster. */
+/* Kronos Neural Swarm — luna_uiux pass 2 + magnetic reflux (UI only).
+   Constant rotation + thunder live on one canvas rAF loop in JS, encoded
+   by real telemetry state; CSS adds no perpetual animation of its own.
+   Readable labels, mobile stack, keyboard-focusable bot cards/roster. */
 
 #swarmDeck {
   --sw-bg: #0b1220; --sw-panel: #111827; --sw-line: #1f2937;
@@ -61,8 +61,17 @@
 #neuralCanvas { display: block; width: 100%; }
 .swarm-canvas-hint {
   position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--sw-dim);
-  background: rgba(11,18,32,.75); padding: 3px 8px; border-radius: 6px;
+  background: rgba(11,18,32,.78); padding: 3px 8px; border-radius: 6px;
+  max-width: min(520px, calc(100% - 20px));
 }
+.swarm-thunder-legend {
+  position: absolute; right: 10px; bottom: 8px; max-width: min(380px, calc(100% - 20px));
+  font-size: 11.5px; color: var(--sw-text);
+  background: rgba(11,18,32,.82); border: 1px solid rgba(56,189,248,.35);
+  padding: 6px 9px; border-radius: 8px;
+}
+.swarm-thunder-legend strong { color: #bae6fd; }
+.swarm-thunder-legend span { display: block; color: var(--sw-dim); margin-top: 2px; line-height: 1.4; }
 .swarm-asset-rail {
   position: absolute; top: 10px; left: 10px; display: flex; flex-wrap: wrap;
   gap: 4px; align-items: center; max-width: calc(100% - 20px);
@@ -115,6 +124,32 @@
 .inspector-extra div { display: flex; justify-content: space-between; gap: 12px; }
 .inspector-extra span { color: var(--sw-dim); }
 .inspector-extra strong { text-align: right; }
+.inspector-extra .inspector-thunder-breakdown,
+.inspector-extra .inspector-thunder-note { display: block; }
+.inspector-extra .inspector-thunder-breakdown strong,
+.inspector-extra .inspector-thunder-note strong {
+  display: block; text-align: left; margin-top: 2px; line-height: 1.45; font-weight: 600;
+}
+.inspector-thunder-note { color: #fcd34d; }
+.inspector-workers { display: block !important; }
+.inspector-workers > span { display: block; margin-bottom: 6px; }
+.worker-row {
+  display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 8px;
+  align-items: center; padding: 5px 8px; margin-bottom: 5px;
+  border: 1px solid var(--sw-line); border-radius: 8px; font-size: 12px;
+}
+.worker-glyph { text-align: center; font-size: 14px; }
+.worker-name { font-weight: 700; }
+.worker-state { font-weight: 800; font-size: 11px; }
+.worker-detail { grid-column: 2 / 4; color: var(--sw-dim); }
+.worker-state-pass .worker-glyph, .worker-state-pass .worker-state,
+.worker-state-active .worker-glyph, .worker-state-active .worker-state { color: var(--sw-green); }
+.worker-state-block { border-color: rgba(248,113,113,.55); }
+.worker-state-block .worker-glyph, .worker-state-block .worker-state { color: var(--sw-red); }
+.worker-state-stale .worker-glyph, .worker-state-stale .worker-state { color: var(--sw-amber); }
+.worker-state-idle .worker-glyph, .worker-state-idle .worker-state,
+.worker-state-unknown .worker-glyph, .worker-state-unknown .worker-state { color: var(--sw-dim); }
+.worker-state-unknown { border-style: dashed; }
 .inspector-bracket-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px; }
 .inspector-bracket-grid div { background: var(--sw-panel); border-radius: 8px; padding: 6px 8px; }
 .inspector-bracket-grid span { display: block; color: var(--sw-dim); font-size: 11px; }
@@ -131,6 +166,7 @@
 }
 .roster-chip.selected { color: var(--sw-text); border-color: #f8fafc; }
 .roster-chip.status-live { color: #a7f3d0; }
+.roster-chip.status-reviewing, .roster-chip.status-fetching { color: #bae6fd; border-color: rgba(56,189,248,.55); }
 .roster-chip.status-stale, .roster-chip.status-standby { color: #fcd34d; }
 
 /* Per-bot dash: all 13 slots */
@@ -160,6 +196,13 @@
   color: var(--sw-cyan); text-align: right;
 }
 .status-unbound .bot-card-status { color: #64748b; }
+.status-reviewing .bot-card-status, .status-fetching .bot-card-status { color: #7dd3fc; }
+.bot-card-thunder strong { font-weight: 800; }
+.thunder-strong strong { color: #e0f2fe; text-shadow: 0 0 8px rgba(56,189,248,.8); }
+.thunder-medium strong { color: #7dd3fc; }
+.thunder-light strong { color: #38bdf8; }
+.thunder-faint-spark strong { color: var(--sw-amber); }
+.thunder-none strong { color: var(--sw-dim); }
 .status-stale .bot-card-status, .status-standby .bot-card-status { color: var(--sw-amber); }
 .bot-card-row {
   display: flex; justify-content: space-between; gap: 10px; font-size: 12px;
@@ -207,8 +250,41 @@
   .swarm-bot-dash { grid-template-columns: 1fr; }
   .swarm-inspector { width: 100%; }
   .swarm-canvas-hint { display: none; }
+  .swarm-thunder-legend { left: 10px; right: 10px; max-width: none; font-size: 11px; }
+  .swarm-thunder-legend span { display: none; }
   .inspector-metrics-row { grid-template-columns: 1fr 1fr 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .swarm-inspector { transition: none; }
+}
+
+/* Reflux pass: NO FEED vs UNBOUND, inspector/card wrapping (no clipping) */
+.bot-card.status-nofeed { opacity: .8; border-style: dashed; border-color: rgba(245,158,11,.4); }
+.status-nofeed .bot-card-status { color: #fbbf24; }
+.roster-chip.status-nofeed { color: #fcd34d; border-style: dashed; }
+.roster-chip.status-unbound { color: #64748b; border-style: dashed; }
+.bot-card-row strong, .inspector-extra strong, .gate-detail, .worker-detail,
+.inspector-role, .inspector-kicker { overflow-wrap: anywhere; min-width: 0; }
+.inspector-extra div { flex-wrap: wrap; }
+.inspector-extra .inspector-reflux { display: block; }
+.inspector-extra .inspector-reflux strong {
+  display: block; text-align: left; margin-top: 2px; line-height: 1.45; font-weight: 600;
+}
+.gate-row, .worker-row { min-width: 0; }
+@media (max-width: 720px) {
+  .swarm-thunder-legend span:last-child { display: block; }
+  .bot-card-row { flex-wrap: wrap; }
+  .bot-card-row strong { text-align: left; }
+}
+
+/* Asset universe rail (Ben 2026-12-26: hundreds of assets, no central BTC) */
+.swarm-asset-search {
+  background: rgba(17,24,39,.9); color: var(--sw-text, #e5e7eb);
+  border: 1px solid var(--sw-line); border-radius: 999px;
+  padding: 4px 10px; font-size: 12px; width: 118px;
+}
+.swarm-asset-search:focus-visible { outline: 2px solid var(--sw-cyan); outline-offset: 2px; }
+.swarm-asset-more {
+  font-size: 11px; font-weight: 700; color: var(--sw-dim);
+  border: 1px dashed var(--sw-line); border-radius: 999px; padding: 4px 10px;
 }
