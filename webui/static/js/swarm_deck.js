@@ -15,12 +15,17 @@
  *    very faint, none NO FEED/UNBOUND — adjacent bound bots 05-08 must
  *    not knot into one bright blob near the asset. Thunder forks/glow
  *    also scale down when several supporters arc at once.
- *  - Ben 2026-12-26: BTC is NOT central. Kronos reviews hundreds of
- *    assets; centre = KRONOS core/swarm, focus asset is one interchangeable
- *    chip among many, bots review different assets, reflux loops lean
- *    toward each bot's own reviewed asset in the asset field (outer ring),
- *    thunder agreement counts only bots agreeing on the same focus asset.
- *    Real universe count is not in telemetry — never claim a live count.
+ *  - Ben 2026-12-26: BTC is NOT central, and not focus-one either.
+ *    The swarm accommodates 150+ assets simultaneously: a 168-slot asset
+ *    constellation (capacity/design slots — real live count is NOT in
+ *    telemetry, never claimed) fills the field around the KRONOS core.
+ *    Only assets present in real telemetry light up (named); the rest are
+ *    dim capacity slots. Bots review subsets (scanner evaluations /
+ *    watchlist symbols from existing payloads), reflux connects a bot to
+ *    the asset nodes it reviews, agreement clusters form per asset and
+ *    thunder belongs to a cluster (same asset+direction, gates/evidence/
+ *    freshness/fee caps). Default view = whole universe; a selected
+ *    asset/bot is drill-down only.
  *    Feed particles spiral in (speed = freshness), gates tighten/light
  *    in sequence, agreement opens toward asset into thunder, veto breaks
  *    the loop at the shield, stale = dashed amber reverse crawl + age.
@@ -56,7 +61,7 @@
     return {
       id: id, name: name, role: role, accent: accent, binding: binding || null,
       status: binding ? 'STANDBY' : (name === 'UNBOUND' ? 'UNBOUND' : 'NO FEED'),
-      asset: null, direction: null,
+      asset: null, direction: null, reviewAssets: [],
       stage: binding ? 'Awaiting first telemetry'
         : (name === 'UNBOUND' ? 'No telemetry binding' : 'Named — no telemetry feed'),
       gates: [], pnlText: '--', winText: '--', evidence: '--',
@@ -94,11 +99,13 @@
   var selectedBotId = 'BOT-08';
   // Focus asset: null = follow swarm (selected bot's reviewed asset, else
   // most-agreed fresh asset). No asset is central/default — BTC included.
-  var selectedAsset = null;
-  // Example chips only; the real universe is hundreds of assets and its
-  // exact count is not in existing telemetry, so no live count is claimed.
+  var selectedAsset = null; // null = whole universe (default); set = drill-down
+  // 150+ asset capacity: constellation slots drawn simultaneously. Slots
+  // are design capacity, NOT a live asset count — telemetry names only
+  // the assets bots actually report; unnamed slots stay dim.
+  var ASSET_CAPACITY = 168;
   var ASSETS = ['BTC', 'ETH', 'SOL', 'ADA', 'XRP', 'DOGE', 'BNB', 'LINK'];
-  var UNIVERSE_LABEL = '+100s assets';
+  var UNIVERSE_LABEL = '150+ asset capacity';
   var lastSyncAt = 0;
   var syncError = '';
   var stageVisible = true;
@@ -152,19 +159,17 @@
     return asset ? String(asset).split('/')[0].toUpperCase() : null;
   }
   function focusAsset(now) {
-    if (selectedAsset) return selectedAsset;
-    var sel = botById(selectedBotId);
-    if (sel && assetBase(sel.asset)) return assetBase(sel.asset);
-    var counts = {};
-    bots.forEach(function (b) {
-      var a = assetBase(b.asset);
-      if (a && isFresh(b, now || Date.now())) counts[a] = (counts[a] || 0) + 1;
+    // Drill-down asset only; null in universe view (the default).
+    return selectedAsset || null;
+  }
+  function botReviewAssets(bot) {
+    var set = {};
+    (bot.reviewAssets || []).forEach(function (a) {
+      var b = assetBase(a); if (b) set[b] = true;
     });
-    var best = null;
-    Object.keys(counts).forEach(function (a) {
-      if (!best || counts[a] > counts[best]) best = a;
-    });
-    return best; // may be null before telemetry — no default asset
+    var primary = assetBase(bot.asset);
+    if (primary) set[primary] = true;
+    return Object.keys(set);
   }
   function isFresh(bot, now) {
     return !!(bot.binding && bot.updatedAt && (now - bot.updatedAt) <= STALE_MS);
@@ -263,12 +268,12 @@
       if (score > limit) { score = limit; caps.push(why + ' (cap ' + limit + ')'); }
     }
     if (!bot.binding) cap(0, feedClass(bot) === 'nofeed' ? 'no feed' : 'unbound');
-    else if (assetBase(bot.asset) !== focusAsset(now)) {
-      cap(0, 'reviewing ' + (assetBase(bot.asset) || 'no asset') +
-             ', not focus asset ' + (focusAsset(now) || 'none yet'));
-    } else if (!bot.updatedAt) cap(15, 'no telemetry yet');
+    else if (!bot.asset) cap(15, 'no asset reported');
+    else if (!bot.updatedAt) cap(15, 'no telemetry yet');
     else if (isStale(bot, now)) cap(15, 'stale telemetry');
-    if (bot.binding && assetBase(bot.asset) === focusAsset(now) && isFresh(bot, now)) {
+    // Thunder is per-asset cluster: a bot scores on its own reviewed
+    // asset, whatever the drill-down selection is. No focus cap.
+    if (bot.binding && bot.asset && isFresh(bot, now)) {
       if (!gc.total) cap(34, 'gate telemetry unknown');
       if (gc.total && gc.total < 3) cap(79, 'fewer than 3 gates reported');
       if (gc.block > 0) cap(44, gc.block + ' gate(s) blocking — faint spark at most');
@@ -291,33 +296,85 @@
         (caps.length ? ' — capped: ' + caps.join('; ') : '')
     };
   }
+  function assetClusters(now) {
+    // Agreement clusters: fresh bound bots grouped by primary asset +
+    // direction. Cluster thunder = strongest member + supporter bonus,
+    // same caps as before; STRONG needs a STRONG member.
+    var groups = {};
+    bots.forEach(function (b) {
+      var a = assetBase(b.asset);
+      if (!a || !isFresh(b, now)) return;
+      var dir = b.direction ? String(b.direction).toUpperCase() : '—';
+      var key = a + '|' + dir;
+      (groups[key] = groups[key] || { asset: a, direction: dir, bots: [] }).bots.push(b);
+    });
+    return Object.keys(groups).map(function (key) {
+      var g = groups[key];
+      var scored = g.bots.map(function (b) { return { bot: b, th: thunderFor(b, now) }; });
+      var strongest = scored.reduce(function (m, x) { return Math.max(m, x.th.score); }, 0);
+      var supporters = scored.filter(function (x) { return x.th.score >= 45; }).length;
+      var score = strongest + Math.min(10, Math.max(0, supporters - 1) * 5);
+      if (score >= 80 && !scored.some(function (x) { return x.th.tier === 'STRONG'; })) score = 79;
+      score = Math.max(0, Math.min(100, score));
+      return { asset: g.asset, direction: g.direction, bots: g.bots.map(function (b) { return b.id; }),
+               agree: g.bots.length, supporters: supporters,
+               score: score, tier: thunderTier(score) };
+    }).sort(function (a, b) { return b.score - a.score || b.agree - a.agree; });
+  }
+  function assetField(now) {
+    // 150+ slot constellation state. Named/lit only from real telemetry:
+    // reviewing = in a bot's review subset; cluster = primary-asset
+    // agreement; veto = primary gates blocking; stale = stale bot asset.
+    // Remaining slots are dim capacity — not claimed live assets.
+    var clusters = assetClusters(now);
+    var byAsset = {};
+    clusters.forEach(function (c) {
+      if (!byAsset[c.asset] || c.score > byAsset[c.asset].score) byAsset[c.asset] = c;
+    });
+    var reviewing = {}, veto = {}, staleA = {};
+    bots.forEach(function (b) {
+      if (!b.binding) return;
+      botReviewAssets(b).forEach(function (a) { reviewing[a] = true; });
+      var primary = assetBase(b.asset);
+      if (primary && gateCounts(b).block > 0 && isFresh(b, now)) veto[primary] = true;
+      if (primary && isStale(b, now)) staleA[primary] = true;
+    });
+    var lit = {};
+    Object.keys(reviewing).forEach(function (a) { lit[a] = true; });
+    var counts = {
+      capacity: ASSET_CAPACITY,
+      named: Object.keys(lit).length,
+      reviewing: Object.keys(reviewing).length,
+      clusters: clusters.length,
+      agree: clusters.filter(function (c) { return c.agree >= 2; }).length,
+      veto: Object.keys(veto).length,
+      stale: Object.keys(staleA).length,
+      dim: Math.max(0, ASSET_CAPACITY - Object.keys(lit).length)
+    };
+    return { capacity: ASSET_CAPACITY, clusters: clusters, byAsset: byAsset,
+             reviewing: reviewing, veto: veto, stale: staleA, counts: counts,
+             mode: selectedAsset ? 'drilldown' : 'universe',
+             note: 'capacity slots; live asset count not in telemetry' };
+  }
   function assetThunder(now) {
-    var scored = bots.map(function (b) { return { bot: b, th: thunderFor(b, now) }; });
-    var focus = focusAsset(now);
-    var agreeBots = bots.filter(function (b) {
-      return isFresh(b, now) && focus && assetBase(b.asset) === focus;
-    });
-    var directions = {};
-    agreeBots.forEach(function (b) {
-      if (b.direction) directions[String(b.direction).toUpperCase()] = true;
-    });
-    var disagreeBots = bots.filter(function (b) {
-      if (!isFresh(b, now) || !b.asset) return false;
-      if (assetBase(b.asset) !== focus) return true;
-      return !!(b.direction && Object.keys(directions).length > 1);
-    });
-    var strongest = scored.reduce(function (m, s) { return Math.max(m, s.th.score); }, 0);
-    var supporters = scored.filter(function (s) { return s.th.score >= 45; }).length;
-    var aggregate = strongest + Math.min(10, Math.max(0, supporters - 1) * 5);
-    var anyStrong = scored.some(function (s) { return s.th.tier === 'STRONG'; });
-    if (!agreeBots.length) aggregate = 0;
-    if (aggregate >= 80 && !anyStrong) aggregate = 79;
-    if (disagreeBots.length > agreeBots.length) aggregate = Math.min(aggregate, 64);
-    aggregate = Math.max(0, Math.min(100, aggregate));
+    // Universe headline = strongest cluster (or drill-down asset cluster).
+    var field = assetField(now);
+    var pool = selectedAsset
+      ? field.clusters.filter(function (c) { return c.asset === selectedAsset; })
+      : field.clusters;
+    var top = pool[0] || null;
+    var dirs = {};
+    field.clusters.forEach(function (c) { dirs[c.asset + c.direction] = true; });
     return {
-      score: aggregate, tier: thunderTier(aggregate), focusAsset: focus,
-      agree: agreeBots.length, disagree: disagreeBots.length,
-      splitDirection: Object.keys(directions).length > 1, scored: scored
+      score: top ? top.score : 0, tier: top ? top.tier : 'NONE',
+      focusAsset: selectedAsset, topAsset: top ? top.asset : null,
+      agree: top ? top.agree : 0,
+      disagree: Math.max(0, field.clusters.length - (top ? 1 : 0)),
+      splitDirection: field.clusters.some(function (c, i, arr) {
+        return arr.some(function (d) { return d.asset === c.asset && d.direction !== c.direction; });
+      }),
+      clusters: field.clusters, field: field,
+      scored: bots.map(function (b) { return { bot: b, th: thunderFor(b, now) }; })
     };
   }
   // --- Workers: the inside of each bot, from existing fields only -------
@@ -403,6 +460,7 @@
                  dashed: false, gateLit: 0, reachScale: 0,
                  fan: ((botNum % 4) - 1.5) * 0.07,
                  targetAsset: assetBase(bot.asset),
+                 targetAssets: botReviewAssets(bot),
                  ageLabel: ageText(bot.updatedAt, now), reason: '' };
     if (bot.uiPaused) { base.label = 'PARKED'; base.reason = 'UI-paused — field parked'; return base; }
     if (!bot.binding) {
@@ -436,8 +494,7 @@
       base.reason = gc.block + ' gate(s) blocking — loop breaks at veto shield, particles repelled';
       return base;
     }
-    var onAsset = assetBase(bot.asset) === focusAsset(now);
-    if (onAsset && th.score >= 45) {
+    if (bot.asset && th.score >= 45) {
       base.mode = 'agreement'; base.label = 'AGREEMENT OUT';
       base.loops = selected ? 3 : 1;
       base.alpha = selected ? (th.tier === 'STRONG' ? 0.95 : 0.8) : 0.38;
@@ -446,8 +503,8 @@
       base.open = Math.min(1, th.score / 100);
       base.reason = (selected ? 'Full loops open toward its asset ' :
         'One faint supporter loop toward its asset ') +
-        (assetBase(bot.asset) || '—') + ' in the asset field; thunder ' +
-        th.tier + ' ' + th.score + '/100 (same-asset agreement only)';
+        (assetBase(bot.asset) || '—') + ' cluster in the 150+ asset field; thunder ' +
+        th.tier + ' ' + th.score + '/100 (same-asset cluster agreement)';
       return base;
     }
     if (reviewing || bot.fetching) {
@@ -521,11 +578,12 @@
       rail.id = 'swarmAssetRail';
       rail.className = 'swarm-asset-rail';
       rail.setAttribute('role', 'group');
-      rail.setAttribute('aria-label', 'Asset universe — focus one asset among hundreds');
-      rail.innerHTML = '<span class="swarm-rail-label">Asset universe · focus one of 100s:</span>' +
+      rail.setAttribute('aria-label', 'Asset universe — 150 plus asset capacity, whole universe default');
+      rail.innerHTML = '<span class="swarm-rail-label" id="swarmUniverseCounts">Asset universe · 150+ capacity:</span>' +
         '<input type="search" class="swarm-asset-search" id="swarmAssetSearch" ' +
-        'placeholder="Search assets…" aria-label="Search asset universe">' +
-        '<button type="button" class="swarm-asset-btn" data-asset="">Follow swarm</button>' +
+        'placeholder="Search / drill down…" aria-label="Search asset universe">' +
+        '<button type="button" class="swarm-asset-btn" data-asset="">Universe (all)</button>' +
+        '<span class="swarm-cluster-chips" id="swarmClusterChips"></span>' +
         ASSETS.map(function (a) {
           return '<button type="button" class="swarm-asset-btn" data-asset="' + a + '">' + a + '</button>';
         }).join('') +
@@ -535,7 +593,7 @@
       rail.addEventListener('click', function (ev) {
         var btn = ev.target.closest('[data-asset]');
         if (!btn) return;
-        selectedAsset = btn.getAttribute('data-asset') || null; // follow swarm
+        selectedAsset = btn.getAttribute('data-asset') || null; // null = universe
         renderAll();
       });
       rail.addEventListener('input', function (ev) {
@@ -549,7 +607,7 @@
     }
     var hint = stageWrap.querySelector('.swarm-canvas-hint');
     if (hint) {
-      hint.textContent = 'Centre = KRONOS core · asset field = hundreds of assets · loops lean to each bot\'s reviewed asset · rotation = state';
+      hint.textContent = 'Centre = KRONOS core · constellation = 150+ asset capacity (dim = unnamed slot) · lit = telemetry asset · clusters thunder · rotation = state';
       hint.removeAttribute('aria-hidden');
     }
     if (!$('swarmThunderLegend')) {
@@ -596,11 +654,15 @@
       '<span class="truth-item">Telemetry: <strong>' + fresh + '/' + bound.length +
         ' bound bots fresh</strong> · last sync ' + ageText(lastSyncAt) +
         (syncError ? ' · <span class="truth-err">' + esc(syncError) + '</span>' : '') + '</span>' +
-      '<span class="truth-item">Focus asset <strong>' +
-        esc(at.focusAsset || 'none yet') + '</strong> (one of 100s in universe; ' +
-        'real count not in telemetry) · thunder <strong>' + at.tier + ' ' +
-        at.score + '/100</strong> · ' + at.agree + ' agree same asset · ' +
-        at.disagree + ' on other assets/split — UI confluence, not a trade command</span>';
+      '<span class="truth-item">Universe <strong>' + at.field.counts.capacity +
+        ' asset slots</strong> (capacity, live count not in telemetry) · ' +
+        at.field.counts.named + ' named in telemetry · ' +
+        at.field.counts.reviewing + ' reviewing · ' + at.field.counts.clusters +
+        ' cluster(s) · ' + at.field.counts.veto + ' veto · ' +
+        at.field.counts.stale + ' stale · top cluster <strong>' +
+        esc(at.topAsset || 'none yet') + ' ' + at.tier + ' ' + at.score +
+        '/100</strong>' + (at.focusAsset ? ' · drill-down ' + esc(at.focusAsset) : ' · whole universe') +
+        ' — UI confluence, not a trade command</span>';
   }
 
   // --- Rendering (text-only DOM updates; canvas on demand) ---------------
@@ -615,20 +677,32 @@
     var el = $('swarmThunderLegend');
     if (!el) return;
     var at = assetThunder(Date.now());
-    el.innerHTML = '<strong>Thunder ' + at.tier + ' ' + at.score + '/100</strong> on focus asset ' +
-      esc(at.focusAsset || 'none yet') + ' (one of 100s; bots review different assets) · ' +
-      at.agree + ' agree same asset · ' + at.disagree + ' other/split' +
-      (at.splitDirection ? ' · split direction' : '') +
-      '<span>Strength = gates + evidence + freshness + fee clear + same-asset agreement. ' +
-      'Strong needs all gates pass, fee clear, 50+ evidence, 2+ bots agreeing on that asset. Not a trade command.</span>' +
-      '<span>Centre is the KRONOS core, not an asset. Outer ring is the asset field; ' +
-      'each bot\'s reflux loops lean toward its own reviewed asset there.</span>' +
-      '<span>Workers inside each bot: ⛨ veto shield · ◆ gate checkpoint · ● helper ' +
-      '(data/evidence/fee/freshness/agreement/paper). Red = blocking, hollow = unknown.</span>' +
-      '<span>Magnetic reflux: full loops on selected bot only, faint supporter loop ' +
-      'on others · feed spirals in · gates tighten/light · agreement opens ' +
-      'out into thunder · veto breaks the loop · stale = dashed amber reverse · ' +
-      'NO FEED (01–04) / UNBOUND (09–13) = no field.</span>';
+    var c = at.field.counts;
+    var top = at.clusters.slice(0, 3).map(function (x) {
+      return x.asset + ' ' + x.direction + ' ⚡' + x.score + ' (' + x.agree + ' bot)';
+    }).join(' · ');
+    el.innerHTML = '<strong>Universe: ' + c.capacity + ' asset slots</strong> · ' +
+      c.named + ' named · ' + c.reviewing + ' reviewing · ' + c.clusters +
+      ' cluster(s) · ' + c.veto + ' veto · ' + c.stale + ' stale · ' + c.dim + ' dim capacity' +
+      '<span>Top clusters: ' + esc(top || 'none yet') + '. Thunder belongs to a ' +
+      'same-asset cluster: gates + evidence + freshness + fee clear + agreement. ' +
+      'Strong needs all gates pass, fee clear, 50+ evidence, 2+ bots agreeing. Not a trade command.</span>' +
+      '<span>Dim dots are unnamed capacity slots (150+ design capacity, live count ' +
+      'not in telemetry). Lit dots are real telemetry assets; bots scan subsets, ' +
+      'reflux connects bot to its reviewed asset nodes.</span>' +
+      '<span>Workers: ⛨ veto · ◆ gate · ● helper. Magnetic reflux: full loops ' +
+      'selected bot/cluster only, faint others · feed in · gates tighten · ' +
+      'agreement out · veto breaks · stale amber reverse · NO FEED/UNBOUND no field. ' +
+      (at.focusAsset ? 'Drill-down: ' + esc(at.focusAsset) + ' (Universe button resets).'
+                     : 'Whole-universe view; pick an asset only to drill down.') + '</span>';
+    var counts = $('swarmUniverseCounts');
+    if (counts) counts.textContent = 'Universe ' + c.capacity + ' slots · ' + c.named +
+      ' named · ' + c.clusters + ' clusters · ' + c.veto + ' veto:';
+    var chips = $('swarmClusterChips');
+    if (chips) chips.innerHTML = at.clusters.slice(0, 4).map(function (x) {
+      return '<button type="button" class="swarm-asset-btn swarm-cluster-btn" data-asset="' +
+        esc(x.asset) + '">' + esc(x.asset) + ' ⚡' + x.score + '</button>';
+    }).join('');
   }
   function renderTruth() {
     var bar = $('swarmTruthBar');
@@ -665,8 +739,10 @@
       '<span class="bot-card-id">' + bot.id + '</span>' +
       '<span class="bot-card-name">' + esc(bot.name) + '</span>' +
        '<span class="bot-card-status">' + esc(displayStatus(bot)) + '</span></span>' +
-      '<span class="bot-card-row"><span>Asset/stage</span><strong>' +
-        esc(bot.asset ? bot.asset + ' · ' : '') + esc(bot.stage) + '</strong></span>' +
+      '<span class="bot-card-row"><span>Assets/stage</span><strong>' +
+        esc(botReviewAssets(bot).slice(0, 6).join('·') +
+          (botReviewAssets(bot).length > 6 ? ' +' + (botReviewAssets(bot).length - 6) : '')) +
+        (bot.asset ? ' · ' : '') + esc(bot.stage) + '</strong></span>' +
       '<span class="bot-card-row"><span>Gates</span><strong>' + gates + '</strong></span>' +
       '<span class="bot-card-row"><span>PnL / WR</span><strong>' +
         esc(bot.pnlText) + ' / ' + esc(bot.winText) + '</strong></span>' +
@@ -736,17 +812,19 @@
         esc(bot.blocker) + '</span></div>') +
         '<div class="inspector-extra">' +
         '<div><span>Evidence</span><strong>' + esc(bot.evidence) + '</strong></div>' +
-        '<div><span>Reviewed asset</span><strong>' +
-          esc(bot.asset || 'none reported') + ' · focus asset ' +
-          esc(at.focusAsset || 'none yet') + ' (one of 100s)</strong></div>' +
+        '<div><span>Review subset</span><strong>' +
+          esc(botReviewAssets(bot).join(' · ') || 'none reported') +
+          ' (primary ' + esc(bot.asset || '—') + ', in 150+ universe)</strong></div>' +
         '<div><span>Thunder contribution</span><strong>' +
-          th.tier + ' ' + th.score + '/100 on focus asset ' +
-          esc(at.focusAsset || 'none yet') + '</strong></div>' +
+          th.tier + ' ' + th.score + '/100 on its ' +
+          esc(assetBase(bot.asset) || '—') + ' cluster</strong></div>' +
         '<div class="inspector-thunder-breakdown"><span>Thunder breakdown</span><strong>' +
           esc(th.breakdown) + '</strong></div>' +
-        '<div><span>Asset agreement</span><strong>' +
-          at.agree + ' agree same asset · ' + at.disagree + ' other/split' +
-          (at.splitDirection ? ' · split direction' : '') +
+        '<div><span>Universe clusters</span><strong>' +
+          at.field.counts.clusters + ' cluster(s) · top ' +
+          esc(at.topAsset || 'none') + ' ⚡' + at.score + ' · ' +
+          at.field.counts.named + '/' + at.field.counts.capacity + ' slots named' +
+          (at.splitDirection ? ' · split direction somewhere' : '') +
           '</strong></div>' +
         '<div><span>Rotation</span><strong>' +
           rot.label + ' — ' + esc(rot.reason) + '</strong></div>' +
@@ -1128,32 +1206,87 @@
                y: cy + Math.sin(bot.angle) * ry };
     });
 
-    // Asset field: hundreds of assets around the swarm (rail/search lists
-    // them; exact count not in telemetry). Each bot's loops lean outward
-    // toward its own reviewed asset's place in that field — radial out
-    // plus a per-asset tangential offset — never all toward the centre.
-    // (Ring of asset nodes was tried in render and collided with bot
-    // labels, worst on mobile; tip tags carry the asset instead.)
-    function assetTargetFor(p) {
-      var a = assetBase(p.bot.asset);
-      if (!a) return { x: cx, y: cy };
-      var radial = Math.atan2(p.y - cy, p.x - cx);
-      var lean = radial + (seededUnit(a) - 0.5) * 0.9;
-      return { x: p.x + Math.cos(lean) * ringR, y: p.y + Math.sin(lean) * ringR };
+    // Asset constellation: ASSET_CAPACITY (168) slots simultaneous in a
+    // phyllotaxis ellipse inside the bot ring. Dim = unnamed capacity
+    // slot; lit = asset named in real telemetry. State colour: cluster
+    // agreement sky/green glow, reviewing cyan, veto red, stale amber.
+    // Mobile: same field aggregated — smaller dots, no per-asset labels
+    // except clusters, counts live in legend/truth bar.
+    var field = at.field;
+    var narrow = w < 560;
+    var xScale = w > h ? 1.42 : 0.92;
+    function slotPos(i) {
+      var golden = Math.PI * (3 - Math.sqrt(5));
+      var frac = (i + 0.5) / ASSET_CAPACITY;
+      var rr = ringR * (0.22 + 0.60 * Math.sqrt(frac));
+      var ang = i * golden - Math.PI / 2;
+      return { x: cx + Math.cos(ang) * rr * xScale, y: cy + Math.sin(ang) * rr };
     }
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, ringR * 1.24 * (w > h ? 1.42 : 0.92), ringR * 1.24,
-                0, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(100,116,139,0.18)';
-    ctx.lineWidth = 1; ctx.setLineDash([2, 7]); ctx.stroke(); ctx.setLineDash([]);
+    function assetSlot(asset) {
+      return Math.floor(seededUnit('asset:' + asset) * ASSET_CAPACITY) % ASSET_CAPACITY;
+    }
+    var litBySlot = {};
+    Object.keys(field.reviewing).forEach(function (a) { litBySlot[assetSlot(a)] = a; });
+    // Density heat rings (aggregate read, esp. mobile).
+    [0.45, 0.62, 0.79].forEach(function (f) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, ringR * f * xScale, ringR * f, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(56,189,248,0.07)'; ctx.lineWidth = narrow ? 7 : 10;
+      ctx.stroke();
+    });
+    for (var si = 0; si < ASSET_CAPACITY; si++) {
+      var sp = slotPos(si), litAsset = litBySlot[si];
+      if (!litAsset) {
+        ctx.beginPath(); ctx.arc(sp.x, sp.y, narrow ? 1.1 : 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(100,116,139,0.34)'; ctx.fill();
+        continue;
+      }
+      var cl = field.byAsset[litAsset];
+      var isVeto = field.veto[litAsset], isStaleA = field.stale[litAsset];
+      var drill = selectedAsset && litAsset !== selectedAsset;
+      var col = isVeto ? '#f87171' : isStaleA ? '#f59e0b'
+        : cl && cl.score >= 45 ? '#7dd3fc' : '#22d3ee';
+      ctx.save(); ctx.globalAlpha = drill ? 0.25 : 1;
+      if (cl && cl.score >= 45 && !isVeto) {
+        ctx.beginPath(); ctx.arc(sp.x, sp.y, narrow ? 6 : 8, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(56,189,248,0.20)'; ctx.fill();
+      }
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, narrow ? 2.6 : 3.4, 0, Math.PI * 2);
+      ctx.fillStyle = col; ctx.fill();
+      ctx.strokeStyle = 'rgba(224,242,254,0.8)'; ctx.lineWidth = 0.8; ctx.stroke();
+      if (!narrow || (cl && cl.agree >= 2) || litAsset === selectedAsset) {
+        ctx.font = '700 8px system-ui, sans-serif'; ctx.fillStyle = col;
+        ctx.textAlign = 'center';
+        ctx.fillText(litAsset, sp.x, sp.y - 7);
+      }
+      ctx.restore();
+    }
     ctx.font = '700 9px system-ui, sans-serif'; ctx.fillStyle = '#64748b';
     ctx.textAlign = 'right';
-    ctx.fillText('ASSET FIELD · ' + UNIVERSE_LABEL, w - 14, 16);
+    ctx.fillText('ASSET UNIVERSE · ' + ASSET_CAPACITY + ' SLOTS · ' +
+      field.counts.named + ' NAMED', w - 14, 16);
     ctx.textAlign = 'center';
-    // Magnetic reflux fields first, then thunder, under nodes/centre.
+    function assetNodePos(asset) { return slotPos(assetSlot(asset)); }
+    // Reflux: selected bot full loops to up to 3 of its reviewed asset
+    // nodes; other bound bots one faint loop to primary asset node.
     botPositions.forEach(function (p) {
-      var t = assetTargetFor(p);
-      drawReflux(p, t.x, t.y, now);
+      if (!p.fx.loops) return;
+      var targets = botReviewAssets(p.bot);
+      if (p.bot.id !== selectedBotId) targets = targets.slice(0, 1);
+      else targets = targets.slice(0, 3);
+      if (!targets.length) { drawReflux(p, cx, cy, now); return; }
+      targets.forEach(function (a, ti) {
+        var t = assetNodePos(a);
+        if (ti === 0) drawReflux(p, t.x, t.y, now);
+        else {
+          // Secondary reviewed assets: faint connector loop only.
+          var saveFx = p.fx;
+          p.fx = Object.assign({}, saveFx, { loops: 1, alpha: 0.30,
+            reachScale: 0.7, targetAsset: a });
+          drawReflux(p, t.x, t.y, now);
+          p.fx = saveFx;
+        }
+      });
     });
     var supporters = botPositions.filter(function (p) {
       return p.th.tier === 'LIGHT' || p.th.tier === 'MEDIUM' ||
@@ -1161,26 +1294,25 @@
     }).length;
     botPositions.forEach(function (p) {
       var bot = p.bot, th = p.th;
+      var node = assetBase(bot.asset) ? assetNodePos(assetBase(bot.asset))
+                                      : { x: cx, y: cy };
       if (th.tier === 'LIGHT' || th.tier === 'MEDIUM' || th.tier === 'STRONG') {
-        drawThunderArc(p.x, p.y, cx, cy, bot, th, now, supporters);
+        // Thunder arcs bot -> its asset cluster node, not to centre.
+        drawThunderArc(p.x, p.y, node.x, node.y, bot, th, now, supporters);
       } else if (th.tier === 'FAINT SPARK') {
-        // Weak/blocked: broken spark that dies before reaching the core.
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x + (cx - p.x) * 0.42, p.y + (cy - p.y) * 0.42);
+        ctx.lineTo(p.x + (node.x - p.x) * 0.42, p.y + (node.y - p.y) * 0.42);
         ctx.strokeStyle = 'rgba(245,158,11,0.65)';
         ctx.lineWidth = 1.2; ctx.setLineDash([3, 6]); ctx.stroke(); ctx.setLineDash([]);
-        // Arc breaks AT the veto shield; inspector names the blocker.
-        var vx = p.x + (cx - p.x) * 0.42, vy = p.y + (cy - p.y) * 0.42;
+        var vx = p.x + (node.x - p.x) * 0.42, vy = p.y + (node.y - p.y) * 0.42;
         var flash = !reducedMotion && p.wk.veto.state === 'block'
           ? 7 + Math.sin(now / 140) * 1.2 : 7;
         drawWorkerShape(vx, vy, p.wk.veto, flash);
       }
-      // No straight fallback line: reflux (or its honest absence for
-      // NO FEED/UNBOUND) is the connection grammar now.
     });
 
-    // KRONOS core centre (not an asset): glow = focus-asset thunder; split
+    // KRONOS core centre (not an asset): glow = top-cluster thunder; split
     // disagreement gets a broken amber/red outer arc, never strong glow.
     var glowR = 38 + at.score * 0.35 +
       (!reducedMotion && fetchingAny ? Math.sin(now / 160) * 2 : 0);
@@ -1211,9 +1343,10 @@
     ctx.font = '9.5px system-ui, sans-serif';
     ctx.fillStyle = '#cbd5e1';
     ctx.fillText(w < 560
-      ? 'FOCUS ' + (at.focusAsset || '—') + ' ⚡' + at.score
-      : 'FOCUS ' + (at.focusAsset || '—') + ' ⚡' + at.score +
-        ' · ' + at.agree + '✓ same asset', cx, cy + 14);
+      ? at.field.counts.capacity + ' ASSETS ⚡' + at.score
+      : (at.focusAsset ? 'DRILL ' + at.focusAsset : 'UNIVERSE ' +
+          at.field.counts.capacity + ' slots') + ' · top ' +
+          (at.topAsset || '—') + ' ⚡' + at.score, cx, cy + 14);
     botPositions.forEach(function (p) {
       var bot = p.bot, rot = p.rot;
       var gc = gateCounts(bot);
@@ -1324,6 +1457,8 @@
         .forEach(function (row) {
           var bot = botById(row[0]), ev = row[1], stats = row[2];
           bot.updatedAt = Date.now();
+          bot.reviewAssets = evals.map(function (e) { return fmtPair(e.symbol); })
+            .filter(Boolean);
           if (ev) {
             bot.asset = fmtPair(ev.symbol);
             bot.direction = ev.side || null;
@@ -1366,6 +1501,7 @@
       if (!data || !data.success || !data.telemetry) throw new Error('HVN payload empty');
       var t = data.telemetry, r = t.readiness || {};
       bot.updatedAt = Date.now();
+      bot.reviewAssets = t.symbol ? [fmtPair(t.symbol)] : [];
       bot.asset = fmtPair(t.symbol);
       bot.direction = (t.ladder && t.ladder.last_signal &&
         t.ladder.last_signal.direction) || null;
@@ -1413,6 +1549,8 @@
       var row = watch.find(function (x) { return x.qualified; }) || watch[0] || null;
       var loaded = !!(st.model_status && st.model_status.any_loaded);
       bot.updatedAt = Date.now();
+      bot.reviewAssets = watch.map(function (x) { return fmtPair(x.symbol); })
+        .filter(Boolean);
       bot.asset = row ? fmtPair(row.symbol) : null;
       bot.direction = row ? (row.direction || null) : null;
       bot.status = st.bot_state || (loaded ? 'SCANNING' : 'MODEL UNLOADED');
@@ -1486,7 +1624,7 @@
     if (focusBtn) focusBtn.addEventListener('click', function () { scheduleDraw(); });
     var resetBtn = $('btnResetView');
     if (resetBtn) resetBtn.addEventListener('click', function () {
-      selectedAsset = null; renderAll(); // back to follow-swarm, no default asset
+      selectedAsset = null; renderAll(); // back to whole universe
     });
     // Win-sim is a simulation: keep it reachable but never as "live".
     var winBtn = $('btnSwarmModeWin'), liveBtn = $('btnSwarmModeLive');
@@ -1560,18 +1698,22 @@
       var at = assetThunder(now);
       return {
         selectedAsset: selectedAsset, focusAsset: at.focusAsset,
-        assetUniverse: { examples: ASSETS.slice(), label: UNIVERSE_LABEL,
-          note: 'hundreds of assets; real count not in telemetry' },
+        assetUniverse: { capacity: ASSET_CAPACITY, examples: ASSETS.slice(),
+          label: UNIVERSE_LABEL, mode: at.field.mode, counts: at.field.counts,
+          clusters: at.clusters, note: at.field.note },
         selectedBotId: selectedBotId,
         reducedMotion: reducedMotion,
-        assetThunder: { score: at.score, tier: at.tier, focusAsset: at.focusAsset, agree: at.agree,
-                        disagree: at.disagree, splitDirection: at.splitDirection },
+        assetThunder: { score: at.score, tier: at.tier, focusAsset: at.focusAsset,
+                        topAsset: at.topAsset, agree: at.agree,
+                        disagree: at.disagree, splitDirection: at.splitDirection,
+                        clusters: at.clusters },
         bots: bots.map(function (b) {
           var th = thunderFor(b, now), rot = rotationFor(b, now), wk = workersFor(b, now);
           return { id: b.id, name: b.name, binding: b.binding, status: b.status,
                    feedClass: feedClass(b), displayStatus: displayStatus(b),
                    reflux: refluxFor(b, now, th),
                    asset: b.asset, direction: b.direction,
+                   reviewAssets: botReviewAssets(b),
                    thunder: th, rotation: rot, angle: b.angle,
                    workers: { summary: wk.summary, veto: wk.veto, gates: wk.gates,
                               helpers: wk.helpers, blocking: wk.blocking, list: wk.list },
