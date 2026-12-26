@@ -128,7 +128,7 @@ class Bot01LightningV2Runner:
         self._lock = threading.RLock()
         self._friction_cfg = ExecutionFrictionConfig(stress_multiplier=Decimal("1.0"))
 
-        self.auto_trade: bool = False
+        self.auto_trade: bool = True  # 24/7 PC Paper Sandbox enabled by default
         self.paper_equity_usd: Decimal = Decimal("200.00")
         self.initial_equity_usd: Decimal = Decimal("200.00")
         self.open_positions: Dict[str, Dict[str, Any]] = {}
@@ -148,8 +148,27 @@ class Bot01LightningV2Runner:
         self.last_darwin_summary: Dict[str, int] = {"non_chop": 0, "chop_shielded": 0, "total_slots": 0}
         self._scan_inflight: bool = False
         self._last_scan_mono: float = 0.0
+        self._daemon_thread: Optional[threading.Thread] = None
+        self._daemon_stop = threading.Event()
 
         self._load_state()
+
+    def start_daemon(self, interval_seconds: float = 60.0) -> None:
+        """Starts the 24/7 background paper-trading scan & position-management loop (idempotent)."""
+        if self._daemon_thread is not None and self._daemon_thread.is_alive():
+            return
+        self._daemon_stop.clear()
+
+        def _loop():
+            while not self._daemon_stop.is_set():
+                try:
+                    self.run_scan_cycle(allow_auto_entry=None)
+                except Exception as err:
+                    logger.debug("BOT-01 V2 24/7 daemon cycle notice: %s", err)
+                self._daemon_stop.wait(timeout=max(15.0, float(interval_seconds)))
+
+        self._daemon_thread = threading.Thread(target=_loop, name="BOT01LightningV2Daemon", daemon=True)
+        self._daemon_thread.start()
 
     # ------------------------------------------------------------------
     # State Persistence (Atomic JSON)

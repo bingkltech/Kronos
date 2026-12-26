@@ -5944,10 +5944,11 @@ if __name__ == '__main__':
                         time.sleep(60.0)
                 threading.Thread(target=_watch, name=f"{tag}Watchdog", daemon=True).start()
 
+            _start_bot_watchdog("BOT-01", bot01_lightning_runner)
             _start_bot_watchdog("BOT-08", kronos_pure_bot_runner)
             _start_bot_watchdog("BOT-09", bot09_sigma_runner)
             _start_bot_watchdog("BOT-10", bot10_whale_runner)
-            print(">> [24/7 Watchdog] Independent BOT-08, BOT-09 & BOT-10 watchdogs active (PC Paper).")
+            print(">> [24/7 Watchdog] Independent BOT-01, BOT-08, BOT-09 & BOT-10 watchdogs active (PC Paper).")
     # Auto-start Swarm WebSocket Telemetry Hub on ws://0.0.0.0:8765/swarm
     try:
         from webui.telemetry_hub import telemetry_hub
