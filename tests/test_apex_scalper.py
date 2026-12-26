@@ -599,3 +599,131 @@ def test_post_exit_symbol_cooldown_prevents_immediate_reentry():
     assert restored_cand is not None, "BTC must be eligible again after cooldown expiration!"
 
 
+def _build_rs_klines(base: Decimal, trend_step: Decimal, breakout_jump: Decimal, vol_mult: Decimal = Decimal("1.80"), taker_ratio: Decimal = Decimal("0.65")):
+    """Helper producing 60 synthetic 15m klines with deterministic breakout on confirmed bar [-2]."""
+    bars = []
+    p = base
+    for i in range(60):
+        # Bars 0..57 gently trend; bar 58 ([-2], confirmed) breaks 16-bar channel with volume + taker flow; bar 59 ([-1]) unclosed
+        if i == 58:
+            o = p
+            c = p + breakout_jump
+            hi = max(o, c) + (abs(breakout_jump) * Decimal("0.15"))
+            lo = min(o, c) - (abs(breakout_jump) * Decimal("0.15"))
+            v = Decimal("1000") * vol_mult
+        else:
+            o = p
+            c = p + trend_step
+            hi = max(o, c) + (base * Decimal("0.004"))
+            lo = min(o, c) - (base * Decimal("0.004"))
+            v = Decimal("1000")
+            p = c
+        bars.append({
+            "open": o,
+            "high": hi,
+            "low": lo,
+            "close": c,
+            "volume": v,
+            "quote_volume": v * c,
+            "taker_buy_volume": v * taker_ratio,
+        })
+    return bars
+
+
+def test_v2_rs_momentum_long_short_and_darwin_chop_shield():
+    """Verify BOT-01 V2 Cross-Sectional RS-Momentum signals, dynamic Darwin symbol cfg, and ADVISORY chop shield."""
+    from src.quant.config import FuturesSymbolConfig
+
+    # Mock Darwin snapshot router in ADVISORY mode (enforcement_active=False) where ENAUSDT is in CELL_A_TREND
+    # and CHOPUSDT is in CELL_C_TOXIC_CHOP — V2 MUST STILL block CELL_C_TOXIC_CHOP!
+    class _AdvisoryDarwinStub:
+        def get_snapshot(self):
+            return {
+                "enforcement_active": False,
+                "slots": [
+                    {"symbol": "ENAUSDT", "cell_micro": "CELL_A_TREND", "stage": "EXECUTION_RING"},
+                    {"symbol": "CHOPUSDT", "cell_micro": "CELL_C_TOXIC_CHOP", "stage": "EXECUTION_RING"},
+                ],
+            }
+
+    engine = ApexScalperEngine(darwin_router=_AdvisoryDarwinStub())
+    now_u = datetime.datetime(2026, 12, 20, 10, 0, tzinfo=datetime.timezone.utc)
+
+    btc_bull = _build_rs_klines(Decimal("90000"), Decimal("50"), Decimal("100"), Decimal("1.1"), Decimal("0.55"))
+    ena_bull = _build_rs_klines(Decimal("1.0000"), Decimal("0.0005"), Decimal("0.0550"), Decimal("1.9"), Decimal("0.72"))
+    dyn_cfg = FuturesSymbolConfig(
+        symbol="ENAUSDT", price_precision=4, quantity_precision=0,
+        min_quantity=Decimal("1"), min_notional=Decimal("5.0"),
+    )
+
+    cand = engine.evaluate_rs_momentum_candidate(
+        symbol="ENAUSDT",
+        klines_15m=ena_bull,
+        btc_klines_15m=btc_bull,
+        best_bid=Decimal("1.0840"),
+        best_ask=Decimal("1.0842"),
+        bnb_discount=True,
+        current_time_utc=now_u,
+        symbol_cfg=dyn_cfg,
+        adv_24h_usd=Decimal("120000000"),
+    )
+    assert cand is not None
+    assert cand.strategy_tag == "RS_MOMENTUM_V2"
+    assert cand.side == "BUY"
+    assert cand.relative_strength_4h_pct >= Decimal("3.0")
+    assert cand.reward_risk_ratio >= Decimal("1.75")
+    assert cand.recommended_max_duration_seconds == 28800
+
+    # Strict Darwin Chop Shield: MUST block CELL_C_TOXIC_CHOP even when Darwin enforcement_active is False!
+    chop_cfg = FuturesSymbolConfig(
+        symbol="CHOPUSDT", price_precision=4, quantity_precision=0,
+        min_quantity=Decimal("1"), min_notional=Decimal("5.0"),
+    )
+    blocked_chop = engine.evaluate_rs_momentum_candidate(
+        symbol="CHOPUSDT",
+        klines_15m=ena_bull,
+        btc_klines_15m=btc_bull,
+        current_time_utc=now_u,
+        symbol_cfg=chop_cfg,
+        adv_24h_usd=Decimal("120000000"),
+    )
+    assert blocked_chop is None
+
+    # Lesson #40: DOGEUSDT must be hard excluded
+    blocked_doge = engine.evaluate_rs_momentum_candidate(
+        symbol="DOGEUSDT",
+        klines_15m=ena_bull,
+        btc_klines_15m=btc_bull,
+        current_time_utc=now_u,
+        adv_24h_usd=Decimal("500000000"),
+    )
+    assert blocked_doge is None
+
+    # Open with dynamic symbol_cfg, verify 2x-3x ROI-safe leverage, no 8m stagnation choke, and V2 ATR ratchet
+    pos = engine.open_scalp(cand, account_equity=Decimal("200"), position_id="V2-001", current_time_utc=now_u, symbol_cfg=dyn_cfg)
+    assert pos is not None
+    assert pos.leverage in (2, 3)
+    assert pos.max_duration_seconds == 28800
+
+    # No 8-minute stagnation kill on V2 RS-Momentum
+    stalled, _ = engine.evaluate_stagnation(now_u + datetime.timedelta(minutes=15))
+    assert stalled is False
+
+    # V2 ATR Runner Ratchet triggers once gain >= 1.20 * initial_stop_dist
+    sl_d = pos.initial_stop_dist
+    trig, new_sl = engine.evaluate_ratchet(current_price=pos.entry_price + (sl_d * Decimal("1.30")), atr_5m=pos.atr_entry)
+    assert trig is True and new_sl is not None and new_sl > pos.entry_price
+
+    # Asymmetric Cooldown (Lesson #50): SL loss triggers 30m (1800s) cooldown
+    engine.close_scalp(
+        exit_price=pos.entry_price - sl_d,
+        close_reason="STOP_LOSS_HIT",
+        current_time_utc=now_u + datetime.timedelta(minutes=45),
+        exchange_fees_usd=Decimal("0.05"),
+        trade_mode="PAPER",
+    )
+    cd = engine.get_cooldown_status(now_u + datetime.timedelta(minutes=45))
+    assert cd["ENAUSDT"]["remaining_seconds"] >= 1790
+
+
+

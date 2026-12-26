@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="/static/css/swarm_deck.css">
     <link rel="stylesheet" href="/static/css/tiger_radar.css">
     <link rel="stylesheet" href="/static/css/kronos_bot_dash.css">
+    <link rel="stylesheet" href="/static/css/bot10_dash.css?v=20261226c">
 </head>
 <body>
 
@@ -39,40 +40,136 @@
                 </div>
             </a>
 
-            <div class="nav-tabs" data-pannable="x">
-                <button type="button" class="nav-tab active" id="tab-dashboard" onclick="switchAppView('dashboard')">
-                    <span class="nav-dot nav-dot-cyan"></span> Macro Dashboard
+            <div class="nav-tabs" id="primary-nav-tabs">
+                <!-- 1. Direct Anchor: Macro Dashboard -->
+                <button type="button" class="nav-tab active" id="tab-dashboard" data-nav-label="Macro Dashboard" onclick="switchAppView('dashboard')">
+                    <span class="nav-dot nav-dot-cyan"></span> Macro
                 </button>
-                <button type="button" class="nav-tab" id="tab-forecaster" onclick="switchAppView('forecaster')">
-                    <span class="nav-dot nav-dot-blue"></span> Neural Forecaster
-                </button>
-                <button type="button" class="nav-tab" id="tab-bot" onclick="switchAppView('bot')">
-                    <span class="nav-dot nav-dot-green"></span> Paper Quant Bot
-                </button>
-                <button type="button" class="nav-tab" id="tab-live" onclick="switchAppView('live')">
-                    <span class="nav-dot nav-dot-red"></span> Live Trading
-                </button>
-                <button type="button" class="nav-tab" id="tab-scalper" onclick="switchAppView('scalper')">
-                    <span class="nav-dot nav-dot-orange"></span> Scalping Arena
-                </button>
-                <button type="button" class="nav-tab" id="tab-tiger" onclick="switchAppView('tiger')">
-                    <span class="nav-dot nav-dot-cyan"></span> Stalking Tiger
-                </button>
-                <button type="button" class="nav-tab" id="tab-neon" onclick="switchAppView('neon')">
-                    <span class="nav-dot nav-dot-cyan"></span> Neon Strategy
-                </button>
-                <button type="button" class="nav-tab" id="tab-hvn" onclick="switchAppView('hvn')">
-                    <span class="nav-dot nav-dot-green"></span> HVN Absorption
-                </button>
-                <button type="button" class="nav-tab" id="tab-swarm" onclick="switchAppView('swarm')">
+
+                <!-- 2. Grouped Dropdown: Trading & Execution -->
+                <div class="nav-dropdown" id="nav-group-trading">
+                    <button type="button" class="nav-tab nav-dropdown-trigger" aria-haspopup="true" aria-expanded="false" onclick="toggleNavDropdown('nav-group-trading', event)">
+                        <span class="nav-dot nav-dot-green"></span>
+                        <span class="nav-group-title">Trading</span>
+                        <span class="nav-group-sub" id="nav-sub-trading"></span>
+                        <span class="nav-caret" aria-hidden="true">&#9662;</span>
+                    </button>
+                    <div class="nav-dropdown-menu" role="menu">
+                        <div class="nav-dropdown-section">Execution Desks</div>
+                        <button type="button" class="nav-tab nav-dropdown-item" id="tab-live" data-nav-group="nav-group-trading" data-nav-short="Live" onclick="switchAppView('live')">
+                            <span class="nav-dot nav-dot-red"></span>
+                            <span class="nav-item-text">Live Trading</span>
+                            <span class="nav-item-badge badge-red">AWS LIVE</span>
+                        </button>
+                        <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot" data-nav-group="nav-group-trading" data-nav-short="Paper" onclick="switchAppView('bot')">
+                            <span class="nav-dot nav-dot-green"></span>
+                            <span class="nav-item-text">Paper Quant Bot</span>
+                            <span class="nav-item-badge badge-green">PAPER</span>
+                        </button>
+                        <div class="nav-dropdown-divider"></div>
+                        <div class="nav-dropdown-section">Dedicated Terminals</div>
+                        <a href="/orderflow-terminal" class="nav-tab nav-dropdown-item" id="tab-orderflow-terminal" data-nav-group="nav-group-trading" style="text-decoration:none;" title="BOT-12 Real-Time @aggTrade WebSocket Orderflow Terminal">
+                            <span class="nav-dot nav-dot-cyan"></span>
+                            <span class="nav-item-text">Orderflow Terminal</span>
+                            <span class="nav-item-badge badge-cyan">BOT-12 &#8599;</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- 3. Grouped Dropdown: AI & Quant Bots (Scalable 2-Section Grid) -->
+                <div class="nav-dropdown" id="nav-group-bots">
+                    <button type="button" class="nav-tab nav-dropdown-trigger" aria-haspopup="true" aria-expanded="false" onclick="toggleNavDropdown('nav-group-bots', event)">
+                        <span class="nav-dot nav-dot-blue"></span>
+                        <span class="nav-group-title">AI &amp; Bots</span>
+                        <span class="nav-group-sub" id="nav-sub-bots"></span>
+                        <span class="nav-caret" aria-hidden="true">&#9662;</span>
+                    </button>
+                    <div class="nav-dropdown-menu nav-dropdown-wide" role="menu">
+                        <div class="nav-dropdown-col">
+                            <div class="nav-dropdown-section">Neural &amp; Statistical AI</div>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-forecaster" data-nav-group="nav-group-bots" data-nav-short="Forecaster" onclick="switchAppView('forecaster')">
+                                <span class="nav-dot nav-dot-blue"></span>
+                                <span class="nav-item-text">Neural Forecaster</span>
+                                <span class="nav-item-badge badge-blue">BOT-08</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot09" data-nav-group="nav-group-bots" data-nav-short="BOT-09" onclick="switchAppView('bot09')" title="BOT-09 · SIGMA-STAT AI (Gaussian/MAD Z-Score + Δ/Δ² Kinematics + Prediction Error &amp; 6σ Cpk)">
+                                <span class="nav-dot" style="background:#22d3ee;box-shadow:0 0 6px #06b6d4;"></span>
+                                <span class="nav-item-text">BOT-09 Sigma-Stat</span>
+                                <span class="nav-item-badge badge-cyan">6&#963;</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot10" data-nav-group="nav-group-bots" data-nav-short="BOT-10" onclick="switchAppView('bot10')" title="BOT-10 · WHALE-FLOW AI (1H->H+12 + OI / Top-20% Whales / Funding Veto)">
+                                <span class="nav-dot" style="background:#c084fc;box-shadow:0 0 6px #a855f7;"></span>
+                                <span class="nav-item-text">BOT-10 Whale-Flow</span>
+                                <span class="nav-item-badge badge-purple">OI/WHALE</span>
+                            </button>
+                        </div>
+                        <div class="nav-dropdown-col">
+                            <div class="nav-dropdown-section">Execution &amp; Structure</div>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot01" data-nav-group="nav-group-bots" data-nav-short="BOT-01" onclick="switchAppView('bot01')" title="BOT-01 · LIGHTNING V2 (Cross-Sectional 4h RS Momentum Breakout · 15m · Darwin Arena)">
+                                <span class="nav-dot" style="background:#f5c869;box-shadow:0 0 6px #fbbf24;"></span>
+                                <span class="nav-item-text">BOT-01 Lightning V2</span>
+                                <span class="nav-item-badge" style="color:#fde68a;border-color:rgba(245,200,105,0.45);">RS V2</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-scalper" data-nav-group="nav-group-bots" data-nav-short="Scalper" onclick="switchAppView('scalper')">
+                                <span class="nav-dot nav-dot-orange"></span>
+                                <span class="nav-item-text">Scalping Arena</span>
+                                <span class="nav-item-badge">APEX</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-tiger" data-nav-group="nav-group-bots" data-nav-short="Tiger" onclick="switchAppView('tiger')">
+                                <span class="nav-dot nav-dot-cyan"></span>
+                                <span class="nav-item-text">Stalking Tiger</span>
+                                <span class="nav-item-badge">RADAR</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-neon" data-nav-group="nav-group-bots" data-nav-short="Neon" onclick="switchAppView('neon')">
+                                <span class="nav-dot nav-dot-cyan"></span>
+                                <span class="nav-item-text">Neon Strategy</span>
+                                <span class="nav-item-badge">LIVE</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-hvn" data-nav-group="nav-group-bots" data-nav-short="HVN" onclick="switchAppView('hvn')">
+                                <span class="nav-dot nav-dot-green"></span>
+                                <span class="nav-item-text">HVN Absorption</span>
+                                <span class="nav-item-badge">VOL</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. Grouped Dropdown: Autonomous Intelligence -->
+                <div class="nav-dropdown" id="nav-group-intel">
+                    <button type="button" class="nav-tab nav-dropdown-trigger" aria-haspopup="true" aria-expanded="false" onclick="toggleNavDropdown('nav-group-intel', event)">
+                        <span class="nav-dot nav-dot-cyan"></span>
+                        <span class="nav-group-title">Intelligence</span>
+                        <span class="nav-caret" aria-hidden="true">&#9662;</span>
+                    </button>
+                    <div class="nav-dropdown-menu" role="menu">
+                        <div class="nav-dropdown-section">Dedicated AI Dashboards</div>
+                        <a href="/alpha-brain" class="nav-tab nav-dropdown-item" id="tab-alpha-brain" data-nav-group="nav-group-intel" style="text-decoration:none;" title="Open Dedicated #alpha-brain Dashboard (Policy+Value ELO Arena &amp; Hybrid AI Coach)">
+                            <span class="nav-dot nav-dot-cyan"></span>
+                            <span class="nav-item-text">ALPHA Brain</span>
+                            <span class="nav-item-badge badge-cyan">BOT-13 &#8599;</span>
+                        </a>
+                        <a href="/darwin-arena" class="nav-tab nav-dropdown-item" id="tab-darwin-arena" data-nav-group="nav-group-intel" style="text-decoration:none;" title="Open Dedicated #darwin-arena Natural Selection &amp; 2D Regime Dashboard">
+                            <span class="nav-dot nav-dot-green"></span>
+                            <span class="nav-item-text">Darwin Arena</span>
+                            <span class="nav-item-badge badge-green">2D RADAR &#8599;</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- 5. Direct Anchor: Swarm Command Deck -->
+                <button type="button" class="nav-tab" id="tab-swarm" data-nav-label="Swarm Deck" onclick="switchAppView('swarm')">
                     <span class="nav-dot nav-dot-gold"></span> Swarm Deck
                 </button>
-                <a href="/darwin-arena" class="nav-tab" id="tab-darwin-arena" style="text-decoration: none;" title="Open Dedicated #darwin-arena Natural Selection &amp; 2D Regime Dashboard">
-                    <span class="nav-dot nav-dot-green"></span> Darwin Arena
-                </a>
-                <a href="/alpha-brain" class="nav-tab" id="tab-alpha-brain" style="text-decoration: none;" title="Open Dedicated #alpha-brain Dashboard (Policy+Value ELO Arena &amp; Hybrid AI Coach)">
-                    <span class="nav-dot nav-dot-cyan"></span> ALPHA Brain
-                </a>
+
+                <!-- 6. Quick-Jump Command Palette (Scales to Unlimited Future Bots) -->
+                <button type="button" class="nav-quick-btn" id="btn-nav-quick-jump" onclick="openNavQuickJump()" title="Quick Jump to any Bot, Strategy, or Terminal (Ctrl+K)">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <span>Jump</span>
+                    <kbd>Ctrl+K</kbd>
+                </button>
             </div>
         </div>
 
@@ -658,6 +755,693 @@
     <!-- ======================================================================= -->
     <!-- VIEW 2: PURE KRONOS-AI BOT DASHBOARD (DEDICATED NEURAL FORECASTER)     -->
     <!-- ======================================================================= -->
+    <!-- ==================== BOT-10 · WHALE-FLOW AI DEDICATED HOUSE ==================== -->
+    <!-- ======================================================================= -->
+    <!-- INDEPENDENT VIEW: BOT-01 · LIGHTNING V2 (RS MOMENTUM · DARWIN ARENA)    -->
+    <!-- ======================================================================= -->
+    <div id="view-bot01" class="app-view" style="display: none;">
+        <div class="b10-cmdbar" style="border-color:rgba(245,200,105,0.35);">
+            <div class="b10-brand">
+                <div>
+                    <div class="b10-title" style="color:#fde68a;">⚡ BOT-01 · LIGHTNING V2</div>
+                    <div class="b10-subtitle">Cross-Sectional 4h Relative Strength Momentum Breakout · 15m · Darwin Non-Chop Arena · 4h Donchian + Executed Taker Δ + ATR Runner Ratchet</div>
+                </div>
+                <span class="b10-pill b10-pill-wait" id="b01-status-badge">STANDBY · PAPER OFF</span>
+                <span class="b10-pill" style="border-color:rgba(245,200,105,0.5);color:#fde68a;" id="b01-btc-pill">BTC 15m: --</span>
+            </div>
+            <div class="b10-actions">
+                <button type="button" class="b10-btn b10-btn-green" id="b01-btn-auto" onclick="window.bot01ToggleAuto()">Start Auto-Paper</button>
+                <button type="button" class="b10-btn b10-btn-primary" id="b01-btn-scan" onclick="window.bot01RunScan()">Run Scan</button>
+                <button type="button" class="b10-btn" id="b01-btn-paper" onclick="window.bot01PaperOrder()" title="Execute manual V2 paper order on selected symbol">Paper Order</button>
+                <button type="button" class="b10-btn" onclick="window.bot01FlattenAll()">Flatten All</button>
+                <button type="button" class="b10-btn" onclick="window.bot01ResetCooldowns()">Clear Cooldowns</button>
+                <button type="button" class="b10-btn b10-btn-danger" onclick="window.bot01ResetPaper()">Reset $200</button>
+            </div>
+        </div>
+
+        <div class="b10-scoreboard">
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Paper Equity (Independent)</div>
+                <div class="b10-score-val b10-mono" id="b01-sc-equity">$200.00</div>
+                <div class="b10-score-sub b10-mono" id="b01-sc-pnl">+$0.00 (+0.00%)</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Win / Loss &amp; PF</div>
+                <div class="b10-score-val b10-mono" id="b01-sc-wl">0W - 0L (0.0%)</div>
+                <div class="b10-score-sub b10-mono" id="b01-sc-pf">PF 0.00× · Open 0/1</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">BTC 15m Anchor Tide</div>
+                <div class="b10-score-val b10-mono" id="b01-sc-btc">--</div>
+                <div class="b10-score-sub b10-mono" id="b01-sc-btc-sub">Awaiting BTC EMA50</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Darwin Arena Feed</div>
+                <div class="b10-score-val b10-mono" id="b01-sc-darwin" style="color:#67e8f9;">0 ACTIVE / 0 CHOP</div>
+                <div class="b10-score-sub" id="b01-sc-darwin-sub">Hard CELL_C Chop Shield</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">4h RS Extremes (≥±3%)</div>
+                <div class="b10-score-val b10-mono" id="b01-sc-rs" style="color:#f5c869;">0 MOVERS</div>
+                <div class="b10-score-sub b10-mono" id="b01-sc-rs-sub">Leader: --</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">BOT-01 V2 Ready Signals</div>
+                <div class="b10-score-val b10-mono" id="b01-sc-go" style="color:#34d399;">0 V2 GO</div>
+                <div class="b10-score-sub b10-mono" id="b01-sc-go-sub">Top: --</div>
+            </div>
+        </div>
+
+        <div class="b10-grid-top" id="b01-grid-top">
+            <div class="b10-panel" id="b01-wl-panel">
+                <div class="b10-panel-hdr">
+                    <span style="color:#fde68a;">DARWIN RS-RANKED WATCHLIST</span>
+                    <span class="b10-mono" id="b01-wl-meta" style="color:#94a3b8;font-size:10px;">0 sym</span>
+                </div>
+                <div class="b10-watchlist" id="b01-watchlist">
+                    <div class="b10-empty">Loading BOT-01 V2 Darwin watchlist...</div>
+                </div>
+            </div>
+
+            <div class="b10-splitter-v" id="b01-split-cols" title="Drag to resize Watchlist / Chart width (double-click to reset)"></div>
+
+            <div class="b10-panel" id="b01-chart-panel">
+                <div class="b10-panel-hdr">
+                    <div>
+                        <span id="b01-chart-sym" class="b10-mono" style="color:#fde68a;font-size:13px;">SOLUSDT</span>
+                        <span style="color:#94a3b8;margin-left:8px;font-weight:500;">Live Candles · 15m EMA50 · 4h Donchian Breakout · Prev-Day POC · SL/TP + Ratchet</span>
+                    </div>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                        <button type="button" class="b10-btn" id="b01-tf-5m" onclick="window.bot01SetTf('5m')">5m</button>
+                        <button type="button" class="b10-btn active" id="b01-tf-15m" onclick="window.bot01SetTf('15m')">15m</button>
+                        <button type="button" class="b10-btn" id="b01-tf-1h" onclick="window.bot01SetTf('1h')">1h</button>
+                        <button type="button" class="b10-btn active" id="b01-tog-ema50" onclick="window.bot01ToggleOpt('ema50')">EMA50</button>
+                        <button type="button" class="b10-btn active" id="b01-tog-don" onclick="window.bot01ToggleOpt('donchian')">4h Donchian</button>
+                        <button type="button" class="b10-btn active" id="b01-tog-poc" onclick="window.bot01ToggleOpt('poc')">POC</button>
+                        <button type="button" class="b10-btn active" id="b01-tog-bracket" onclick="window.bot01ToggleOpt('bracket')">SL/TP</button>
+                        <button type="button" class="b10-btn" id="b01-btn-zoom-reset" onclick="window.bot01ResetZoom()" title="Reset chart zoom &amp; pan">1.0× Fit</button>
+                        <span class="b10-pill b10-pill-wait" id="b01-ws-pill">WS: INIT</span>
+                        <input type="text" id="b01-replay-date" placeholder="YYYY-MM-DDTHH:MMZ" title="ISO UTC start timestamp for causal 15m replay" style="width:138px;background:#070b14;border:1px solid rgba(245,200,105,0.32);border-radius:5px;color:#e2e8f0;padding:3px 6px;font-size:10px;font-family:'JetBrains Mono',monospace;">
+                        <button type="button" class="b10-btn" onclick="window.bot01RunReplay()">Replay</button>
+                        <button type="button" class="b10-btn" id="b01-btn-replay-clr" onclick="window.bot01ClearReplay()" style="display:none;">Exit Replay</button>
+                    </div>
+                </div>
+                <div class="b10-hero-strip">
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Live Mark</div>
+                        <div class="b10-hero-val b10-mono" id="b01-hv-spot">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">4h RS vs BTC</div>
+                        <div class="b10-hero-val b10-mono" id="b01-hv-rs" style="color:#f5c869;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">15m EMA50</div>
+                        <div class="b10-hero-val b10-mono" id="b01-hv-ema">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">4h Donchian</div>
+                        <div class="b10-hero-val b10-mono" id="b01-hv-don">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Vol Surge</div>
+                        <div class="b10-hero-val b10-mono" id="b01-hv-vol">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Taker Delta</div>
+                        <div class="b10-hero-val b10-mono" id="b01-hv-taker">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">RR / R_drag</div>
+                        <div class="b10-hero-val b10-mono" id="b01-hv-rr" style="color:#67e8f9;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">V2 Verdict</div>
+                        <div class="b10-hero-val" id="b01-hv-verdict">--</div>
+                        <div class="b10-hero-sub" id="b01-hv-veto-sub">--</div>
+                    </div>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid rgba(148,163,184,0.14);background:rgba(5,11,18,0.88);font-size:10px;">
+                    <span style="color:#f5c869;font-weight:700;letter-spacing:0.05em;">V2 GATES:</span>
+                    <span id="b01-veto-pills" style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;"><span class="b10-pill b10-pill-wait">AWAITING SCAN</span></span>
+                    <span id="b01-veto-detail" class="b10-mono" style="margin-left:auto;color:#fda4af;font-size:10px;max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                </div>
+                <div class="b10-chart-wrap" style="position:relative;">
+                    <canvas id="b01-main-canvas" class="b10-canvas" height="330"></canvas>
+                    <div id="b01-crosshair-tip" style="display:none;position:absolute;top:14px;left:16px;pointer-events:none;background:rgba(5,11,18,0.94);border:1px solid rgba(245,200,105,0.55);border-radius:6px;padding:4px 8px;font-size:10px;font-family:'JetBrains Mono',monospace;color:#f8fafc;z-index:5;"></div>
+                </div>
+                <div class="b10-splitter-h" id="b01-split-main" title="Drag to resize main chart height (double-click to reset)"></div>
+                <div class="b10-subchart-lbl">
+                    <span>4H RELATIVE STRENGTH VS BTC (gold line) &amp; EXECUTED TAKER DELTA IMBALANCE (emerald/rose histogram)</span>
+                    <span class="b10-mono" style="color:#f5c869;">Dashed = ±3.0% RS Breakout Hurdle</span>
+                </div>
+                <div class="b10-chart-wrap" style="padding-bottom:4px;">
+                    <canvas id="b01-rs-canvas" class="b10-canvas" height="145"></canvas>
+                </div>
+                <div class="b10-splitter-h" id="b01-split-rs" title="Drag to resize RS sub-chart height (double-click to reset)"></div>
+            </div>
+        </div>
+
+        <div class="b10-panel" style="margin-top:10px;">
+            <div class="b10-tabs">
+                <button type="button" class="b10-tab active" id="b01-tab-positions" onclick="window.bot01SetTab('positions')">Active Positions</button>
+                <button type="button" class="b10-tab" id="b01-tab-trades" onclick="window.bot01SetTab('trades')">Closed Trades</button>
+                <button type="button" class="b10-tab" id="b01-tab-audit" onclick="window.bot01SetTab('audit')">8-Gate Audit Matrix</button>
+                <button type="button" class="b10-tab" id="b01-tab-knobs" onclick="window.bot01SetTab('knobs')">Cooldowns &amp; V2 Knobs</button>
+            </div>
+            <div id="b01-tab-body" style="height:310px;overflow:auto;"></div>
+            <div class="b10-splitter-h" id="b01-split-table" title="Drag to resize bottom table height (double-click to reset)"></div>
+        </div>
+    </div> <!-- /view-bot01 -->
+
+    <div id="view-bot09" class="app-view" style="display: none;">
+        <div class="b10-cmdbar">
+            <div class="b10-brand">
+                <div>
+                    <div class="b10-title">BOT-09 · SIGMA-STAT AI</div>
+                    <div class="b10-subtitle">Mathematical &amp; Statistical High-Probability Engine · Gaussian/MAD Z-Score · Δ/Δ² Kinematics · Prediction Error &amp; 6σ Cpk</div>
+                </div>
+                <span class="b10-pill b10-pill-wait" id="b09-status-badge">STANDBY · PAPER OFF</span>
+                <span class="b10-pill" style="border-color:rgba(34,211,238,0.5);color:#67e8f9;" id="b09-model-pill">SIGMA ENGINE</span>
+            </div>
+            <div class="b10-actions">
+                <button type="button" class="b10-btn b10-btn-green" id="b09-btn-auto" onclick="window.bot09ToggleAuto()">Start Auto-Paper</button>
+                <button type="button" class="b10-btn" id="b09-btn-load" onclick="window.bot09LoadModel()" title="Ensure Kronos checkpoint is loaded in RAM">Load Model</button>
+                <button type="button" class="b10-btn b10-btn-primary" id="b09-btn-cycle" onclick="window.bot09RunCycle()">Run Cycle</button>
+                <button type="button" class="b10-btn" id="b09-btn-forecast" onclick="window.bot09ForecastSymbol()" title="Run H+12 forecast + 6σ statistical audit for selected symbol">Forecast Sym</button>
+                <button type="button" class="b10-btn" id="b09-btn-paper" onclick="window.bot09PaperOrder()" title="Execute manual Sigma-gated paper order for selected symbol">Paper Order</button>
+                <button type="button" class="b10-btn" onclick="window.bot09RefreshStats()">Refresh Stats</button>
+                <button type="button" class="b10-btn" onclick="window.bot09FlattenAll()">Flatten All</button>
+                <button type="button" class="b10-btn b10-btn-danger" onclick="window.bot09ResetPaper()">Reset $200</button>
+            </div>
+        </div>
+
+        <div class="b10-scoreboard">
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Paper Equity</div>
+                <div class="b10-score-val b10-mono" id="b09-sc-equity">$200.00</div>
+                <div class="b10-score-sub b10-mono" id="b09-sc-pnl">+$0.00 (+0.00%)</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Win / Loss Record</div>
+                <div class="b10-score-val b10-mono" id="b09-sc-wl">0W - 0L (0.0%)</div>
+                <div class="b10-score-sub b10-mono" id="b09-sc-pf">PF 0.00 · Open 0</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Gate 1 · Gaussian Z-Zone</div>
+                <div class="b10-score-val b10-mono" id="b09-sc-zone" style="color:#22d3ee;">0 GO / 0 VETO</div>
+                <div class="b10-score-sub">Equilibrium &amp; Tail Shock Guard</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Gate 2 · Δ &amp; Δ² Kinematics</div>
+                <div class="b10-score-val b10-mono" id="b09-sc-delta" style="color:#34d399;">0 GO / 0 VETO</div>
+                <div class="b10-score-sub">Velocity &amp; Inflection Curvature</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Gate 3 · Pred Error &amp; 6σ Cpk</div>
+                <div class="b10-score-val b10-mono" id="b09-sc-err" style="color:#fbbf24;">0 GO / 0 VETO</div>
+                <div class="b10-score-sub" id="b09-sc-avgsig">Avg Accuracy: --σ</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">High-Prob Winning Assets</div>
+                <div class="b10-score-val b10-mono" id="b09-sc-dual" style="color:#34d399;">0 SIGMA GO</div>
+                <div class="b10-score-sub" id="b09-sc-topwp">Top Asset: --</div>
+            </div>
+        </div>
+
+        <div class="b10-grid-top" id="b09-grid-top">
+            <div class="b10-panel" id="b09-wl-panel">
+                <div class="b10-panel-hdr">
+                    <span>WIN-PROB RANKED WATCHLIST</span>
+                    <span class="b10-mono" id="b09-wl-meta" style="color:#94a3b8;font-size:10px;">0 sym</span>
+                </div>
+                <div class="b10-watchlist" id="b09-watchlist">
+                    <div class="b10-empty">Loading BOT-09 statistical watchlist...</div>
+                </div>
+            </div>
+
+            <div class="b10-splitter-v" id="b09-split-cols" title="Drag to resize Watchlist / Chart width (double-click to reset)"></div>
+
+            <div class="b10-panel" id="b09-chart-panel">
+                <div class="b10-panel-hdr">
+                    <div>
+                        <span id="b09-chart-sym" class="b10-mono" style="color:#cffafe;font-size:13px;">BTCUSDT</span>
+                        <span style="color:#94a3b8;margin-left:8px;font-weight:500;">Live Candles · H+12 Cone · Gaussian Z &amp; 6σ Error Diagnostics</span>
+                    </div>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                        <button type="button" class="b10-btn" id="b09-tf-1m" onclick="window.bot09SetTf('1m')">1m</button>
+                        <button type="button" class="b10-btn" id="b09-tf-15m" onclick="window.bot09SetTf('15m')">15m</button>
+                        <button type="button" class="b10-btn active" id="b09-tf-1h" onclick="window.bot09SetTf('1h')">1h</button>
+                        <button type="button" class="b10-btn active" id="b09-tog-poc" onclick="window.bot09ToggleOpt('poc')">POC</button>
+                        <button type="button" class="b10-btn active" id="b09-tog-actual" onclick="window.bot09ToggleOpt('actual')">Actual Line</button>
+                        <button type="button" class="b10-btn active" id="b09-tog-bracket" onclick="window.bot09ToggleOpt('bracket')">SL/TP</button>
+                        <button type="button" class="b10-btn active" id="b09-tog-mc" onclick="window.bot09ToggleOpt('mc')" title="Toggle Fat-Tail Student-t Monte Carlo (500 paths) p10/p50/p90 fan">MC Fan</button>
+                        <button type="button" class="b10-btn" id="b09-btn-zoom-reset" onclick="window.bot09ResetZoom()" title="Reset chart zoom &amp; pan">1.0× Fit</button>
+                        <span class="b10-pill b10-pill-wait" id="b09-ws-pill" title="Binance Futures WebSocket stream status">WS: INIT</span>
+                        <input type="text" id="b09-replay-date" placeholder="YYYY-MM-DDTHH:MMZ" title="ISO UTC start timestamp for causal replay" style="width:138px;background:#070b14;border:1px solid rgba(148,163,184,0.28);border-radius:5px;color:#e2e8f0;padding:3px 6px;font-size:10px;font-family:'JetBrains Mono',monospace;">
+                        <button type="button" class="b10-btn" id="b09-btn-replay" onclick="window.bot09RunReplay()">Replay</button>
+                        <button type="button" class="b10-btn" id="b09-btn-replay-clr" onclick="window.bot09ClearReplay()" style="display:none;">Exit Replay</button>
+                    </div>
+                </div>
+                <div class="b10-hero-strip">
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Live Mark</div>
+                        <div class="b10-hero-val b10-mono" id="b09-hv-spot">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Kronos H+12</div>
+                        <div class="b10-hero-val b10-mono" id="b09-hv-dir">AWAITING</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Win Prob Score</div>
+                        <div class="b10-hero-val b10-mono" id="b09-hv-wp" style="color:#34d399;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Gaussian Z (σ)</div>
+                        <div class="b10-hero-val b10-mono" id="b09-hv-z">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Δ4Z / Δ²Z</div>
+                        <div class="b10-hero-val b10-mono" id="b09-hv-delta">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Pred Err (e_t)</div>
+                        <div class="b10-hero-val b10-mono" id="b09-hv-err">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">6σ Capability</div>
+                        <div class="b10-hero-val b10-mono" id="b09-hv-sig" style="color:#fbbf24;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Sigma Verdict</div>
+                        <div class="b10-hero-val" id="b09-hv-verdict">--</div>
+                        <div class="b10-hero-sub" id="b09-hv-veto-sub">--</div>
+                    </div>
+                </div>
+                <div id="b09-veto-strip" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid rgba(148,163,184,0.14);background:rgba(5,11,18,0.86);font-size:10px;">
+                    <span style="color:#94a3b8;font-weight:700;letter-spacing:0.05em;">STATISTICAL GATES:</span>
+                    <span id="b09-veto-pills" style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;"><span class="b10-pill b10-pill-wait">AWAITING SCAN</span></span>
+                    <span id="b09-veto-detail" class="b10-mono" style="margin-left:auto;color:#fda4af;font-size:10px;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                </div>
+                <div class="b10-chart-wrap">
+                    <canvas id="b09-main-canvas" class="b10-canvas" height="300"></canvas>
+                    <div id="b09-crosshair-tip" style="display:none;position:absolute;top:16px;left:18px;pointer-events:none;background:rgba(5,11,18,0.92);border:1px solid rgba(34,211,238,0.5);border-radius:6px;padding:4px 8px;font-size:10px;font-family:'JetBrains Mono',monospace;color:#e2e8f0;z-index:5;"></div>
+                </div>
+                <div class="b10-splitter-h" id="b09-split-main" title="Drag to resize main chart height (double-click to reset)"></div>
+                <div class="b10-subchart-lbl">
+                    <span>GAUSSIAN Z &amp; PREDICTION-ERROR SUB-CHART · Z-Score (cyan line) · ΔZ Velocity (emerald/rose bars) · z_err Innovation (violet dotted)</span>
+                    <span class="b10-mono" style="color:#fbbf24;">Dashed = ±2.2σ Entry Band · Red = ±3.8σ Shock</span>
+                </div>
+                <div class="b10-chart-wrap" style="padding-bottom:4px;">
+                    <canvas id="b09-sigma-canvas" class="b10-canvas" height="136"></canvas>
+                </div>
+                <div class="b10-splitter-h" id="b09-split-sigma" title="Drag to resize statistical sub-chart height (double-click to reset)"></div>
+            </div>
+        </div>
+
+        <div class="b10-panel" id="b09-table-panel">
+            <div class="b10-tabs" style="align-items:center;">
+                <button type="button" class="b10-tab active" id="b09-tab-positions" onclick="window.bot09SetTab('positions')">Positions &amp; Paper Ledger</button>
+                <button type="button" class="b10-tab" id="b09-tab-matrix" onclick="window.bot09SetTab('matrix')">6σ Statistical Matrix</button>
+                <button type="button" class="b10-tab" id="b09-tab-params" onclick="window.bot09SetTab('params')">Parameters &amp; Gates</button>
+                <button type="button" class="b10-tab" id="b09-tab-audit" onclick="window.bot09SetTab('audit')">Audit Log</button>
+                <button type="button" class="b10-btn" style="margin-left:auto;margin-bottom:4px;padding:3px 8px;font-size:10px;" onclick="window.bot09ResetLayout()" title="Reset frame &amp; chart sizes">Reset Layout</button>
+            </div>
+            <div class="b10-tab-body" id="b09-tab-body">
+                <div id="b09-pane-positions">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                        <span style="font-size:11px;font-weight:700;color:#cffafe;">BOT-09 · Active 24/7 Paper Positions</span>
+                        <span class="b10-mono" id="b09-open-count-lbl" style="font-size:10px;color:#94a3b8;">0 open</span>
+                    </div>
+                    <table class="b10-table" style="margin-bottom:14px;">
+                        <thead><tr><th>Symbol</th><th>Dir</th><th>Notional</th><th>Entry</th><th>Mark</th><th>SL</th><th>TP</th><th>uPnL</th><th>Status</th><th>Action</th></tr></thead>
+                        <tbody id="b09-open-body"><tr><td colspan="10" class="b10-empty">No open paper positions.</td></tr></tbody>
+                    </table>
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                        <span style="font-size:11px;font-weight:700;color:#cffafe;">BOT-09 · Independent Closed Paper Trade Ledger <span class="b10-mono" id="b09-closed-count-lbl" style="color:#94a3b8;font-weight:500;">(0 trades)</span></span>
+                        <div style="display:flex;gap:4px;">
+                            <button type="button" class="b10-btn active" id="b09-tf-flt-all" onclick="window.bot09SetTradeFilter('all')">All</button>
+                            <button type="button" class="b10-btn" id="b09-tf-flt-wins" onclick="window.bot09SetTradeFilter('wins')">Wins</button>
+                            <button type="button" class="b10-btn" id="b09-tf-flt-losses" onclick="window.bot09SetTradeFilter('losses')">Losses</button>
+                        </div>
+                    </div>
+                    <table class="b10-table">
+                        <thead><tr><th>Symbol</th><th>Dir</th><th>Notional</th><th>Entry</th><th>Exit</th><th>Fees</th><th>Net PnL</th><th>Ret %</th><th>Reason</th><th>Closed UTC</th></tr></thead>
+                        <tbody id="b09-closed-body"><tr><td colspan="10" class="b10-empty">No closed trades yet.</td></tr></tbody>
+                    </table>
+                </div>
+
+                <div id="b09-pane-matrix" style="display:none;">
+                    <table class="b10-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th><th>Dir</th><th>WinProb</th><th>Z-Score (σ)</th><th>Δ4Z / Δ²Z</th><th>Kinematics</th>
+                                <th>Pred Err (e_t)</th><th>6σ Acc (Cpk)</th><th>Z Gate</th><th>Δ Gate</th><th>6σ Gate</th><th>Verdict / Reason</th>
+                            </tr>
+                        </thead>
+                        <tbody id="b09-matrix-body"><tr><td colspan="12" class="b10-empty">Loading statistical matrix...</td></tr></tbody>
+                    </table>
+                </div>
+
+                <div id="b09-pane-params" style="display:none;">
+                    <div class="b10-params-grid">
+                        <div class="b10-param-card">
+                            <label class="b10-param-toggle"><input type="checkbox" id="b09-p-z-on" onchange="window.bot09MarkParamsDirty()"> Gate 1 · Gaussian/MAD Z-Zone</label>
+                            <label style="margin-top:8px;">Max Entry Z for LONG (e.g. 2.20)</label>
+                            <input type="text" id="b09-p-z-long" oninput="window.bot09MarkParamsDirty()">
+                            <label style="margin-top:6px;">Min Entry Z for SHORT (e.g. -2.20)</label>
+                            <input type="text" id="b09-p-z-short" oninput="window.bot09MarkParamsDirty()">
+                            <label style="margin-top:6px;">Fat-Tail Shock Veto σ (e.g. 3.80)</label>
+                            <input type="text" id="b09-p-shock" oninput="window.bot09MarkParamsDirty()">
+                        </div>
+                        <div class="b10-param-card">
+                            <label class="b10-param-toggle"><input type="checkbox" id="b09-p-dk-on" onchange="window.bot09MarkParamsDirty()"> Gate 2 · Δ &amp; Δ² Kinematics</label>
+                            <label style="margin-top:8px;">Min Aligned 4-Bar ΔZ (e.g. -0.25)</label>
+                            <input type="text" id="b09-p-d4-min" oninput="window.bot09MarkParamsDirty()">
+                            <label style="margin-top:6px;">Min Aligned Accel Δ²Z (e.g. -0.45)</label>
+                            <input type="text" id="b09-p-ac-min" oninput="window.bot09MarkParamsDirty()">
+                            <label style="margin-top:6px;">Inflection Reversion |Z| (e.g. 0.85)</label>
+                            <input type="text" id="b09-p-inf-z" oninput="window.bot09MarkParamsDirty()">
+                        </div>
+                        <div class="b10-param-card">
+                            <label class="b10-param-toggle"><input type="checkbox" id="b09-p-pe-on" onchange="window.bot09MarkParamsDirty()"> Gate 3 · Pred Error &amp; 6σ Cpk</label>
+                            <label style="margin-top:8px;">Min Six-Sigma Accuracy (1.0–5.8σ)</label>
+                            <input type="text" id="b09-p-sig-min" oninput="window.bot09MarkParamsDirty()">
+                            <label style="margin-top:6px;">Max |z_err| Innovation Spike (e.g. 2.50)</label>
+                            <input type="text" id="b09-p-zerr-max" oninput="window.bot09MarkParamsDirty()">
+                            <label style="margin-top:6px;">Max CUSUM Drift (e.g. 4.50)</label>
+                            <input type="text" id="b09-p-cusum-max" oninput="window.bot09MarkParamsDirty()">
+                        </div>
+                        <div class="b10-param-card">
+                            <label>Z Lookback Bars (20–168)</label>
+                            <input type="number" min="20" max="168" id="b09-p-lookback" oninput="window.bot09MarkParamsDirty()">
+                            <label style="margin-top:6px;">Kronos Min Consensus (0–1)</label>
+                            <input type="text" id="b09-p-cons" oninput="window.bot09MarkParamsDirty()">
+                            <label style="margin-top:6px;">Min R:R Ratio</label>
+                            <input type="text" id="b09-p-rr" oninput="window.bot09MarkParamsDirty()">
+                            <label style="margin-top:6px;">Min Net EV (dec, e.g. 0.0025)</label>
+                            <input type="text" id="b09-p-ev" oninput="window.bot09MarkParamsDirty()">
+                        </div>
+                        <div class="b10-param-card">
+                            <label>Kronos Model Mode</label>
+                            <select id="b09-p-mode" onchange="window.bot09MarkParamsDirty()" style="width:100%;background:#070b14;border:1px solid rgba(148,163,184,0.25);border-radius:5px;color:#f8fafc;padding:5px 8px;font-size:12px;font-family:'JetBrains Mono',monospace;">
+                                <option value="mini">mini (4.1M · Fast CPU)</option>
+                                <option value="two_stage">two_stage (Mini → Small)</option>
+                                <option value="small">small (24.7M)</option>
+                            </select>
+                            <label style="margin-top:6px;">Max Concurrent Slots (1–5)</label>
+                            <input type="number" min="1" max="5" id="b09-p-slots" oninput="window.bot09MarkParamsDirty()">
+                            <label style="margin-top:6px;">Horizon Bars (4–48)</label>
+                            <input type="number" min="4" max="48" id="b09-p-horizon" oninput="window.bot09MarkParamsDirty()">
+                        </div>
+                    </div>
+                    <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                        <button type="button" class="b10-btn b10-btn-primary" onclick="window.bot09SaveParams()">Save Parameters &amp; Recompute 6σ Gates</button>
+                    </div>
+                </div>
+
+                <div id="b09-pane-audit" style="display:none;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                        <span style="font-size:11px;font-weight:700;color:#cbd5e1;">Execution &amp; Statistical Veto Audit Log</span>
+                        <div style="display:flex;gap:4px;">
+                            <button type="button" class="b10-btn active" id="b09-aud-flt-all" onclick="window.bot09SetAuditFilter('all')">All Events</button>
+                            <button type="button" class="b10-btn" id="b09-aud-flt-veto" onclick="window.bot09SetAuditFilter('veto')">Vetoes Only</button>
+                        </div>
+                    </div>
+                    <table class="b10-table">
+                        <thead><tr><th>Timestamp UTC</th><th>Type</th><th>Message</th></tr></thead>
+                        <tbody id="b09-audit-body"><tr><td colspan="3" class="b10-empty">No events yet.</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="b10-splitter-h" id="b09-split-table" title="Drag to resize bottom table height (double-click to reset)"></div>
+        </div>
+    </div>
+
+    <div id="view-bot10" class="app-view" style="display: none;">
+        <div class="b10-cmdbar">
+            <div class="b10-brand">
+                <div>
+                    <div class="b10-title">BOT-10 · WHALE-FLOW AI</div>
+                    <div class="b10-subtitle">Born from BOT-08 · 1H → H+12 Kronos-AI + Binance OI / Top-20% Margin Ratio / Funding Veto</div>
+                </div>
+                <span class="b10-pill b10-pill-wait" id="b10-status-badge">STANDBY · PAPER OFF</span>
+                <span class="b10-pill b10-pill-violet" id="b10-model-pill">SHARED REGISTRY</span>
+            </div>
+            <div class="b10-actions">
+                <button type="button" class="b10-btn b10-btn-green" id="b10-btn-auto" onclick="window.bot10ToggleAuto()">Start Auto-Paper</button>
+                <button type="button" class="b10-btn" id="b10-btn-load" onclick="window.bot10LoadModel()" title="Ensure shared Kronos model(s) are loaded in RAM">Load Model</button>
+                <button type="button" class="b10-btn b10-btn-primary" id="b10-btn-cycle" onclick="window.bot10RunCycle()">Run Cycle</button>
+                <button type="button" class="b10-btn" id="b10-btn-forecast" onclick="window.bot10ForecastSymbol()" title="Run Kronos H+12 forecast + Whale check for selected symbol">Forecast Sym</button>
+                <button type="button" class="b10-btn" id="b10-btn-paper" onclick="window.bot10PaperOrder()" title="Execute manual Whale-gated paper order for selected symbol">Paper Order</button>
+                <button type="button" class="b10-btn" onclick="window.bot10RefreshWhales()">Refresh Whales</button>
+                <button type="button" class="b10-btn" onclick="window.bot10FlattenAll()">Flatten All</button>
+                <button type="button" class="b10-btn b10-btn-danger" onclick="window.bot10ResetPaper()">Reset $200</button>
+            </div>
+        </div>
+
+        <div class="b10-scoreboard">
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Paper Equity</div>
+                <div class="b10-score-val b10-mono" id="b10-sc-equity">$200.00</div>
+                <div class="b10-score-sub b10-mono" id="b10-sc-pnl">+$0.00 (+0.00%)</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Win / Loss Record</div>
+                <div class="b10-score-val b10-mono" id="b10-sc-wl">0W - 0L (0.0%)</div>
+                <div class="b10-score-sub b10-mono" id="b10-sc-pf">PF 0.00 · Open 0</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Gate 1 · OI Flow (4h)</div>
+                <div class="b10-score-val b10-mono" id="b10-sc-oi" style="color:#22d3ee;">0 GO / 0 VETO</div>
+                <div class="b10-score-sub">openInterestHist</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Gate 2 · Top-20% Whales</div>
+                <div class="b10-score-val b10-mono" id="b10-sc-whales" style="color:#c084fc;">0 GO / 0 VETO</div>
+                <div class="b10-score-sub">topLongShortPositionRatio</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Gate 3 · Funding Squeeze</div>
+                <div class="b10-score-val b10-mono" id="b10-sc-fund" style="color:#fbbf24;">0 GO / 0 VETO</div>
+                <div class="b10-score-sub">8h Crowding Defense</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Dual-Qualified Signals</div>
+                <div class="b10-score-val b10-mono" id="b10-sc-dual" style="color:#fbbf24;">0 DUAL GO</div>
+                <div class="b10-score-sub">Kronos + All Whale Gates</div>
+            </div>
+        </div>
+
+        <div class="b10-grid-top" id="b10-grid-top">
+            <div class="b10-panel" id="b10-wl-panel">
+                <div class="b10-panel-hdr">
+                    <span>DARWIN WATCHLIST</span>
+                    <span class="b10-mono" id="b10-wl-meta" style="color:#94a3b8;font-size:10px;">0 sym</span>
+                </div>
+                <div class="b10-watchlist" id="b10-watchlist">
+                    <div class="b10-empty">Loading BOT-10 watchlist...</div>
+                </div>
+            </div>
+
+            <div class="b10-splitter-v" id="b10-split-cols" title="Drag to resize Watchlist / Chart width (double-click to reset)"></div>
+
+            <div class="b10-panel" id="b10-chart-panel">
+                <div class="b10-panel-hdr">
+                    <div>
+                        <span id="b10-chart-sym" class="b10-mono" style="color:#f3e8ff;font-size:13px;">BTCUSDT</span>
+                        <span style="color:#94a3b8;margin-left:8px;font-weight:500;">Live Candles · H+12 Cone · Actual Line · Adaptive POC</span>
+                    </div>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                        <button type="button" class="b10-btn" id="b10-tf-1m" onclick="window.bot10SetTf('1m')">1m</button>
+                        <button type="button" class="b10-btn" id="b10-tf-15m" onclick="window.bot10SetTf('15m')">15m</button>
+                        <button type="button" class="b10-btn active" id="b10-tf-1h" onclick="window.bot10SetTf('1h')">1h</button>
+                        <button type="button" class="b10-btn active" id="b10-tog-poc" onclick="window.bot10ToggleOpt('poc')">POC</button>
+                        <button type="button" class="b10-btn active" id="b10-tog-actual" onclick="window.bot10ToggleOpt('actual')">Actual Line</button>
+                        <button type="button" class="b10-btn active" id="b10-tog-bracket" onclick="window.bot10ToggleOpt('bracket')">SL/TP</button>
+                        <button type="button" class="b10-btn" id="b10-btn-zoom-reset" onclick="window.bot10ResetZoom()" title="Reset chart zoom &amp; pan (or double-click chart)">1.0× Fit</button>
+                        <span class="b10-pill b10-pill-wait" id="b10-ws-pill" title="Binance Futures WebSocket stream status">WS: INIT</span>
+                        <input type="text" id="b10-replay-date" placeholder="YYYY-MM-DDTHH:MMZ" title="ISO UTC start timestamp for causal replay" style="width:138px;background:#070b14;border:1px solid rgba(148,163,184,0.28);border-radius:5px;color:#e2e8f0;padding:3px 6px;font-size:10px;font-family:'JetBrains Mono',monospace;">
+                        <button type="button" class="b10-btn" id="b10-btn-replay" onclick="window.bot10RunReplay()">Replay</button>
+                        <button type="button" class="b10-btn" id="b10-btn-replay-clr" onclick="window.bot10ClearReplay()" style="display:none;">Exit Replay</button>
+                    </div>
+                </div>
+                <div class="b10-hero-strip">
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Live Mark</div>
+                        <div class="b10-hero-val b10-mono" id="b10-hv-spot">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Kronos H+12</div>
+                        <div class="b10-hero-val b10-mono" id="b10-hv-dir">AWAITING</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Net EV</div>
+                        <div class="b10-hero-val b10-mono" id="b10-hv-ev">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">OI (4h Δ)</div>
+                        <div class="b10-hero-val b10-mono" id="b10-hv-oi">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Top-20% L/S</div>
+                        <div class="b10-hero-val b10-mono" id="b10-hv-ls">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Funding 8h</div>
+                        <div class="b10-hero-val b10-mono" id="b10-hv-fund">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Indep. POC</div>
+                        <div class="b10-hero-val b10-mono" id="b10-hv-poc" style="color:#e879f9;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Whale Verdict</div>
+                        <div class="b10-hero-val" id="b10-hv-verdict">--</div>
+                        <div class="b10-hero-sub" id="b10-hv-veto-sub">--</div>
+                    </div>
+                </div>
+                <div id="b10-veto-strip" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid rgba(148,163,184,0.14);background:rgba(7,11,20,0.82);font-size:10px;">
+                    <span style="color:#94a3b8;font-weight:700;letter-spacing:0.05em;">VETO GATES:</span>
+                    <span id="b10-veto-pills" style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;"><span class="b10-pill b10-pill-wait">AWAITING SCAN</span></span>
+                    <span id="b10-veto-detail" class="b10-mono" style="margin-left:auto;color:#fda4af;font-size:10px;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                </div>
+                <div class="b10-chart-wrap">
+                    <canvas id="b10-main-canvas" class="b10-canvas" height="300"></canvas>
+                    <div id="b10-crosshair-tip" style="display:none;position:absolute;top:16px;left:18px;pointer-events:none;background:rgba(7,11,20,0.92);border:1px solid rgba(168,85,247,0.5);border-radius:6px;padding:4px 8px;font-size:10px;font-family:'JetBrains Mono',monospace;color:#e2e8f0;z-index:5;"></div>
+                </div>
+                <div class="b10-splitter-h" id="b10-split-main" title="Drag to resize main chart height (double-click to reset)"></div>
+                <div class="b10-subchart-lbl">
+                    <span>WHALE POSITIONING SUB-CHART · 24H OI Contracts (violet bars, price-drift free) &amp; Top-20% Margin L/S (cyan line)</span>
+                    <span class="b10-mono" style="color:#fbbf24;">Dashed = 24h Mean (μ)</span>
+                </div>
+                <div class="b10-chart-wrap" style="padding-bottom:4px;">
+                    <canvas id="b10-whale-canvas" class="b10-canvas" height="132"></canvas>
+                </div>
+                <div class="b10-splitter-h" id="b10-split-whale" title="Drag to resize whale positioning chart height (double-click to reset)"></div>
+            </div>
+        </div>
+
+        <div class="b10-panel" id="b10-table-panel">
+            <div class="b10-tabs" style="align-items:center;">
+                <button type="button" class="b10-tab active" id="b10-tab-positions" onclick="window.bot10SetTab('positions')">Positions &amp; Paper Ledger</button>
+                <button type="button" class="b10-tab" id="b10-tab-matrix" onclick="window.bot10SetTab('matrix')">Whale Positioning Matrix</button>
+                <button type="button" class="b10-tab" id="b10-tab-params" onclick="window.bot10SetTab('params')">Parameters &amp; Gates</button>
+                <button type="button" class="b10-tab" id="b10-tab-audit" onclick="window.bot10SetTab('audit')">Audit Log</button>
+                <button type="button" class="b10-btn" style="margin-left:auto;margin-bottom:4px;padding:3px 8px;font-size:10px;" onclick="window.bot10ResetLayout()" title="Reset frame, chart, table, and column sizes">Reset Layout</button>
+            </div>
+            <div class="b10-tab-body" id="b10-tab-body">
+                <div id="b10-pane-positions">
+                    <div style="font-size:11px;font-weight:700;color:#cbd5e1;margin-bottom:6px;">Active Paper Positions</div>
+                    <table class="b10-table" style="margin-bottom:14px;">
+                        <thead><tr><th>Symbol</th><th>Dir</th><th>Entry</th><th>Mark</th><th>SL</th><th>TP</th><th>uPnL</th><th>Action</th></tr></thead>
+                        <tbody id="b10-open-body"><tr><td colspan="8" class="b10-empty">No open paper positions.</td></tr></tbody>
+                    </table>
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                        <span style="font-size:11px;font-weight:700;color:#cbd5e1;">Closed Paper Trade Ledger</span>
+                        <div style="display:flex;gap:4px;">
+                            <button type="button" class="b10-btn active" id="b10-tf-flt-all" onclick="window.bot10SetTradeFilter('all')">All</button>
+                            <button type="button" class="b10-btn" id="b10-tf-flt-wins" onclick="window.bot10SetTradeFilter('wins')">Wins</button>
+                            <button type="button" class="b10-btn" id="b10-tf-flt-losses" onclick="window.bot10SetTradeFilter('losses')">Losses</button>
+                        </div>
+                    </div>
+                    <table class="b10-table">
+                        <thead><tr><th>Symbol</th><th>Dir</th><th>Entry</th><th>Exit</th><th>Net PnL</th><th>Reason</th><th>Closed UTC</th></tr></thead>
+                        <tbody id="b10-closed-body"><tr><td colspan="7" class="b10-empty">No closed trades yet.</td></tr></tbody>
+                    </table>
+                </div>
+
+                <div id="b10-pane-matrix" style="display:none;">
+                    <table class="b10-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th><th>Dir</th><th>OI USD</th><th>OI Δ4h</th><th>Top-20% L/S</th><th>Funding 8h</th>
+                                <th>OI Gate</th><th>Whale Gate</th><th>Fund Gate</th><th>Verdict / Reason</th>
+                            </tr>
+                        </thead>
+                        <tbody id="b10-matrix-body"><tr><td colspan="10" class="b10-empty">Loading matrix...</td></tr></tbody>
+                    </table>
+                </div>
+
+                <div id="b10-pane-params" style="display:none;">
+                    <div class="b10-params-grid">
+                        <div class="b10-param-card">
+                            <label class="b10-param-toggle"><input type="checkbox" id="b10-p-oi-on" onchange="window.bot10MarkParamsDirty()"> Enable OI Flow Gate</label>
+                            <label style="margin-top:8px;">Min OI Δ4h % (confirm new money)</label>
+                            <input type="text" id="b10-p-oi-min" oninput="window.bot10MarkParamsDirty()">
+                            <label style="margin-top:6px;">Block OI Outflow Δ4h %</label>
+                            <input type="text" id="b10-p-oi-blk" oninput="window.bot10MarkParamsDirty()">
+                        </div>
+                        <div class="b10-param-card">
+                            <label class="b10-param-toggle"><input type="checkbox" id="b10-p-wh-on" onchange="window.bot10MarkParamsDirty()"> Enable Top-20% Whale Gate (24h Z)</label>
+                            <label style="margin-top:8px;">Min 24h Z-Score for LONG (e.g. -1.00)</label>
+                            <input type="text" id="b10-p-ls-long" oninput="window.bot10MarkParamsDirty()">
+                            <label style="margin-top:6px;">Max 24h Z-Score for SHORT (e.g. 1.00)</label>
+                            <input type="text" id="b10-p-ls-short" oninput="window.bot10MarkParamsDirty()">
+                            <label style="margin-top:6px;">Max Contra Δ4h (e.g. 0.08)</label>
+                            <input type="text" id="b10-p-d4-max" oninput="window.bot10MarkParamsDirty()">
+                        </div>
+                        <div class="b10-param-card">
+                            <label class="b10-param-toggle"><input type="checkbox" id="b10-p-fn-on" onchange="window.bot10MarkParamsDirty()"> Enable Funding Crowding Gate</label>
+                            <label style="margin-top:8px;">Max Funding 8h (LONG cap, dec)</label>
+                            <input type="text" id="b10-p-fn-max" oninput="window.bot10MarkParamsDirty()">
+                            <label style="margin-top:6px;">Min Funding 8h (SHORT floor, dec)</label>
+                            <input type="text" id="b10-p-fn-min" oninput="window.bot10MarkParamsDirty()">
+                        </div>
+                        <div class="b10-param-card">
+                            <label>Kronos Min Consensus (0–1)</label>
+                            <input type="text" id="b10-p-cons" oninput="window.bot10MarkParamsDirty()">
+                            <label style="margin-top:6px;">Min R:R Ratio</label>
+                            <input type="text" id="b10-p-rr" oninput="window.bot10MarkParamsDirty()">
+                            <label style="margin-top:6px;">Min Net EV (dec, e.g. 0.0040)</label>
+                            <input type="text" id="b10-p-ev" oninput="window.bot10MarkParamsDirty()">
+                            <label style="margin-top:6px;">Max Concurrent Slots (1–5)</label>
+                            <input type="number" min="1" max="5" id="b10-p-slots" oninput="window.bot10MarkParamsDirty()">
+                        </div>
+                        <div class="b10-param-card">
+                            <label>Kronos Model Mode</label>
+                            <select id="b10-p-mode" onchange="window.bot10MarkParamsDirty()" style="width:100%;background:#070b14;border:1px solid rgba(148,163,184,0.25);border-radius:5px;color:#f8fafc;padding:5px 8px;font-size:12px;font-family:'JetBrains Mono',monospace;">
+                                <option value="two_stage">two_stage (Mini → Small)</option>
+                                <option value="mini">mini (4.1M)</option>
+                                <option value="small">small (24.7M)</option>
+                            </select>
+                            <label style="margin-top:6px;">Horizon Bars (4–48)</label>
+                            <input type="number" min="4" max="48" id="b10-p-horizon" oninput="window.bot10MarkParamsDirty()">
+                            <label style="margin-top:6px;">Stage A / Stage B Samples</label>
+                            <div style="display:flex;gap:6px;">
+                                <input type="number" min="8" max="64" id="b10-p-sa" oninput="window.bot10MarkParamsDirty()">
+                                <input type="number" min="8" max="64" id="b10-p-sb" oninput="window.bot10MarkParamsDirty()">
+                            </div>
+                            <label style="margin-top:6px;">Temperature / Top-P</label>
+                            <div style="display:flex;gap:6px;">
+                                <input type="text" id="b10-p-temp" oninput="window.bot10MarkParamsDirty()">
+                                <input type="text" id="b10-p-topp" oninput="window.bot10MarkParamsDirty()">
+                            </div>
+                        </div>
+                    </div>
+                    <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                        <button type="button" class="b10-btn b10-btn-primary" onclick="window.bot10SaveParams()">Save Parameters &amp; Re-Score Gates</button>
+                    </div>
+                </div>
+
+                <div id="b10-pane-audit" style="display:none;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                        <span style="font-size:11px;font-weight:700;color:#cbd5e1;">Execution &amp; Veto Audit Log</span>
+                        <div style="display:flex;gap:4px;">
+                            <button type="button" class="b10-btn active" id="b10-aud-flt-all" onclick="window.bot10SetAuditFilter('all')">All Events</button>
+                            <button type="button" class="b10-btn" id="b10-aud-flt-veto" onclick="window.bot10SetAuditFilter('veto')">Vetoes Only</button>
+                        </div>
+                    </div>
+                    <table class="b10-table">
+                        <thead><tr><th>Timestamp UTC</th><th>Type</th><th>Message</th></tr></thead>
+                        <tbody id="b10-audit-body"><tr><td colspan="3" class="b10-empty">No events yet.</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="b10-splitter-h" id="b10-split-table" title="Drag to resize bottom table height (double-click to reset)"></div>
+        </div>
+    </div>
+
     <div id="view-forecaster" class="app-view" style="display: none;">
         <div class="kb-root">
 
@@ -3791,8 +4575,12 @@
 
     <div id="status-container"></div>
 
-    <script src="/static/js/terminal.js"></script>
+    <script src="/static/js/terminal.js?v=20261226c"></script>
     <script src="/static/js/kronos_bot_dash.js?v=20261219b"></script>
+    <script src="/static/js/tv_chart_zoom.js?v=20261225b"></script>
+    <script src="/static/js/bot01_dash.js?v=20261226c"></script>
+    <script src="/static/js/bot09_dash.js?v=20261225e"></script>
+    <script src="/static/js/bot10_dash.js?v=20261225c"></script>
     <script src="/static/scalper.js"></script>
     <script src="/static/js/swarm_deck.js?v=20261223b"></script>
     <script src="/static/js/yearly_matrix.js"></script>

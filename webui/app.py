@@ -111,6 +111,38 @@ try:
 except Exception as _kronos_bot_err:
     logger.warning(f"Pure Kronos-AI Bot Blueprint init notice: {_kronos_bot_err}")
 
+# BOT-09 · SIGMA-STAT AI Blueprint (independent Mathematical & Statistical High-Probability Engine;
+# staggered scan_offset_sec=225 & +35s warmup so BOT-08, BOT-09, and BOT-10 never contend on CPU)
+bot09_sigma_runner = None
+try:
+    from webui.bot09_blueprint import create_bot09_blueprint
+    _bot09_bp = create_bot09_blueprint(
+        shared_registry=None,
+        experience_recorder=alpha_experience_recorder,
+        darwin_daemon=darwin_daemon,
+        auto_warmup=True,
+    )
+    app.register_blueprint(_bot09_bp)
+    bot09_sigma_runner = getattr(_bot09_bp, "bot09_runner", None)
+except Exception as _bot09_err:
+    logger.warning(f"BOT-09 Sigma-Stat AI Blueprint init notice: {_bot09_err}")
+
+# BOT-10 · WHALE-FLOW AI Blueprint (fully independent runtime & own KronosModelRegistry
+# so BOT-08 and BOT-10 never contend on the same PyTorch model object or scan bucket)
+bot10_whale_runner = None
+try:
+    from webui.bot10_blueprint import create_bot10_blueprint
+    _bot10_bp = create_bot10_blueprint(
+        shared_registry=None,
+        experience_recorder=alpha_experience_recorder,
+        darwin_daemon=darwin_daemon,
+        auto_warmup=True,
+    )
+    app.register_blueprint(_bot10_bp)
+    bot10_whale_runner = getattr(_bot10_bp, "bot10_runner", None)
+except Exception as _bot10_err:
+    logger.warning(f"BOT-10 Whale-Flow AI Blueprint init notice: {_bot10_err}")
+
 # Unified Trade Ledger & Hybrid APHA (Ollama + Gemini) Blueprint
 try:
     from webui.apha_ledger_blueprint import create_apha_ledger_blueprint
@@ -602,6 +634,11 @@ def fetch_binance_klines(symbol="BTCUSDT", interval="1h", limit=600):
 def index():
     """Home page"""
     return render_template('index.html', initial_view='dashboard')
+
+@app.route('/bot01')
+def bot01_page():
+    """Dedicated Independent BOT-01 LIGHTNING V2 Dashboard"""
+    return render_template('index.html', initial_view='bot01')
 
 @app.route('/scalper')
 def scalper_page():
@@ -1129,6 +1166,22 @@ apex_scalper = ApexScalperEngine(
     darwin_router=darwin_daemon,
     experience_recorder=alpha_experience_recorder,
 )
+
+# Register Independent BOT-01 LIGHTNING V2 Blueprint (Cross-Sectional 4h RS Momentum + Darwin Arena)
+bot01_lightning_runner = None
+try:
+    from webui.bot01_blueprint import create_bot01_blueprint
+    _bot01_bp = create_bot01_blueprint(
+        index_engine=quant_bot.index_engine,
+        volume_profile_cache=quant_bot.volume_profile_cache,
+        darwin_daemon=darwin_daemon,
+        apex_engine=apex_scalper,
+        experience_recorder=alpha_experience_recorder,
+    )
+    app.register_blueprint(_bot01_bp)
+    bot01_lightning_runner = getattr(_bot01_bp, "bot01_runner", None)
+except Exception as _bot01_err:
+    logger.warning(f"BOT-01 Lightning V2 Blueprint init notice: {_bot01_err}")
 
 @app.route('/api/macro/overview', methods=['GET'])
 def get_macro_overview():
@@ -1868,9 +1921,14 @@ def _execute_apex_scalp_step(account_equity: Optional[Decimal] = None):
         pos = apex_scalper.active_scalp
         # Fetch fresh tick/current price
         try:
-            klines = quant_bot.index_engine.fetch_recent_klines(pos.symbol, limit=2)
+            klines = quant_bot.index_engine.fetch_recent_klines(pos.symbol, interval="15m", limit=2)
             if klines:
-                curr_price = klines[-1]["close"]
+                last_bar = klines[-1]
+                curr_price = last_bar["close"]
+                bar_high = last_bar["high"]
+                bar_low = last_bar["low"]
+                apex_scalper.update_in_trade_path(bar_high if pos.side == "BUY" else bar_low)
+                apex_scalper.update_in_trade_path(bar_low if pos.side == "BUY" else bar_high)
                 apex_scalper.update_in_trade_path(curr_price)
 
                 duration_sec = int((now_utc - pos.entry_time_utc).total_seconds())
@@ -1906,52 +1964,34 @@ def _execute_apex_scalp_step(account_equity: Optional[Decimal] = None):
                 else:
                     unrealized_return_pct = ((pos.entry_price - curr_price) / pos.entry_price) * Decimal("100")
 
-                cfg = ALL_SUPPORTED_SYMBOLS.get(pos.symbol)
+                cfg = quant_bot.index_engine.resolve_symbol_config(pos.symbol)
                 friction_pct = (cfg.round_trip_taker_friction() * Decimal("100")) if cfg else Decimal("0.10")
                 net_unrealized_pct = unrealized_return_pct - friction_pct
 
-                # 1. Evaluate Volatility-Buffered Ratchet (Lesson #18)
-                # Once net gain reaches >= +0.40%, ratchet Stop-Loss to Entry + Fees (guaranteed positive exit)
-                ratchet_triggered, new_sl = apex_scalper.evaluate_ratchet(curr_price, friction_pct)
-                if ratchet_triggered and new_sl:
-                    print(f">> [Apex Scalper Ratchet Activated] {pos.symbol} reached +{net_unrealized_pct:.2f}%. Stop-loss locked at green level: ${new_sl:.4f}")
-                    if live_trading_enabled:
-                        try:
-                            quant_bot.executor._signed_request("DELETE", "/fapi/v1/algoOpenOrders", {"symbol": pos.symbol})
-                            opp_side = "SELL" if pos.side == "BUY" else "BUY"
-                            sl_prec = cfg.price_precision if cfg else 2
-                            fmt_p = Decimal("10") ** -sl_prec
-                            quant_bot.executor._signed_request("POST", "/fapi/v1/algoOrder", {
-                                "algoType": "CONDITIONAL",
-                                "symbol": pos.symbol,
-                                "side": opp_side,
-                                "type": "STOP_MARKET",
-                                "triggerPrice": str(new_sl.quantize(fmt_p)),
-                                "closePosition": "true",
-                                "clientAlgoId": f"RATCHET_SL_{pos.symbol}_{int(time.time()*1000)}"[:32]
-                            })
-                        except Exception as e:
-                            logger.warning("Failed to update Binance live ratchet SL for %s: %s", pos.symbol, e)
-
-                hit_tp = (pos.side == "BUY" and curr_price >= pos.take_profit) or (pos.side == "SELL" and curr_price <= pos.take_profit)
-                hit_sl = (pos.side == "BUY" and curr_price <= pos.stop_loss) or (pos.side == "SELL" and curr_price >= pos.stop_loss)
+                # Causal Intrabar Bracket Check BEFORE ratcheting on the same bar
+                hit_sl = (pos.side == "BUY" and bar_low <= pos.stop_loss) or (pos.side == "SELL" and bar_high >= pos.stop_loss)
+                hit_tp = (not hit_sl) and ((pos.side == "BUY" and bar_high >= pos.take_profit) or (pos.side == "SELL" and bar_low <= pos.take_profit))
                 timed_out = duration_sec >= pos.max_duration_seconds
                 is_stalled, stall_reason = apex_scalper.evaluate_stagnation(now_utc)
 
                 if hit_tp or hit_sl or timed_out or is_stalled:
-                    if hit_tp:
+                    if hit_sl:
+                        reason = "RATCHET_STOP_HIT" if pos.ratchet_active else "STOP_LOSS_HIT"
+                        exit_p = pos.stop_loss
+                    elif hit_tp:
                         reason = "TAKE_PROFIT_HIT"
-                    elif hit_sl:
-                        reason = "STOP_LOSS_HIT"
+                        exit_p = pos.take_profit
                     elif is_stalled:
                         reason = "STAGNATION_EXPIRATION"
+                        exit_p = curr_price
                     else:
                         reason = "TIME_EXPIRATION"
+                        exit_p = curr_price
 
                     fee_usd = pos.notional_usd * (friction_pct / Decimal("100"))
                     
-                    # If this was a real live scalp on Binance, cancel open algo orders and flatten if necessary
-                    if live_trading_enabled:
+                    # If this was a real live scalp on Binance (AWS-only), cancel open algo orders and flatten if necessary
+                    if live_trading_enabled and os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper() == "AWS":
                         try:
                             quant_bot.executor._signed_request("DELETE", "/fapi/v1/algoOpenOrders", {"symbol": pos.symbol})
                         except Exception:
@@ -1970,13 +2010,50 @@ def _execute_apex_scalp_step(account_equity: Optional[Decimal] = None):
                                 print(f">> [Live Scalp Flatten Error] {e}")
 
                     telemetry = apex_scalper.close_scalp(
-                        exit_price=curr_price,
+                        exit_price=exit_p,
                         close_reason=reason,
                         current_time_utc=now_utc,
                         exchange_fees_usd=fee_usd,
                         trade_mode="LIVE" if live_trading_enabled else "PAPER"
                     )
                     print(f">> [Fast Apex Scalp Closed] {pos.symbol} ({reason}) Return: {float(net_unrealized_pct):.2f}% PnL: ${float(telemetry.net_pnl_usd):.2f} | Diagnosis: {telemetry.root_cause_diagnosis}")
+                else:
+                    # Causal Ratchet Evaluation (runs ONLY after bar survives prior SL/TP)
+                    ratchet_triggered, new_sl = apex_scalper.evaluate_ratchet(
+                        current_price=curr_price,
+                        fee_friction_pct=friction_pct,
+                        atr_5m=pos.atr_entry,
+                    )
+                    if ratchet_triggered and new_sl:
+                        print(f">> [Apex Scalper Ratchet Activated] {pos.symbol} reached +{net_unrealized_pct:.2f}%. Stop-loss locked at: ${new_sl:.4f}")
+                        if live_trading_enabled and os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper() == "AWS":
+                            try:
+                                # Re-place BOTH SL and TP so TP is never wiped by algoOpenOrders cancel!
+                                quant_bot.executor._signed_request("DELETE", "/fapi/v1/algoOpenOrders", {"symbol": pos.symbol})
+                                opp_side = "SELL" if pos.side == "BUY" else "BUY"
+                                q_sl = cfg.quantize_price(new_sl) if cfg else new_sl
+                                q_tp = cfg.quantize_price(pos.take_profit) if cfg else pos.take_profit
+                                ts_ms = int(time.time() * 1000)
+                                quant_bot.executor._signed_request("POST", "/fapi/v1/algoOrder", {
+                                    "algoType": "CONDITIONAL",
+                                    "symbol": pos.symbol,
+                                    "side": opp_side,
+                                    "type": "STOP_MARKET",
+                                    "triggerPrice": str(q_sl),
+                                    "closePosition": "true",
+                                    "clientAlgoId": f"RATCHET_SL_{pos.symbol}_{ts_ms}"[:32]
+                                })
+                                quant_bot.executor._signed_request("POST", "/fapi/v1/algoOrder", {
+                                    "algoType": "CONDITIONAL",
+                                    "symbol": pos.symbol,
+                                    "side": opp_side,
+                                    "type": "TAKE_PROFIT_MARKET",
+                                    "triggerPrice": str(q_tp),
+                                    "closePosition": "true",
+                                    "clientAlgoId": f"RATCHET_TP_{pos.symbol}_{ts_ms}"[:32]
+                                })
+                            except Exception as e:
+                                logger.warning("Failed to update Binance live ratchet SL/TP for %s: %s", pos.symbol, e)
         except Exception as err:
             print(f">> [Apex Scalper Position Monitor Error] {err}")
         return
@@ -2045,8 +2122,36 @@ def _execute_apex_scalp_step(account_equity: Optional[Decimal] = None):
     except Exception:
         pass
 
+    # Dynamic Darwin Arena Universe + Fallback Core Alts (BOT-01 V2 Cross-Sectional RS-Momentum)
+    from src.quant.config import LIVE_EXCLUDED_SYMBOLS as _LIVE_EXCL_SYMS
+    darwin_candidates = []
+    try:
+        dw_snap = darwin_daemon.get_snapshot() if hasattr(darwin_daemon, "get_snapshot") else None
+        if isinstance(dw_snap, dict):
+            scored_slots = []
+            for row in dw_snap.get("slots", []):
+                s_sym = str(row.get("symbol", "")).upper()
+                cell_m = str(row.get("cell_micro", "")).upper()
+                if s_sym and s_sym != "BTCUSDT" and cell_m != "CELL_C_TOXIC_CHOP":
+                    try:
+                        opp = float(row.get("opportunity_score", 0) or 0)
+                    except Exception:
+                        opp = 0.0
+                    scored_slots.append((opp, s_sym))
+            scored_slots.sort(key=lambda x: x[0], reverse=True)
+            darwin_candidates = [s for _, s in scored_slots[:14]]
+    except Exception:
+        pass
+
+    candidate_pool = []
+    for sym in darwin_candidates + list(ALL_SUPPORTED_SYMBOLS.keys()):
+        if sym not in candidate_pool:
+            candidate_pool.append(sym)
+
     eligible_symbols = []
-    for sym in list(ALL_SUPPORTED_SYMBOLS.keys()):
+    for sym in candidate_pool:
+        if sym == "BTCUSDT" or sym in _LIVE_EXCL_SYMS:
+            continue
         # Conflict Shield: Never scalp a symbol that already has an active macro position!
         if sym in active_macro_symbols:
             continue
@@ -2054,39 +2159,45 @@ def _execute_apex_scalp_step(account_equity: Optional[Decimal] = None):
         if apex_scalper.is_symbol_in_cooldown(sym, now_utc):
             continue
         eligible_symbols.append(sym)
+        if len(eligible_symbols) >= 16:
+            break
+
+    btc_klines_15m = quant_bot.index_engine.fetch_recent_klines("BTCUSDT", interval="15m", limit=100)
+    if not btc_klines_15m or len(btc_klines_15m) < 52:
+        return
 
     batch_market_data = quant_bot.index_engine.batch_fetch_scalp_market_data(
         symbols=eligible_symbols,
-        interval="5m",
-        kline_limit=24,
+        interval="15m",
+        kline_limit=100,
         depth_limit=10
     )
 
     for sym in eligible_symbols:
         if sym not in batch_market_data:
             continue
-        klines, micro_data = batch_market_data[sym]
-        if not klines or len(klines) < 12:
+        klines_15m, micro_data = batch_market_data[sym]
+        if not klines_15m or len(klines_15m) < 52:
             continue
-        if micro_data.best_bid <= Decimal("0") or micro_data.best_ask <= Decimal("0"):
+        sym_cfg = quant_bot.index_engine.resolve_symbol_config(sym)
+        if not sym_cfg:
             continue
 
-        curr_p = ((micro_data.best_bid + micro_data.best_ask) / Decimal("2")) if (micro_data.best_bid > Decimal("0") and micro_data.best_ask > Decimal("0")) else klines[-1]["close"]
         vp_snapshot = quant_bot.volume_profile_cache.get_previous_day_profile(sym, now_utc)
+        adv_24h_est = sum((k.get("quote_volume", Decimal("0")) for k in klines_15m[-97:-1]), Decimal("0")) if len(klines_15m) >= 97 else None
 
-        cand = apex_scalper.evaluate_microstructure_candidate(
+        cand = apex_scalper.evaluate_rs_momentum_candidate(
             symbol=sym,
-            current_price=curr_p,
+            klines_15m=klines_15m,
+            btc_klines_15m=btc_klines_15m,
             best_bid=micro_data.best_bid,
             best_ask=micro_data.best_ask,
             order_book_imbalance=micro_data.obi,
-            recent_klines=klines,
             bnb_discount=True,
-            micro_skew_bps=micro_data.micro_skew_bps,
-            micro_price=micro_data.micro_price,
-            macro_breadth_pct=current_breadth_pct,
             current_time_utc=now_utc,
-            volume_profile=vp_snapshot
+            volume_profile=vp_snapshot,
+            symbol_cfg=sym_cfg,
+            adv_24h_usd=adv_24h_est,
         )
         if cand:
             candidates.append(cand)
@@ -2094,7 +2205,7 @@ def _execute_apex_scalp_step(account_equity: Optional[Decimal] = None):
     apex = apex_scalper.select_apex_candidate(candidates)
     if apex:
         pos_id = f"SCALP-{now_utc.strftime('%H%M%S')}"
-        ct_tag = " [COUNTER-TREND V-BOTTOM: Half Margin]" if getattr(apex, "is_counter_trend", False) else " [TREND-CONFLUENT: Full Margin]"
+        ct_tag = f" [RS-MOMENTUM V2: RS4h={float(apex.relative_strength_4h_pct):+.1f}%]"
         
         # Query free cash if in live mode to prevent margin overdraft
         available_cash = None
@@ -2113,12 +2224,14 @@ def _execute_apex_scalp_step(account_equity: Optional[Decimal] = None):
             except Exception:
                 available_cash = Decimal("19.00")
 
+        apex_sym_cfg = quant_bot.index_engine.resolve_symbol_config(apex.symbol)
         new_pos = apex_scalper.open_scalp(
             apex,
             account_equity=account_equity,
             position_id=pos_id,
             current_time_utc=now_utc,
-            available_balance_usd=available_cash
+            available_balance_usd=available_cash,
+            symbol_cfg=apex_sym_cfg,
         )
         if new_pos:
             if live_trading_enabled:
@@ -5342,9 +5455,12 @@ def api_trades_consolidated():
             "orderflow_trap": "BOT-12 ORDERFLOW",
             "ALPHA_SLEEVE_1": "BOT-13 ALPHA-BRAIN",
             "ALPHA_BRAIN": "BOT-13 ALPHA-BRAIN",
+            "PURE_KRONOS_AI": "BOT-08 KRONOS-1H",
             "PURE_KRONOS_AI_1H": "BOT-08 KRONOS-1H",
-            "PURE_KRONOS_AI_15M": "BOT-09 KRONOS-15M",
-            "PURE_KRONOS_AI_5M": "BOT-10 KRONOS-5M",
+            "BOT09_SIGMA_STAT": "BOT-09 SIGMA-STAT",
+            "PURE_KRONOS_AI_15M": "BOT-09 SIGMA-STAT (Legacy 15M)",
+            "BOT10_WHALE_FLOW": "BOT-10 WHALE-FLOW",
+            "PURE_KRONOS_AI_5M": "BOT-10 WHALE-FLOW (Legacy 5M)",
             "kronos_fm": "BOT-03 MACRO",
             "tiger_scalper": "BOT-02 TIGER",
             "hvn_absorption": "BOT-07 HVN-ABS",
@@ -5810,6 +5926,28 @@ if __name__ == '__main__':
                 print(">> [Paper Fleet Manager] 24/7 PC paper trading fleet started.")
             except Exception as e:
                 print(f">> [Paper Fleet Manager Start Notice] {e}")
+        # Independent per-bot 24/7 Watchdog threads (shared helper, zero duplicated logic;
+        # each bot self-heals independently without overriding a manual auto_trade pause).
+        if os.getenv("KRONOS_DISABLE_FLEET", "0") != "1":
+            def _start_bot_watchdog(tag: str, runner: object) -> None:
+                if runner is None:
+                    return
+                def _watch():
+                    while True:
+                        try:
+                            t = getattr(runner, "_daemon_thread", None)
+                            if t is None or not t.is_alive():
+                                runner.start_daemon()  # type: ignore[attr-defined]
+                                print(f">> [24/7 Watchdog] {tag} daemon loop ensured alive (auto_trade={getattr(runner, 'auto_trade', False)}).")
+                        except Exception as werr:
+                            logger.warning("24/7 Watchdog notice for %s: %s", tag, werr)
+                        time.sleep(60.0)
+                threading.Thread(target=_watch, name=f"{tag}Watchdog", daemon=True).start()
+
+            _start_bot_watchdog("BOT-08", kronos_pure_bot_runner)
+            _start_bot_watchdog("BOT-09", bot09_sigma_runner)
+            _start_bot_watchdog("BOT-10", bot10_whale_runner)
+            print(">> [24/7 Watchdog] Independent BOT-08, BOT-09 & BOT-10 watchdogs active (PC Paper).")
     # Auto-start Swarm WebSocket Telemetry Hub on ws://0.0.0.0:8765/swarm
     try:
         from webui.telemetry_hub import telemetry_hub

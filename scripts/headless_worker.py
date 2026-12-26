@@ -38,7 +38,8 @@ dotenv.load_dotenv(os.path.join(WORKSPACE_ROOT, ".env"))
 if "KRONOS_INSTANCE_TAG" not in os.environ:
     os.environ["KRONOS_INSTANCE_TAG"] = "AWS"
 
-from src.quant.config import ALL_SUPPORTED_SYMBOLS, TOP_10_SYMBOLS, DEFAULT_RISK_CONFIG
+from src.quant.config import ALL_SUPPORTED_SYMBOLS, TOP_10_SYMBOLS, DEFAULT_RISK_CONFIG, LIVE_EXCLUDED_SYMBOLS
+from src.quant.darwin.live_arena_daemon import DarwinFileSnapshotRouter
 from src.quant.orchestrator import QuantBotOrchestrator
 from src.quant.apex_scalper import ApexScalperEngine
 from src.quant.gemini_strategy_arbiter import GeminiStrategyArbiter
@@ -129,10 +130,14 @@ quant_bot = QuantBotOrchestrator(
     enable_volume_profile_veto=True,
     require_neural_model=False
 )
+darwin_snapshot_router = DarwinFileSnapshotRouter(
+    state_path=os.path.join(WORKSPACE_ROOT, "data", "darwin_arena_state.json")
+)
 apex_scalper = ApexScalperEngine(
     symbols_config=ALL_SUPPORTED_SYMBOLS,
     risk_config=runtime_risk_cfg,
-    min_score_threshold=Decimal("0.35")
+    min_score_threshold=Decimal("0.35"),
+    darwin_router=darwin_snapshot_router,
 )
 gemini_arbiter = GeminiStrategyArbiter()
 
@@ -604,13 +609,18 @@ def execute_apex_scalp_step():
     ratchet_trigger_pct = Decimal(str(exec_targets.get("fast_profit_ratchet_pct", "0.80")))
     ringfenced_margin = Decimal(str(guardrails.get("ringfenced_margin_usd", "20.00")))
 
-    # 1. Active scalp management
+    # 1. Active scalp management (strictly causal: check intrabar TP/SL BEFORE updating ratchet)
     if not apex_scalper.is_slot_available and apex_scalper.active_scalp:
         pos = apex_scalper.active_scalp
         try:
-            klines = quant_bot.index_engine.fetch_recent_klines(pos.symbol, limit=2)
+            klines = quant_bot.index_engine.fetch_recent_klines(pos.symbol, interval="15m", limit=2)
             if klines:
-                curr_price = klines[-1]["close"]
+                last_bar = klines[-1]
+                curr_price = last_bar["close"]
+                bar_high = last_bar["high"]
+                bar_low = last_bar["low"]
+                apex_scalper.update_in_trade_path(bar_high if pos.side == "BUY" else bar_low)
+                apex_scalper.update_in_trade_path(bar_low if pos.side == "BUY" else bar_high)
                 apex_scalper.update_in_trade_path(curr_price)
 
                 duration_sec = int((now_utc - pos.entry_time_utc).total_seconds())
@@ -619,52 +629,40 @@ def execute_apex_scalp_step():
                 else:
                     unrealized_return_pct = ((pos.entry_price - curr_price) / pos.entry_price) * Decimal("100")
 
-                cfg = ALL_SUPPORTED_SYMBOLS.get(pos.symbol)
+                cfg = quant_bot.index_engine.resolve_symbol_config(pos.symbol)
                 friction_pct = (cfg.round_trip_taker_friction() * Decimal("100")) if cfg else Decimal("0.10")
                 net_unrealized_pct = unrealized_return_pct - friction_pct
 
-                # Institutional Two-Tier Ratchet: trail once >= +0.80% net expansion
-                ratchet_triggered, new_sl = apex_scalper.evaluate_ratchet(
-                    curr_price=curr_price,
-                    expansion_threshold_pct=ratchet_trigger_pct,
-                    profit_lock_pct=Decimal("0.25")
-                )
-                if ratchet_triggered and new_sl:
-                    logger.info("Apex Scalp Ratchet Triggered: %s SL moved to %.4f", pos.symbol, float(new_sl))
-
-                hit_tp = (pos.side == "BUY" and curr_price >= pos.take_profit) or (pos.side == "SELL" and curr_price <= pos.take_profit)
-                hit_sl = (pos.side == "BUY" and curr_price <= pos.stop_loss) or (pos.side == "SELL" and curr_price >= pos.stop_loss)
-                timed_out = duration_sec >= max_duration_sec
+                # Causal Intrabar TP/SL Check (pessimistic: SL checked before TP if both touched in same bar)
+                hit_sl = (pos.side == "BUY" and bar_low <= pos.stop_loss) or (pos.side == "SELL" and bar_high >= pos.stop_loss)
+                hit_tp = (not hit_sl) and ((pos.side == "BUY" and bar_high >= pos.take_profit) or (pos.side == "SELL" and bar_low <= pos.take_profit))
+                effective_max_dur = pos.max_duration_seconds if pos.strategy_tag == "RS_MOMENTUM_V2" else max_duration_sec
+                timed_out = duration_sec >= effective_max_dur
                 is_stalled, stall_reason = apex_scalper.evaluate_stagnation(now_utc)
 
                 if hit_tp or hit_sl or timed_out or is_stalled:
-                    reason = "TAKE_PROFIT_HIT" if hit_tp else ("STOP_LOSS_HIT" if hit_sl else ("STAGNATION_EXPIRATION" if is_stalled else "TIME_EXPIRATION"))
+                    if hit_sl:
+                        reason = "RATCHET_STOP_HIT" if pos.ratchet_active else "STOP_LOSS_HIT"
+                        exit_p = pos.stop_loss
+                    elif hit_tp:
+                        reason = "TAKE_PROFIT_HIT"
+                        exit_p = pos.take_profit
+                    elif is_stalled:
+                        reason = "STAGNATION_EXPIRATION"
+                        exit_p = curr_price
+                    else:
+                        reason = "TIME_EXPIRATION"
+                        exit_p = curr_price
+
                     fee_usd = pos.notional_usd * (friction_pct / Decimal("100"))
 
-                    # Cancel algo orders and flatten if necessary
-                    try:
-                        quant_bot.executor._signed_request("DELETE", "/fapi/v1/algoOpenOrders", {"symbol": pos.symbol})
-                    except Exception:
-                        pass
-                    if reason in ("TIME_EXPIRATION", "STAGNATION_EXPIRATION", "STOP_LOSS_HIT"):
-                        try:
-                            flat_side = "SELL" if pos.side == "BUY" else "BUY"
-                            quant_bot.executor._signed_request("POST", "/fapi/v1/order", {
-                                "symbol": pos.symbol,
-                                "side": flat_side,
-                                "type": "MARKET",
-                                "quantity": str(pos.quantity),
-                                "reduceOnly": "true"
-                            })
-                        except Exception as e:
-                            logger.warning("Scalp market flatten error: %s", e)
-
+                    # BOT-01 in headless_worker operates strictly in PAPER mode (never fire live Binance flatten on paper!)
                     telemetry = apex_scalper.close_scalp(
-                        exit_price=curr_price,
+                        exit_price=exit_p,
                         close_reason=reason,
                         current_time_utc=now_utc,
                         exchange_fees_usd=fee_usd,
-                        trade_mode="LIVE"
+                        trade_mode="PAPER"
                     )
                     try:
                         from src.quant.scalper_distillation import ScalperDistillationEngine
@@ -672,15 +670,26 @@ def execute_apex_scalp_step():
                     except Exception as fe:
                         logger.debug("Failed saving scalp forensic: %s", fe)
                     quant_bot.executor.scalp_active_symbols.discard(pos.symbol)
-                    logger.info("Apex Scalp Closed: %s (%s) Net Return: %.2f%% PnL: $%.2f", pos.symbol, reason, float(net_unrealized_pct), float(telemetry.net_pnl_usd))
+                    logger.info("[APEX-PAPER] Closed %s (%s) Net Return: %.2f%% PnL: $%.2f", pos.symbol, reason, float(net_unrealized_pct), float(telemetry.net_pnl_usd))
                     global consecutive_stopouts
                     if reason == "STOP_LOSS_HIT":
                         consecutive_stopouts += 1
                         logger.info("Consecutive stop-outs: %d / 5", consecutive_stopouts)
-                    elif reason == "TAKE_PROFIT_HIT":
+                    elif reason in ("TAKE_PROFIT_HIT", "RATCHET_STOP_HIT"):
                         consecutive_stopouts = 0
+                else:
+                    # Causal Ratchet Update (only evaluated AFTER bar survived prior SL/TP!)
+                    ratchet_triggered, new_sl = apex_scalper.evaluate_ratchet(
+                        current_price=curr_price,
+                        fee_friction_pct=friction_pct,
+                        expansion_threshold_pct=ratchet_trigger_pct,
+                        profit_lock_pct=Decimal("0.25"),
+                        atr_5m=pos.atr_entry,
+                    )
+                    if ratchet_triggered and new_sl:
+                        logger.info("[APEX-PAPER] Ratchet Triggered: %s SL moved to %.4f", pos.symbol, float(new_sl))
         except Exception as e:
-            logger.debug("Apex Scalper Monitor: %s", e)
+            logger.warning("Apex Scalper Monitor error: %s", e)
         return
 
     # 2. Slot is free: screen for top candidate
@@ -734,59 +743,87 @@ def execute_apex_scalp_step():
         cooldown_dur = int(guardrails.get("post_exit_cooldown_seconds", 900))
         apex_scalper.cooldown_seconds = cooldown_dur
 
-        # 1. Deconfliction & Candidate Eligibility Filter
+        # 1. Dynamic Darwin Arena Universe + Deconfliction Filter (BOT-01 V2 RS-Momentum)
         tiger_reserved = _get_tiger_reserved_symbols()
+        darwin_candidates: List[str] = []
+        try:
+            dw_snap = darwin_snapshot_router._load()
+            if isinstance(dw_snap, dict):
+                scored_slots = []
+                for row in dw_snap.get("slots", []):
+                    s_sym = str(row.get("symbol", "")).upper()
+                    cell_m = str(row.get("cell_micro", "")).upper()
+                    if s_sym and s_sym != "BTCUSDT" and cell_m != "CELL_C_TOXIC_CHOP":
+                        try:
+                            opp = float(row.get("opportunity_score", 0) or 0)
+                        except Exception:
+                            opp = 0.0
+                        scored_slots.append((opp, s_sym))
+                scored_slots.sort(key=lambda x: x[0], reverse=True)
+                darwin_candidates = [s for _, s in scored_slots[:14]]
+        except Exception:
+            pass
+
+        # Merge Darwin leaders with non-excluded core liquid alts so bot never starves during warmup
+        candidate_pool: List[str] = []
+        for sym in darwin_candidates + list(ALL_SUPPORTED_SYMBOLS.keys()):
+            if sym not in candidate_pool:
+                candidate_pool.append(sym)
+
         eligible_symbols = []
-        for sym in list(ALL_SUPPORTED_SYMBOLS.keys()):
-            # Skip if currently holding on exchange
+        for sym in candidate_pool:
+            if sym == "BTCUSDT" or sym in LIVE_EXCLUDED_SYMBOLS:
+                continue
             if sym in active_symbols:
                 continue
-            # Skip if quarantined by Bayesian learning distillation
             if sym in quarantined_symbols:
                 continue
-            # Skip if Stalking Tiger is currently holding or hunting this symbol
             if sym in tiger_reserved:
                 continue
-            # Skip if in post-exit quarantine cooldown
             if apex_scalper.is_symbol_in_cooldown(sym, now_utc):
                 continue
             eligible_symbols.append(sym)
+            if len(eligible_symbols) >= 16:
+                break
 
-        # 2. Parallel Batch Data Fetch (Candle-boundary TTL + 0ms WS Depth / Cached REST)
+        # 2. Fetch BTC 15m benchmark + Parallel Batch 15m Data Fetch
+        btc_klines_15m = quant_bot.index_engine.fetch_recent_klines("BTCUSDT", interval="15m", limit=100)
+        if not btc_klines_15m or len(btc_klines_15m) < 52:
+            return
+
         batch_market_data = quant_bot.index_engine.batch_fetch_scalp_market_data(
             symbols=eligible_symbols,
-            interval="5m",
-            kline_limit=24,
+            interval="15m",
+            kline_limit=100,
             depth_limit=10
         )
 
-        # 3. Microstructure Candidate Evaluation
+        # 3. BOT-01 V2 Cross-Sectional Relative Strength Momentum Breakout Evaluation
         candidates = []
         for sym in eligible_symbols:
             if sym not in batch_market_data:
                 continue
-            klines, micro_data = batch_market_data[sym]
-            if not klines or len(klines) < 12:
+            klines_15m, micro_data = batch_market_data[sym]
+            if not klines_15m or len(klines_15m) < 52:
                 continue
-            if micro_data.best_bid <= Decimal("0") or micro_data.best_ask <= Decimal("0"):
+            sym_cfg = quant_bot.index_engine.resolve_symbol_config(sym)
+            if not sym_cfg:
                 continue
-
-            # Reference mid-price directly from live orderbook, fallback to last kline close
-            curr_p = ((micro_data.best_bid + micro_data.best_ask) / Decimal("2")) if (micro_data.best_bid > Decimal("0") and micro_data.best_ask > Decimal("0")) else klines[-1]["close"]
             vp_snapshot = quant_bot.volume_profile_cache.get_previous_day_profile(sym, now_utc)
+            adv_24h_est = sum((k.get("quote_volume", Decimal("0")) for k in klines_15m[-97:-1]), Decimal("0")) if len(klines_15m) >= 97 else None
 
-            cand = apex_scalper.evaluate_microstructure_candidate(
+            cand = apex_scalper.evaluate_rs_momentum_candidate(
                 symbol=sym,
-                current_price=curr_p,
+                klines_15m=klines_15m,
+                btc_klines_15m=btc_klines_15m,
                 best_bid=micro_data.best_bid,
                 best_ask=micro_data.best_ask,
                 order_book_imbalance=micro_data.obi,
-                recent_klines=klines,
                 bnb_discount=True,
-                micro_skew_bps=micro_data.micro_skew_bps,
-                micro_price=micro_data.micro_price,
                 current_time_utc=now_utc,
-                volume_profile=vp_snapshot
+                volume_profile=vp_snapshot,
+                symbol_cfg=sym_cfg,
+                adv_24h_usd=adv_24h_est,
             )
             if cand:
                 candidates.append(cand)
@@ -825,7 +862,15 @@ def execute_apex_scalp_step():
 
             pos_id = f"SCALP-{now_utc.strftime('%H%M%S')}"
             margin_budget = min(ringfenced_margin, available_cash)
-            new_pos = apex_scalper.open_scalp(apex, account_equity=margin_budget, position_id=pos_id, current_time_utc=now_utc, available_balance_usd=margin_budget)
+            apex_sym_cfg = quant_bot.index_engine.resolve_symbol_config(apex.symbol)
+            new_pos = apex_scalper.open_scalp(
+                apex,
+                account_equity=margin_budget,
+                position_id=pos_id,
+                current_time_utc=now_utc,
+                available_balance_usd=margin_budget,
+                symbol_cfg=apex_sym_cfg,
+            )
             if new_pos:
                 ticket = TradeTicket(
                     symbol=apex.symbol,

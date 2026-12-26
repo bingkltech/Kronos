@@ -25,7 +25,126 @@ const resolveBotBadgeInfo = (item, symbol) => window.KronosUI.resolveBotBadgeInf
 const renderBotTagBadge = (item, symbol) => window.KronosUI.renderBotTagBadge(item, symbol);
 const renderBotAssetBadge = (symbol, item) => window.KronosUI.renderBotAssetBadge(symbol, item);
 
+function closeAllNavDropdowns() {
+    document.querySelectorAll('.nav-dropdown.open').forEach((dd) => {
+        dd.classList.remove('open');
+        const trig = dd.querySelector('.nav-dropdown-trigger');
+        if (trig) trig.setAttribute('aria-expanded', 'false');
+    });
+}
+
+function toggleNavDropdown(groupId, ev) {
+    if (ev) ev.stopPropagation();
+    const dd = document.getElementById(groupId);
+    if (!dd) return;
+    const wasOpen = dd.classList.contains('open');
+    closeAllNavDropdowns();
+    if (!wasOpen) {
+        dd.classList.add('open');
+        const trig = dd.querySelector('.nav-dropdown-trigger');
+        if (trig) trig.setAttribute('aria-expanded', 'true');
+    }
+}
+
+function _syncActiveNavGroup(activeTabEl) {
+    document.querySelectorAll('.nav-dropdown-trigger').forEach((t) => t.classList.remove('active'));
+    document.querySelectorAll('.nav-group-sub').forEach((s) => { s.textContent = ''; });
+    if (!activeTabEl) return;
+    const grpId = activeTabEl.getAttribute('data-nav-group');
+    if (!grpId) return;
+    const grp = document.getElementById(grpId);
+    if (!grp) return;
+    const trig = grp.querySelector('.nav-dropdown-trigger');
+    if (trig) trig.classList.add('active');
+    const sub = grp.querySelector('.nav-group-sub');
+    const shortLbl = activeTabEl.getAttribute('data-nav-short');
+    if (sub && shortLbl) sub.textContent = shortLbl;
+}
+
+function _ensureQuickJumpModal() {
+    let modal = document.getElementById('nav-quick-jump-modal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'nav-quick-jump-modal';
+    modal.className = 'nav-quick-backdrop';
+    modal.innerHTML = `
+        <div class="nav-quick-panel" onclick="event.stopPropagation()">
+            <input type="text" id="nav-quick-input" class="nav-quick-input" placeholder="Jump to any bot, view, or terminal (e.g. BOT-09, ALPHA, Live, Darwin)..." autocomplete="off" />
+            <div id="nav-quick-list" class="nav-quick-list"></div>
+        </div>
+    `;
+    modal.addEventListener('click', () => closeNavQuickJump());
+    document.body.appendChild(modal);
+    const inp = modal.querySelector('#nav-quick-input');
+    inp.addEventListener('input', () => _renderQuickJumpItems(inp.value));
+    inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeNavQuickJump();
+        if (e.key === 'Enter') {
+            const first = modal.querySelector('#nav-quick-list .nav-dropdown-item');
+            if (first) first.click();
+        }
+    });
+    return modal;
+}
+
+function _renderQuickJumpItems(query) {
+    const list = document.getElementById('nav-quick-list');
+    if (!list) return;
+    const q = String(query || '').trim().toLowerCase();
+    const items = Array.from(document.querySelectorAll('#primary-nav-tabs .nav-tab:not(.nav-dropdown-trigger)'));
+    const filtered = items.filter((el) => {
+        if (!q) return true;
+        const txt = (el.textContent || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.id || '');
+        return txt.toLowerCase().includes(q);
+    });
+    list.innerHTML = '';
+    filtered.forEach((orig) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'nav-tab nav-dropdown-item';
+        btn.innerHTML = orig.innerHTML;
+        btn.addEventListener('click', () => {
+            closeNavQuickJump();
+            if (orig.tagName === 'A' && orig.getAttribute('href')) {
+                window.location.href = orig.getAttribute('href');
+            } else {
+                orig.click();
+            }
+        });
+        list.appendChild(btn);
+    });
+}
+
+function openNavQuickJump() {
+    closeAllNavDropdowns();
+    const modal = _ensureQuickJumpModal();
+    modal.classList.add('open');
+    const inp = modal.querySelector('#nav-quick-input');
+    if (inp) {
+        inp.value = '';
+        _renderQuickJumpItems('');
+        setTimeout(() => inp.focus(), 10);
+    }
+}
+
+function closeNavQuickJump() {
+    const modal = document.getElementById('nav-quick-jump-modal');
+    if (modal) modal.classList.remove('open');
+}
+
+document.addEventListener('click', () => closeAllNavDropdowns());
+document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openNavQuickJump();
+    } else if (e.key === 'Escape') {
+        closeAllNavDropdowns();
+        closeNavQuickJump();
+    }
+});
+
 function switchAppView(viewName) {
+    closeAllNavDropdowns();
     currentActiveView = viewName;
     document.querySelectorAll('.app-view').forEach(el => { el.style.display = 'none'; });
     document.querySelectorAll('.nav-tab').forEach(el => el.classList.remove('active'));
@@ -35,6 +154,7 @@ function switchAppView(viewName) {
         const tab = document.getElementById('tab-swarm');
         if (target) target.style.display = 'block';
         if (tab) tab.classList.add('active');
+        _syncActiveNavGroup(tab);
         const swarmDeck = document.getElementById('swarmDeck');
         if (swarmDeck) {
             if (swarmDeck.classList.contains('collapsed')) {
@@ -52,19 +172,47 @@ function switchAppView(viewName) {
         return;
     }
 
+    if (viewName !== 'bot01' && typeof window.leaveBot01Dash === 'function') {
+        window.leaveBot01Dash();
+    }
     if (viewName !== 'forecaster' && typeof window.leavePureKronosDash === 'function') {
         window.leavePureKronosDash();
+    }
+    if (viewName !== 'bot09' && typeof window.leaveBot09Dash === 'function') {
+        window.leaveBot09Dash();
+    }
+    if (viewName !== 'bot10' && typeof window.leaveBot10Dash === 'function') {
+        window.leaveBot10Dash();
     }
 
     const target = document.getElementById(`view-${viewName}`);
     const tab = document.getElementById(`tab-${viewName}`);
     if (target) target.style.display = 'block';
     if (tab) tab.classList.add('active');
+    _syncActiveNavGroup(tab);
 
-    if (viewName === 'forecaster') {
+    if (viewName === 'bot01') {
+        setTimeout(() => {
+            if (typeof window.enterBot01Dash === 'function') {
+                window.enterBot01Dash();
+            }
+        }, 30);
+    } else if (viewName === 'forecaster') {
         setTimeout(() => {
             if (typeof window.enterPureKronosDash === 'function') {
                 window.enterPureKronosDash();
+            }
+        }, 30);
+    } else if (viewName === 'bot09') {
+        setTimeout(() => {
+            if (typeof window.enterBot09Dash === 'function') {
+                window.enterBot09Dash();
+            }
+        }, 30);
+    } else if (viewName === 'bot10') {
+        setTimeout(() => {
+            if (typeof window.enterBot10Dash === 'function') {
+                window.enterBot10Dash();
             }
         }, 30);
     } else if (viewName === 'dashboard') {
@@ -257,7 +405,9 @@ document.addEventListener('DOMContentLoaded', function () {
     if (typeof loadBotDashboard === 'function') loadBotDashboard();
     if (typeof loadLiveDashboard === 'function') loadLiveDashboard();
 
-    if (window._INITIAL_VIEW === 'scalper' || window.location.pathname.includes('/scalper') || window.location.hash === '#scalper') {
+    if (window._INITIAL_VIEW === 'bot01' || window.location.pathname.includes('/bot01') || window.location.hash === '#bot01') {
+        setTimeout(() => { switchAppView('bot01'); }, 100);
+    } else if (window._INITIAL_VIEW === 'scalper' || window.location.pathname.includes('/scalper') || window.location.hash === '#scalper') {
         setTimeout(() => { switchAppView('scalper'); }, 100);
     } else if (window._INITIAL_VIEW === 'tiger' || window.location.pathname.includes('/tiger') || window.location.hash === '#tiger') {
         setTimeout(() => { switchAppView('tiger'); }, 100);

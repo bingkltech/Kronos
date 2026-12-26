@@ -92,6 +92,8 @@ class CryptoIndexEngine:
         self._cache_lock = threading.Lock()
         self._kline_cache: Dict[Tuple[str, str, int], Tuple[float, List[Dict[str, Decimal]]]] = {}
         self._depth_cache: Dict[str, Tuple[float, OrderBookMicrostructure]] = {}
+        self._dynamic_symbol_configs: Dict[str, FuturesSymbolConfig] = {}
+        self._exchange_info_ts: float = 0.0
         self._ws_microstructure_provider: Optional[Callable[[str], Optional[OrderBookMicrostructure]]] = None
         self._last_micro_prune_ts: float = time.time()
 
@@ -224,6 +226,8 @@ class CryptoIndexEngine:
                     "close": Decimal(str(k[4])),
                     "volume": Decimal(str(k[5])),
                     "quote_volume": Decimal(str(k[7])),
+                    "taker_buy_volume": Decimal(str(k[9])) if len(k) > 9 else (Decimal(str(k[5])) / Decimal("2")),
+                    "taker_buy_quote_volume": Decimal(str(k[10])) if len(k) > 10 else Decimal("0"),
                     "open_time": int(k[0]),
                     "close_time": int(k[6]),
                     "is_closed": bool(now_ms > int(k[6])),
@@ -377,6 +381,80 @@ class CryptoIndexEngine:
         """Backward-compatible wrapper returning (obi, best_bid, best_ask)."""
         m = self.fetch_order_book_microstructure(symbol=symbol, depth_limit=depth_limit)
         return m.obi, m.best_bid, m.best_ask
+
+    def resolve_symbol_config(self, symbol: str) -> Optional[FuturesSymbolConfig]:
+        """
+        Resolves exact Decimal FuturesSymbolConfig for any Binance USD-M symbol (including
+        dynamic Darwin Arena symbols outside the static 12-coin dictionary).
+        Caches /fapi/v1/exchangeInfo in memory for 6 hours to avoid REST overhead.
+        """
+        from src.quant.config import ALL_SUPPORTED_SYMBOLS
+
+        sym_u = symbol.upper()
+        if sym_u in self.symbols_config:
+            return self.symbols_config[sym_u]
+        if sym_u in ALL_SUPPORTED_SYMBOLS:
+            return ALL_SUPPORTED_SYMBOLS[sym_u]
+
+        now = time.time()
+        with self._cache_lock:
+            if sym_u in self._dynamic_symbol_configs and (now - self._exchange_info_ts) < 21600.0:
+                return self._dynamic_symbol_configs[sym_u]
+            need_refresh = (now - self._exchange_info_ts) >= 21600.0 or not self._dynamic_symbol_configs
+
+        if need_refresh:
+            try:
+                resp = self.session.get(f"{self.BASE_URL}/fapi/v1/exchangeInfo", timeout=6)
+                resp.raise_for_status()
+                info = resp.json()
+                parsed: Dict[str, FuturesSymbolConfig] = {}
+                for s_obj in info.get("symbols", []):
+                    if s_obj.get("quoteAsset") != "USDT" or s_obj.get("status") != "TRADING":
+                        continue
+                    s_name = str(s_obj.get("symbol", "")).upper()
+                    price_prec = int(s_obj.get("pricePrecision", 4))
+                    qty_prec = int(s_obj.get("quantityPrecision", 1))
+                    min_qty = Decimal("1")
+                    min_notl = Decimal("5.0")
+                    for flt in s_obj.get("filters", []):
+                        ftype = flt.get("filterType")
+                        if ftype == "PRICE_FILTER" and flt.get("tickSize"):
+                            t_val = Decimal(str(flt["tickSize"])).normalize()
+                            if t_val > Decimal("0"):
+                                exp = t_val.as_tuple().exponent
+                                if isinstance(exp, int) and exp <= 0:
+                                    price_prec = abs(exp)
+                        elif ftype == "LOT_SIZE":
+                            if flt.get("stepSize"):
+                                st_val = Decimal(str(flt["stepSize"])).normalize()
+                                if st_val > Decimal("0"):
+                                    exp = st_val.as_tuple().exponent
+                                    if isinstance(exp, int) and exp <= 0:
+                                        qty_prec = abs(exp)
+                            if flt.get("minQty"):
+                                mq_val = Decimal(str(flt["minQty"])).normalize()
+                                if mq_val > Decimal("0"):
+                                    min_qty = mq_val
+                        elif ftype == "MIN_NOTIONAL" and flt.get("notional"):
+                            mn_val = Decimal(str(flt["notional"]))
+                            if mn_val > Decimal("0"):
+                                min_notl = mn_val
+                    parsed[s_name] = FuturesSymbolConfig(
+                        symbol=s_name,
+                        price_precision=price_prec,
+                        quantity_precision=qty_prec,
+                        min_quantity=min_qty,
+                        min_notional=max(Decimal("5.0"), min_notl),
+                    )
+                with self._cache_lock:
+                    if parsed:
+                        self._dynamic_symbol_configs = parsed
+                        self._exchange_info_ts = now
+            except Exception:
+                pass
+
+        with self._cache_lock:
+            return self._dynamic_symbol_configs.get(sym_u)
 
     def fetch_lookback_dataframe(self, symbol: str, limit: int = 100) -> Optional[pd.DataFrame]:
         """

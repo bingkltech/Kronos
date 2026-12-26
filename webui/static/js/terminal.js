@@ -112,8 +112,17 @@
                 return;
             }
 
+            if (viewName !== 'bot01' && typeof window.leaveBot01Dash === 'function') {
+                window.leaveBot01Dash();
+            }
             if (viewName !== 'forecaster' && typeof window.leavePureKronosDash === 'function') {
                 window.leavePureKronosDash();
+            }
+            if (viewName !== 'bot09' && typeof window.leaveBot09Dash === 'function') {
+                window.leaveBot09Dash();
+            }
+            if (viewName !== 'bot10' && typeof window.leaveBot10Dash === 'function') {
+                window.leaveBot10Dash();
             }
 
             const target = document.getElementById(`view-${viewName}`);
@@ -121,10 +130,28 @@
             if (target) target.style.display = 'block';
             if (tab) tab.classList.add('active');
 
-            if (viewName === 'forecaster') {
+            if (viewName === 'bot01') {
+                setTimeout(() => {
+                    if (typeof window.enterBot01Dash === 'function') {
+                        window.enterBot01Dash();
+                    }
+                }, 30);
+            } else if (viewName === 'forecaster') {
                 setTimeout(() => {
                     if (typeof window.enterPureKronosDash === 'function') {
                         window.enterPureKronosDash();
+                    }
+                }, 30);
+            } else if (viewName === 'bot09') {
+                setTimeout(() => {
+                    if (typeof window.enterBot09Dash === 'function') {
+                        window.enterBot09Dash();
+                    }
+                }, 30);
+            } else if (viewName === 'bot10') {
+                setTimeout(() => {
+                    if (typeof window.enterBot10Dash === 'function') {
+                        window.enterBot10Dash();
                     }
                 }, 30);
             } else if (viewName === 'dashboard') {
@@ -1530,7 +1557,9 @@
             loadBotDashboard();
             loadLiveDashboard();
 
-            if (window._INITIAL_VIEW === 'scalper' || window.location.pathname.includes('/scalper') || window.location.hash === '#scalper') {
+            if (window._INITIAL_VIEW === 'bot01' || window.location.pathname.includes('/bot01') || window.location.hash === '#bot01') {
+                setTimeout(() => { switchAppView('bot01'); }, 100);
+            } else if (window._INITIAL_VIEW === 'scalper' || window.location.pathname.includes('/scalper') || window.location.hash === '#scalper') {
                 setTimeout(() => { switchAppView('scalper'); }, 100);
             } else if (window._INITIAL_VIEW === 'tiger' || window.location.pathname.includes('/tiger') || window.location.hash === '#tiger') {
                 setTimeout(() => { switchAppView('tiger'); }, 100);
