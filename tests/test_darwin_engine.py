@@ -852,3 +852,86 @@ def test_darwin_verified_crypto_allowlist_blocks_all_tradfi_and_unknown_tickers(
     st = daemon.get_live_state_vector("BTCUSDT")
     assert st is not None and len(st["state_vector"]) == 18
     assert daemon.get_live_state_vector("KORUUSDT") is None
+
+
+def test_darwin_sovereign_dispatch_bleeder_quarantine_honest_ev_and_controls(tmp_path):
+    """Verifies honest EV_net cap, bleeder auto-quarantine, Win-Lift proof, 10-bot zero-cannibalization, and NEON air-gap."""
+    import json
+    from flask import Flask
+    from src.quant.darwin.live_arena_daemon import DarwinLiveArenaDaemon
+    from webui.darwin_blueprint import create_darwin_blueprint
+
+    # Seed realistic live_audit_summary.json in tmp_path: BNBUSDT = proven winner, DOGEUSDT = chronic bleeder
+    audit_payload = {
+        "macro_trades": [
+            {"symbol": "BNBUSDT", "notional": "100", "gross_pnl": "2.5", "fee": "0.08", "net_pnl": "2.42", "exit_time": f"2026-12-01T0{i}:00:00Z"}
+            for i in range(1, 7)
+        ] + [
+            {"symbol": "DOGEUSDT", "notional": "100", "gross_pnl": "-2.0", "fee": "0.08", "net_pnl": "-2.08", "exit_time": f"2026-12-02T0{i}:00:00Z"}
+            for i in range(1, 5)
+        ],
+        "scalp_trades": [],
+    }
+    (tmp_path / "live_audit_summary.json").write_text(json.dumps(audit_payload), encoding="utf-8")
+
+    snap_file = str(tmp_path / "darwin_arena_state.json")
+    daemon = DarwinLiveArenaDaemon(state_path=snap_file, enforcement_mode="ENFORCE")
+    daemon.set_alpha_scorer(lambda sym, _vec, _cell: {"action": "ENTER_LONG", "predicted_value_pct": "0.0085"})
+
+    # 1. Golden asset ingest with extreme atr_pct=0.08 MUST stay <= 3.5% realistic EV_net (no +19.7% fantasy!)
+    daemon.ingest_golden_assets([{
+        "symbol": "BNBUSDT", "golden_score": "0.85", "side": "BUY",
+        "price": "600.0", "turnover_24h_usd": "200000000", "atr_pct": "0.0800",
+    }])
+    pt_bnb = daemon.router._latest_points.get(("BNBUSDT", RegimePlane.MICRO))
+    assert pt_bnb is not None and pt_bnb.ev_net_pct <= Decimal("0.0350")
+
+    # 2. Stream trending ticks for BTC, BNB, SOL, DOGE so they graduate into Arena & Ring
+    base_ms = 1_796_700_000_000
+    for i in range(60):
+        ts = base_ms + i * 20_000  # 20s cadence -> 20 minutes of real 1m bars
+        btc_p = Decimal("68000") + Decimal(i) * Decimal("22")
+        bnb_p = Decimal("600") + Decimal(i) * Decimal("0.35")
+        sol_p = Decimal("150") + Decimal(i) * Decimal("0.10")
+        doge_p = Decimal("0.20") + Decimal(i) * Decimal("0.0002")
+        batch = {
+            "BTCUSDT": {"s": "BTCUSDT", "b": str(btc_p), "B": "10", "a": str(btc_p + Decimal("0.1")), "A": "2", "u": i + 1},
+            "BNBUSDT": {"s": "BNBUSDT", "b": str(bnb_p), "B": "250", "a": str(bnb_p + Decimal("0.05")), "A": "50", "u": i + 1},
+            "SOLUSDT": {"s": "SOLUSDT", "b": str(sol_p), "B": "900", "a": str(sol_p + Decimal("0.01")), "A": "200", "u": i + 1},
+            "DOGEUSDT": {"s": "DOGEUSDT", "b": str(doge_p), "B": "300000", "a": str(doge_p + Decimal("0.00005")), "A": "80000", "u": i + 1},
+        }
+        daemon.ingest_book_ticker_batch(batch, now_ms=ts)
+    daemon.advance_bar_now()
+
+    # 3. Empirical Edge Memory auto-quarantines DOGEUSDT & proves positive Win-Rate Lift
+    assert daemon.edge_memory.is_quarantined("DOGEUSDT")[0] is True
+    assert daemon.edge_memory.is_quarantined("BNBUSDT")[0] is False
+    payload = daemon.build_dashboard_payload()
+    wl = payload["win_lift_proof"]
+    assert Decimal(wl["wr_lift_pct"]) > Decimal("0")
+    assert "DOGEUSDT" in wl["quarantined_symbols"]
+
+    # 4. Zero-Cannibalization between BOT-01_LIGHTNING and BOT-04_STORM_APEX (same TREND_MICRO group)
+    allocs = payload["fleet_allocations"]
+    assert len(allocs) == 10
+    assert allocs["BOT-05_NEON5"]["air_gapped"] is True and allocs["BOT-06_NEON6"]["air_gapped"] is True
+    b1_syms = set(allocs["BOT-01_LIGHTNING"]["symbols"])
+    b4_syms = set(allocs["BOT-04_STORM_APEX"]["symbols"])
+    assert "DOGEUSDT" not in b1_syms and "DOGEUSDT" not in b4_syms
+    assert b1_syms.isdisjoint(b4_syms)
+
+    # 5. Flask Command Center endpoints: allocations, per-bot mode (NEON locked ADVISORY), symbol Unban
+    app = Flask(
+        __name__,
+        template_folder=os.path.abspath("webui/templates"),
+        static_folder=os.path.abspath("webui/static"),
+    )
+    app.register_blueprint(create_darwin_blueprint(daemon=daemon, auto_start_ws=False))
+    client = app.test_client()
+
+    assert client.get("/api/darwin/allocations/BOT-01_LIGHTNING").status_code == 200
+    r_neon = client.post("/api/darwin/control/bot-mode", json={"bot_id": "BOT-05_NEON5", "mode": "ENFORCE"})
+    assert r_neon.status_code == 200 and r_neon.get_json()["mode"] == "ADVISORY"  # Air-gap enforced!
+
+    r_unban = client.post("/api/darwin/control/symbol", json={"symbol": "DOGEUSDT", "action": "UNBAN"})
+    assert r_unban.status_code == 200 and daemon.edge_memory.is_quarantined("DOGEUSDT")[0] is False

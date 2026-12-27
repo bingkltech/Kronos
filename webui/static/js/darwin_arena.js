@@ -4,18 +4,19 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-// ── HiDPI Lively 2D Regime Radar State ──────────────────────────────
 const radar = {
   slots: [],
   thresholds: { tau_x: '0.35', tau_y: '0.55' },
-  pos: new Map(),       // symbol -> { x, y, trail: [{x,y}] }
-  hover: null,          // { mx, my }
-  hoveredSlot: null,
+  pos: new Map(),
+  hover: null,
   w: 640,
-  h: 340,
+  h: 320,
   dpr: 1,
   lastFrame: 0,
 };
+
+let currentFilter = 'ALL';
+let latestDarwinData = null;
 
 const CELL_COLORS = {
   CELL_A_TREND:       { main: '#10b981', glow: 'rgba(16, 185, 129, 0.55)', label: 'TREND' },
@@ -29,7 +30,7 @@ function resizeRadarCanvas() {
   if (!canvas || !canvas.parentElement) return;
   const rect = canvas.parentElement.getBoundingClientRect();
   const w = Math.max(360, Math.floor(rect.width - 28));
-  const h = Math.max(280, Math.min(360, Math.floor(w * 0.52)));
+  const h = Math.max(280, Math.min(350, Math.floor(w * 0.50)));
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   radar.w = w;
   radar.h = h;
@@ -58,7 +59,6 @@ function drawRegimeGrid(now) {
   const mapX = (x) => padL + ((x + 1) / 2) * plotW;
   const mapY = (y) => (h - padB) - y * plotH;
 
-  // 1. Rich Midnight Radar Background
   const bg = ctx.createLinearGradient(0, 0, 0, h);
   bg.addColorStop(0, '#070c18');
   bg.addColorStop(1, '#0d1528');
@@ -70,7 +70,6 @@ function drawRegimeGrid(now) {
   const xPos = mapX(tx);
   const xMid = mapX(0);
 
-  // 2. Vibrant Gradient Regime Quadrants
   const fillCell = (x, y, cw, ch, cTop, cBot) => {
     const g = ctx.createLinearGradient(x, y, x, y + ch);
     g.addColorStop(0, cTop);
@@ -78,18 +77,13 @@ function drawRegimeGrid(now) {
     ctx.fillStyle = g;
     ctx.fillRect(x, y, cw, ch);
   };
-  // Cell C: Toxic Chop (top center)
   fillCell(xNeg, padT, xPos - xNeg, yCut - padT, 'rgba(239,68,68,0.28)', 'rgba(239,68,68,0.10)');
-  // Cell D: Vol Impulse (top left & right)
   fillCell(padL, padT, xNeg - padL, yCut - padT, 'rgba(245,158,11,0.24)', 'rgba(245,158,11,0.08)');
   fillCell(xPos, padT, (w - padR) - xPos, yCut - padT, 'rgba(245,158,11,0.24)', 'rgba(245,158,11,0.08)');
-  // Cell B: Range (bottom center)
   fillCell(xNeg, yCut, xPos - xNeg, (h - padB) - yCut, 'rgba(6,182,212,0.14)', 'rgba(6,182,212,0.26)');
-  // Cell A: Trend (bottom left & right)
   fillCell(padL, yCut, xNeg - padL, (h - padB) - yCut, 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.28)');
   fillCell(xPos, yCut, (w - padR) - xPos, (h - padB) - yCut, 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.28)');
 
-  // 3. Subtle Coordinate Grid
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)';
   ctx.lineWidth = 1;
   for (let gx = -1; gx <= 1; gx += 0.25) {
@@ -101,7 +95,6 @@ function drawRegimeGrid(now) {
     ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(w - padR, py); ctx.stroke();
   }
 
-  // 4. Crisp Threshold / Hysteresis Lines
   ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
   ctx.lineWidth = 1.25;
   ctx.setLineDash([5, 4]);
@@ -112,21 +105,17 @@ function drawRegimeGrid(now) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Center zero-trend line
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
   ctx.beginPath(); ctx.moveTo(xMid, padT); ctx.lineTo(xMid, h - padB); ctx.stroke();
-
-  // Plot border
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.30)';
   ctx.strokeRect(padL, padT, plotW, plotH);
 
-  // 5. Intuitive Zone & Axis Labels
   ctx.font = '700 10px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(252, 165, 165, 0.90)';
   ctx.fillText('CELL C · TOXIC CHOP', xMid, padT + 14);
   ctx.fillStyle = 'rgba(103, 232, 249, 0.92)';
-  ctx.fillText('CELL B · RANGE (HVN)', xMid, h - padB - 8);
+  ctx.fillText('CELL B · RANGE (HVN/SIGMA)', xMid, h - padB - 8);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(253, 224, 71, 0.90)';
@@ -140,7 +129,6 @@ function drawRegimeGrid(now) {
   ctx.fillStyle = 'rgba(110, 231, 183, 0.92)';
   ctx.fillText('CELL A · BULL TREND', w - padR - 8, h - padB - 8);
 
-  // Axis titles & ticks
   ctx.fillStyle = '#94a3b8';
   ctx.font = '600 9.5px JetBrains Mono, Consolas, monospace';
   ctx.textAlign = 'center';
@@ -154,16 +142,14 @@ function drawRegimeGrid(now) {
   ctx.translate(13, padT + plotH / 2);
   ctx.rotate(-Math.PI / 2);
   ctx.textAlign = 'center';
-  ctx.fillText('VOLATILITY y_t', 0, 0);
+  ctx.fillText('FRICTION / VOL y_t', 0, 0);
   ctx.restore();
 
-  // 6. Plot Assets with Smooth Lerp, Trails & Radar Pulse
-  const pulse = (Math.sin(now / 380) + 1) / 2; // 0..1 smooth pulse
+  const pulse = (Math.sin(now / 380) + 1) / 2;
   let nearest = null;
   let nearestDist = 18;
 
-  const slots = radar.slots || [];
-  slots.forEach((s) => {
+  (radar.slots || []).forEach((s) => {
     const txVal = Math.max(-1, Math.min(1, parseFloat(s.x_t || '0')));
     const tyVal = Math.max(0, Math.min(1, parseFloat(s.y_t || '0.5')));
     let p = radar.pos.get(s.symbol);
@@ -183,11 +169,14 @@ function drawRegimeGrid(now) {
 
     const px = mapX(p.x);
     const py = mapY(p.y);
-    const palette = CELL_COLORS[s.cell_micro] || { main: '#94a3b8', glow: 'rgba(148,163,184,0.4)' };
-    const isRing = s.stage === 'EXECUTION_RING';
+    const isBleeder = !!s.bleeder_quarantined;
+    const isGolden = !!s.is_golden;
+    const isRing = s.stage === 'EXECUTION_RING' && !isBleeder;
+    const palette = isBleeder
+      ? { main: '#ef4444', glow: 'rgba(239,68,68,0.35)' }
+      : (CELL_COLORS[s.cell_micro] || { main: '#94a3b8', glow: 'rgba(148,163,184,0.4)' });
 
-    // Motion trail
-    if (p.trail.length > 1) {
+    if (p.trail.length > 1 && !isBleeder) {
       ctx.beginPath();
       p.trail.forEach((pt, idx) => {
         const txp = mapX(pt.x), typ = mapY(pt.y);
@@ -200,7 +189,6 @@ function drawRegimeGrid(now) {
       ctx.stroke();
     }
 
-    // Pulsing Gold Radar Halo for Top-12 Execution Ring
     if (isRing) {
       ctx.beginPath();
       ctx.arc(px, py, 7 + pulse * 6, 0, Math.PI * 2);
@@ -209,37 +197,35 @@ function drawRegimeGrid(now) {
       ctx.stroke();
     }
 
-    // Glow + Crisp Dot
     ctx.save();
+    ctx.globalAlpha = isBleeder ? 0.42 : 1.0;
     ctx.shadowColor = palette.glow;
-    ctx.shadowBlur = isRing ? 12 : 5;
+    ctx.shadowBlur = isRing ? 12 : (isGolden ? 9 : 4);
     ctx.beginPath();
-    ctx.arc(px, py, isRing ? 5.5 : 3.6, 0, Math.PI * 2);
+    ctx.arc(px, py, isRing ? 5.5 : (isGolden ? 4.8 : 3.4), 0, Math.PI * 2);
     ctx.fillStyle = palette.main;
     ctx.fill();
     ctx.restore();
 
-    if (isRing) {
+    if (isRing || isGolden) {
       ctx.beginPath();
-      ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+      ctx.arc(px, py, isRing ? 5.5 : 4.8, 0, Math.PI * 2);
       ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = isRing ? 1.8 : 1.3;
       ctx.stroke();
 
-      // Crisp pill label
-      const lbl = s.symbol.replace('USDT', '');
-      ctx.font = '700 9.5px JetBrains Mono, Consolas, monospace';
+      const lbl = (isGolden ? '★' : '') + s.symbol.replace('USDT', '');
+      ctx.font = '700 9px JetBrains Mono, Consolas, monospace';
       ctx.textAlign = 'left';
       const tw = ctx.measureText(lbl).width;
       const lx = Math.min(w - padR - tw - 8, px + 8);
       const ly = Math.max(padT + 14, py - 4);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
       ctx.fillRect(lx - 3, ly - 9, tw + 6, 12);
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = isGolden ? '#fde047' : '#f8fafc';
       ctx.fillText(lbl, lx, ly);
     }
 
-    // Hover hit test
     if (radar.hover) {
       const dist = Math.hypot(radar.hover.mx - px, radar.hover.my - py);
       if (dist < nearestDist) {
@@ -249,7 +235,6 @@ function drawRegimeGrid(now) {
     }
   });
 
-  // 7. Interactive Crosshair & Tooltip Card
   if (nearest) {
     const { slot, px, py, palette } = nearest;
     ctx.strokeStyle = 'rgba(248, 250, 252, 0.35)';
@@ -261,16 +246,16 @@ function drawRegimeGrid(now) {
     ctx.setLineDash([]);
 
     const lines = [
-      `${slot.symbol}  [${slot.stage === 'EXECUTION_RING' ? 'TOP-12 RING' : slot.stage}]`,
-      `Cell: ${slot.cell_micro.replace('CELL_', '')}`,
-      `x_t: ${parseFloat(slot.x_t || 0).toFixed(3)}   y_t: ${parseFloat(slot.y_t || 0).toFixed(3)}`,
-      `EV_net: ${(parseFloat(slot.ev_net_pct || 0) * 100).toFixed(2)}%   Score: ${parseFloat(slot.opportunity_score || 0).toFixed(2)}`,
-      `Bots: ${(slot.assigned_bots || []).join(', ') || 'Observation'}`,
+      `${slot.is_golden ? '★ ' : ''}${slot.symbol} [${slot.bleeder_quarantined ? 'BLEEDER' : slot.stage}]`,
+      `Cell: ${slot.cell_micro.replace('CELL_', '')} · Basket: ${slot.basket || 'ALT'}`,
+      `x_t: ${parseFloat(slot.x_t || 0).toFixed(3)} · y_t: ${parseFloat(slot.y_t || 0).toFixed(3)} · EV: ${(parseFloat(slot.ev_net_pct || 0) * 100).toFixed(2)}%`,
+      `Edge WR: ${slot.edge_wr_pct}% (${slot.edge_trades || 0}t) · Mult: ${slot.edge_multiplier}x`,
+      `ALPHA: ${slot.alpha_action || '—'} (${(parseFloat(slot.alpha_value_pct || 0) * 100).toFixed(2)}%) · WinScore: ${slot.win_score}`,
     ];
-    const boxW = 196, boxH = 82;
+    const boxW = 248, boxH = 86;
     const bx = px + 14 + boxW > w - padR ? px - boxW - 14 : px + 14;
     const by = Math.max(padT + 4, Math.min(h - padB - boxH - 4, py - boxH / 2));
-    ctx.fillStyle = 'rgba(10, 16, 30, 0.94)';
+    ctx.fillStyle = 'rgba(10, 16, 30, 0.95)';
     ctx.fillRect(bx, by, boxW, boxH);
     ctx.strokeStyle = palette.main;
     ctx.lineWidth = 1.4;
@@ -278,7 +263,7 @@ function drawRegimeGrid(now) {
 
     ctx.textAlign = 'left';
     lines.forEach((ln, idx) => {
-      ctx.font = idx === 0 ? '700 10.5px Inter, sans-serif' : '500 9.5px JetBrains Mono, Consolas, monospace';
+      ctx.font = idx === 0 ? '700 10.5px Inter, sans-serif' : '500 9.2px JetBrains Mono, Consolas, monospace';
       ctx.fillStyle = idx === 0 ? '#f8fafc' : '#cbd5e1';
       ctx.fillText(ln, bx + 8, by + 16 + idx * 14);
     });
@@ -286,7 +271,6 @@ function drawRegimeGrid(now) {
 }
 
 function animateRadar(now) {
-  // Smooth 30 FPS cap (crisp, lively, low CPU)
   if (now - radar.lastFrame >= 33) {
     drawRegimeGrid(now);
     radar.lastFrame = now;
@@ -294,21 +278,94 @@ function animateRadar(now) {
   requestAnimationFrame(animateRadar);
 }
 
+function renderSlotsTable(slots) {
+  const tbody = document.getElementById('slots-tbody');
+  let filtered = slots || [];
+  if (currentFilter === 'RING') filtered = filtered.filter((s) => s.stage === 'EXECUTION_RING');
+  else if (currentFilter === 'GOLDEN') filtered = filtered.filter((s) => s.is_golden);
+  else if (currentFilter === 'BLEEDERS') filtered = filtered.filter((s) => s.bleeder_quarantined);
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="10" class="muted-cell">No assets match this filter yet.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.slice(0, 35).map((s) => {
+    const rowCls = s.bleeder_quarantined ? 'row-bleeder' : (s.stage === 'EXECUTION_RING' ? 'row-ring' : '');
+    const symLbl = `${s.is_golden ? '<span class="c-amber">&#9733;</span> ' : ''}<strong>${esc(s.symbol)}</strong>`;
+    const wrLbl = s.edge_trades > 0 ? `${esc(s.edge_wr_pct)}% <span style="color:#8b9bb8">(${s.edge_trades})</span>` : '—';
+    const alphaLbl = s.alpha_action && s.alpha_action !== 'OFFLINE' && s.alpha_action !== 'NO_VEC'
+      ? `${esc(s.alpha_action.replace('ENTER_', ''))} ${(parseFloat(s.alpha_value_pct || 0) * 100).toFixed(1)}%`
+      : '—';
+    const ctrlHtml = s.bleeder_quarantined
+      ? `<button class="act-btn unban" onclick="symbolAction('${esc(s.symbol)}','UNBAN')">Unban</button>`
+      : `<button class="act-btn pin" onclick="symbolAction('${esc(s.symbol)}','PIN')">${s.manual_status === 'PINNED' ? 'Pinned' : 'Pin'}</button>`
+        + `<button class="act-btn ban" onclick="symbolAction('${esc(s.symbol)}','BAN')">Ban</button>`;
+    return `
+      <tr class="${rowCls}">
+        <td>${symLbl}</td>
+        <td>${esc(s.stage)}</td>
+        <td>${esc(s.cell_micro.replace('CELL_', ''))}</td>
+        <td>${esc(s.x_t)}</td>
+        <td>${esc(s.y_t)}</td>
+        <td>${(parseFloat(s.ev_net_pct || '0') * 100).toFixed(2)}%</td>
+        <td>${wrLbl}</td>
+        <td>${alphaLbl}</td>
+        <td><strong>${esc(s.win_score ?? s.opportunity_score)}</strong></td>
+        <td>${ctrlHtml}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
 function renderDarwin(data) {
+  latestDarwinData = data;
   const wsEl = document.getElementById('dw-ws-pill');
-  wsEl.textContent = data.ws_connected ? 'WS: !ticker@arr LIVE (0 REST)' : 'WS: RECONNECTING';
+  wsEl.textContent = data.ws_connected ? 'WS: !bookTicker LIVE (0 REST)' : 'WS: RECONNECTING';
   wsEl.className = `pill ${data.ws_connected ? 'pill-green' : 'pill-red'}`;
 
   const modeEl = document.getElementById('dw-mode-pill');
   modeEl.textContent = `MODE: ${data.enforcement_mode}${data.enforcement_active ? ' (ACTIVE)' : ' (WARMING)'}`;
   modeEl.className = `pill ${data.enforcement_mode === 'ENFORCE' ? 'pill-green' : 'pill-amber'}`;
   document.getElementById('btn-toggle-mode').textContent =
-    data.enforcement_mode === 'ENFORCE' ? 'Switch to ADVISORY Mode' : 'Switch to ENFORCE Mode';
+    data.enforcement_mode === 'ENFORCE' ? 'Switch Global to ADVISORY' : 'Switch Global to ENFORCE';
+
+  const as = data.alpha_sync || {};
+  const alphaPill = document.getElementById('dw-alpha-pill');
+  alphaPill.textContent = as.scorer_active ? 'ALPHA 18D: LIVE SCORING' : (as.attached ? 'ALPHA 18D: ATTACHED' : 'ALPHA 18D: STANDBY');
+  alphaPill.className = `pill ${as.scorer_active ? 'pill-green' : 'pill-cyan'}`;
 
   const tide = (parseFloat(data.btc_tide_1m_pct || '0') * 100).toFixed(3);
   document.getElementById('dw-btc-pill').textContent = `BTC 1m Tide: ${tide}%`;
   document.getElementById('dw-frames-tag').textContent = `WS Frames: ${data.frames_received ?? 0}`;
 
+  // Empirical Win-Lift Proof Strip
+  const wl = data.win_lift_proof || {};
+  const wrLift = parseFloat(wl.wr_lift_pct || '0');
+  const expLift = parseFloat(wl.expectancy_lift_pct || '0');
+  document.getElementById('wl-wr-lift').textContent = `${wrLift >= 0 ? '+' : ''}${wrLift.toFixed(2)}%`;
+  document.getElementById('wl-wr-lift').className = wrLift >= 0 ? 'c-green' : 'c-red';
+  document.getElementById('wl-wr-detail').textContent = `Raw ${wl.all_wr_pct || '0'}% → Clean ${wl.darwin_clean_wr_pct || '0'}%`;
+
+  document.getElementById('wl-exp-lift').textContent = `${expLift >= 0 ? '+' : ''}${expLift.toFixed(3)}%`;
+  document.getElementById('wl-exp-lift').className = expLift >= 0 ? 'c-cyan' : 'c-red';
+  document.getElementById('wl-exp-detail').textContent = `Raw ${wl.all_expectancy_pct || '0'}% → Clean ${wl.darwin_clean_expectancy_pct || '0'}%`;
+
+  const qCount = (wl.quarantined_symbols || []).length;
+  document.getElementById('wl-bleeders').textContent = `${qCount} syms (${wl.blocked_bleeder_trades || 0}t)`;
+  document.getElementById('wl-avoided').textContent = `Avoided loss: ${wl.avoided_net_loss_pct || '0.00'}%`;
+
+  const gold = data.golden_assets || [];
+  document.getElementById('wl-golden').textContent = `${gold.length}`;
+  document.getElementById('wl-golden-syms').textContent = gold.length
+    ? gold.slice(0, 5).map((g) => g.symbol.replace('USDT', '')).join(', ')
+    : 'No Golden Wave alerts yet';
+
+  const em = data.edge_memory || {};
+  document.getElementById('wl-trades').textContent = `${wl.total_trades || 0} trades`;
+  document.getElementById('wl-sources').textContent = (em.sources_loaded || []).join(' · ') || 'No ledgers';
+
+  // Funnel counters
   const f = data.funnel || {};
   const cc = f.cell_counts || {};
   const sc = f.stage_counts || {};
@@ -323,49 +380,53 @@ function renderDarwin(data) {
   radar.slots = data.slots || [];
   if (data.regime_thresholds) radar.thresholds = data.regime_thresholds;
 
-  const bm = data.bot_routing || {};
-  document.getElementById('bot-matrix').innerHTML = Object.entries(bm).map(([bot, info]) => `
-    <div class="bot-row ${info.isolated ? 'isolated' : ''}">
-      <div>
-        <strong>${esc(bot)}</strong>
-        <div style="color:#8b9bb8;font-size:0.68rem;">Plane: ${esc(info.plane)} &middot; Habitat: ${esc((info.cells || []).join(', ') || 'AIR-GAPPED')}</div>
+  // Sovereign 10-Bot Fleet Asset Dispatch Cards
+  const allocs = data.fleet_allocations || {};
+  document.getElementById('bot-matrix').innerHTML = Object.values(allocs).map((b) => {
+    const modeBtn = b.air_gapped
+      ? `<span class="mode-mini iso">AWS LIVE AIR-GAPPED</span>`
+      : `<button class="mode-mini ${b.mode === 'ENFORCE' ? 'enf' : 'adv'}" onclick="toggleBotMode('${esc(b.bot_id)}','${b.mode === 'ENFORCE' ? 'ADVISORY' : 'ENFORCE'}')">${esc(b.mode)}</button>`;
+    const chips = b.air_gapped
+      ? `<span class="bot-sub">Read-only NEON telemetry fed to ALPHA; live AWS execution untouched.</span>`
+      : ((b.allocated || []).length
+          ? b.allocated.map((a) => `<span class="sym-chip ${a.is_golden ? 'gold' : ''}">${a.is_golden ? '★' : ''}${esc(a.symbol.replace('USDT', ''))}</span>`).join('')
+          : `<span class="bot-sub">Awaiting ${esc((b.cells || []).map((c) => c.replace('CELL_', '')).join('/'))} survivors</span>`);
+    return `
+      <div class="bot-row ${b.air_gapped ? 'isolated' : ''}">
+        <div class="bot-top">
+          <strong>${esc(b.label)}</strong>
+          ${modeBtn}
+        </div>
+        <div class="bot-sub">${esc(b.role)} &middot; ${esc(b.plane)}</div>
+        <div class="bot-syms">${chips}</div>
       </div>
-      <div class="bot-cands">${info.isolated ? 'LIVE AWS ONLY' : esc((info.candidates || []).join(', ') || 'Warming / Awaiting Cell')}</div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 
-  const tbody = document.getElementById('slots-tbody');
-  const slots = data.slots || [];
-  if (!slots.length) {
-    tbody.innerHTML = '<tr><td colspan="10" class="muted-cell">Awaiting live Binance !ticker@arr frames...</td></tr>';
-  } else {
-    tbody.innerHTML = slots.slice(0, 30).map((s) => `
-      <tr>
-        <td><strong>${esc(s.symbol)}</strong></td>
-        <td>${esc(s.stage)}</td>
-        <td>${esc(s.cell_micro.replace('CELL_', ''))}</td>
-        <td>${esc(s.x_t)}</td>
-        <td>${esc(s.y_t)}</td>
-        <td>${(parseFloat(s.ev_net_pct || '0') * 100).toFixed(2)}%</td>
-        <td>${esc(s.r_drag)}</td>
-        <td>${esc(s.opportunity_score)}</td>
-        <td>${esc(s.warmup_micro)}</td>
-        <td>${esc((s.assigned_bots || []).join(',')) || '—'}</td>
-      </tr>
-    `).join('');
-  }
+  renderSlotsTable(data.slots || []);
 
+  // Stream Guard & Proven Winners / Bleeders / Champions
   const sg = data.stream_guard || {};
   document.getElementById('dw-sg-zone').textContent = `ZONE: ${sg.zone || 'GREEN'}`;
   document.getElementById('sg-weight').textContent = `${sg.used_weight_1m ?? 0} / ${sg.weight_cap_1m ?? 2400}`;
   document.getElementById('sg-streams').textContent = `${sg.active_streams_count ?? 1} / ${sg.max_ws_streams ?? 1024}`;
   document.getElementById('sg-rdrag').textContent = `<= ${data.regime_thresholds?.max_r_drag || '0.30'}`;
 
+  const winners = em.top_proven_winners || [];
+  document.getElementById('winners-list').innerHTML = winners.length
+    ? winners.map((w) => `<div class="mini-row"><strong>${esc(w.symbol)}</strong><span class="c-green">${esc(w.win_rate_pct)}% WR · ${esc(w.edge_multiplier)}x</span></div>`).join('')
+    : '<div class="mini-row"><span style="color:#8b9bb8">Collecting settled trades...</span></div>';
+
+  const bleeders = em.quarantined_bleeders || [];
+  document.getElementById('bleeders-list').innerHTML = bleeders.length
+    ? bleeders.slice(0, 6).map((b) => `<div class="mini-row"><strong>${esc(b.symbol)}</strong><span class="c-red">${esc(b.win_rate_pct)}% · <button class="act-btn unban" onclick="symbolAction('${esc(b.symbol)}','UNBAN')">Unban</button></span></div>`).join('')
+    : '<div class="mini-row"><span style="color:#8b9bb8">No quarantined bleeders</span></div>';
+
   const champs = data.champions || {};
   document.getElementById('champ-list').innerHTML = Object.entries(champs).map(([k, v]) => `
     <div class="champ-item">
       <strong>${esc(k)}</strong>
-      <div style="color:#8b9bb8;">${esc(v.genome_id)} &middot; Kelly ${esc(v.kelly_fraction)} &middot; Promos ${esc(v.promotions)}</div>
+      <div style="color:#8b9bb8;">OOS ${esc(v.oos_fitness)} &middot; Kelly ${esc(v.kelly_fraction)} &middot; Promos ${esc(v.promotions)}</div>
     </div>
   `).join('');
 }
@@ -377,17 +438,58 @@ async function fetchDarwin() {
   } catch (_) {}
 }
 
+window.toggleBotMode = async function (botId, newMode) {
+  const res = await fetch('/api/darwin/control/bot-mode', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bot_id: botId, mode: newMode }),
+  });
+  const d = await res.json();
+  document.getElementById('dw-toast').textContent = res.ok
+    ? `${d.bot_id} mode -> ${d.mode}` : `Error: ${d.error}`;
+  await fetchDarwin();
+};
+
+window.symbolAction = async function (symbol, action) {
+  const res = await fetch('/api/darwin/control/symbol', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ symbol, action }),
+  });
+  const d = await res.json();
+  document.getElementById('dw-toast').textContent = res.ok
+    ? `${d.symbol} -> ${d.action} persisted.` : `Error: ${d.error}`;
+  await fetchDarwin();
+};
+
+document.getElementById('slot-filters').addEventListener('click', (e) => {
+  const btn = e.target.closest('.fpill');
+  if (!btn) return;
+  document.querySelectorAll('.fpill').forEach((el) => el.classList.remove('active'));
+  btn.classList.add('active');
+  currentFilter = btn.dataset.filter || 'ALL';
+  if (latestDarwinData) renderSlotsTable(latestDarwinData.slots || []);
+});
+
 document.getElementById('btn-toggle-mode').addEventListener('click', async () => {
   const res = await fetch('/api/darwin/control/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   const d = await res.json();
-  document.getElementById('dw-toast').textContent = res.ok ? `Mode updated -> ${d.enforcement_mode} (Active: ${d.enforcement_active})` : `Error: ${d.error}`;
+  document.getElementById('dw-toast').textContent = res.ok ? `Global mode -> ${d.enforcement_mode} (Active: ${d.enforcement_active})` : `Error: ${d.error}`;
   await fetchDarwin();
 });
 
 document.getElementById('btn-advance-bar').addEventListener('click', async () => {
   const res = await fetch('/api/darwin/control/advance', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   const d = await res.json();
-  document.getElementById('dw-toast').textContent = res.ok ? `Bar advanced: ${(d.swaps || []).length} swap(s), ${(d.ws_frames || []).length} WS frame(s).` : `Error: ${d.error}`;
+  document.getElementById('dw-toast').textContent = res.ok ? `Ring rebalanced: ${(d.swaps || []).length} swap(s), ${(d.ws_frames || []).length} WS frame(s).` : `Error: ${d.error}`;
+  await fetchDarwin();
+});
+
+document.getElementById('btn-calibrate-evo').addEventListener('click', async () => {
+  document.getElementById('dw-toast').textContent = 'Running PC-only Purged Walk-Forward MAP-Elites calibration...';
+  const res = await fetch('/api/darwin/control/calibrate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  const d = await res.json();
+  document.getElementById('dw-toast').textContent = d.ok
+    ? `MAP-Elites calibrated on ${d.samples_used} settled trades -> ${d.promotions} champion promotion(s).`
+    : `Calibration notice: ${d.reason || d.error}`;
   await fetchDarwin();
 });
 

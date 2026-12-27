@@ -66,6 +66,37 @@ class AlphaDashboardRuntime:
         if auto_start_worker:
             self.ai_router.warm_ollama_async()
             self.worker.start()
+        if self.darwin_daemon is not None and hasattr(self.darwin_daemon, "set_alpha_scorer"):
+            self.darwin_daemon.set_alpha_scorer(self.score_darwin_symbol)
+
+    def score_darwin_symbol(self, symbol: str, state_vector: list, cell_str: str) -> Dict[str, Any]:
+        """Real-time 18D ALPHA Brain Policy+Value scorer invoked by Darwin before Ring allocation."""
+        from src.quant.alpha.schemas import AlphaStateTensor
+        from src.quant.darwin.models import RegimeCell, RegimePlane
+
+        _, champ_net = self.arena.get_active_champion()
+        try:
+            cell = RegimeCell(cell_str)
+        except Exception:
+            cell = RegimeCell.CELL_C_TOXIC_CHOP
+        vec = list(state_vector)
+        st = AlphaStateTensor(
+            symbol=symbol.upper(),
+            timestamp_ms=0,
+            plane=RegimePlane.MICRO,
+            liquidity_tier="TIER1_MAJOR" if symbol.upper() in ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT") else "TIER2_MID",
+            obi=vec[0], cvd_z_tanh=vec[1], stoikov_skew_tanh=vec[2],
+            atr_ratio_norm=vec[3], jump_ratio=vec[4], spread_bps_norm=vec[5], depth_thinness=vec[6],
+            x_t=vec[7], y_t=vec[8], cell=cell,
+            pos_direction=vec[13], unrealized_pnl_atr=vec[14], bars_held_norm=vec[15],
+            r_drag_norm=vec[16], btc_tide_1m_tanh=vec[17],
+        )
+        inf = champ_net.predict(st, deterministic=True)
+        return {
+            "action": inf.action.name,
+            "predicted_value_pct": str(inf.predicted_value_pct),
+            "policy_entropy": str(inf.policy_entropy),
+        }
 
     def build_state_payload(self) -> Dict[str, Any]:
         champ_manifest, _ = self.arena.get_active_champion()

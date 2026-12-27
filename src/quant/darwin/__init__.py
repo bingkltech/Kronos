@@ -57,6 +57,10 @@ from src.quant.darwin.live_arena_daemon import (
     DarwinFileSnapshotRouter,
     DarwinLiveArenaDaemon,
 )
+from src.quant.darwin.edge_memory import (
+    DarwinEmpiricalEdgeMemory,
+    SymbolEdgeProfile,
+)
 
 __all__ = [
     "ArenaConfig",
@@ -68,12 +72,14 @@ __all__ = [
     "DarwinAuditLogger",
     "DarwinCellBRegimeFilter",
     "DarwinCompositeRegimeFilter",
+    "DarwinEmpiricalEdgeMemory",
     "DarwinEvolutionEngine",
     "DarwinFileSnapshotRouter",
     "DarwinHabitatRouter",
     "DarwinLiveArenaDaemon",
     "DarwinMasterConfig",
     "DarwinUniverseRotator",
+    "SymbolEdgeProfile",
     "EvolutionConfig",
     "FitnessReport",
     "GenomeArchive",

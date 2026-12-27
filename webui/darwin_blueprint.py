@@ -34,6 +34,11 @@ def create_darwin_blueprint(
     def api_darwin_state():
         return jsonify(dm.build_dashboard_payload())
 
+    @bp.route("/api/darwin/allocations/<bot_id>", methods=["GET"])
+    def api_darwin_bot_allocations(bot_id: str):
+        limit = request.args.get("limit", default=5, type=int)
+        return jsonify(dm.get_allocated_assets(bot_id, limit=max(1, min(12, limit))))
+
     @bp.route("/api/darwin/control/mode", methods=["POST"])
     def api_darwin_mode():
         payload = request.get_json(silent=True) or {}
@@ -44,6 +49,39 @@ def create_darwin_blueprint(
             return jsonify({"ok": True, "enforcement_mode": updated, "enforcement_active": dm.should_enforce()})
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
+
+    @bp.route("/api/darwin/control/bot-mode", methods=["POST"])
+    def api_darwin_bot_mode():
+        payload = request.get_json(silent=True) or {}
+        bot_id = str(payload.get("bot_id") or "").strip().upper()
+        mode = str(payload.get("mode") or "").strip().upper()
+        if not bot_id or mode not in ("ENFORCE", "ADVISORY"):
+            return jsonify({"error": "bot_id and mode (ENFORCE|ADVISORY) are required"}), 400
+        try:
+            applied = dm.set_bot_enforcement_mode(bot_id, mode)
+            dm.persist_snapshot()
+            return jsonify({"ok": True, "bot_id": bot_id, "mode": applied})
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+    @bp.route("/api/darwin/control/symbol", methods=["POST"])
+    def api_darwin_symbol_control():
+        payload = request.get_json(silent=True) or {}
+        symbol = str(payload.get("symbol") or "").strip().upper()
+        action = str(payload.get("action") or "").strip().upper()
+        try:
+            res = dm.set_symbol_control(symbol, action)
+            return jsonify({"ok": True, **res})
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+    @bp.route("/api/darwin/control/calibrate", methods=["POST"])
+    def api_darwin_calibrate():
+        try:
+            res = dm.run_map_elites_calibration()
+            return jsonify(res)
+        except RuntimeError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 403
 
     @bp.route("/api/darwin/control/advance", methods=["POST"])
     def api_darwin_advance():

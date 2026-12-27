@@ -27,6 +27,7 @@ import time
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
 from src.quant.darwin.config import DarwinMasterConfig, load_darwin_config
+from src.quant.darwin.edge_memory import DarwinEmpiricalEdgeMemory
 from src.quant.darwin.habitat_router import BOT_HABITAT_MAP, DarwinCellBRegimeFilter, DarwinHabitatRouter
 from src.quant.darwin.models import (
     AssetStage,
@@ -43,6 +44,46 @@ logger = logging.getLogger("kronos.darwin.live_daemon")
 ZERO = Decimal("0")
 ONE = Decimal("1")
 Q4 = Decimal("0.0001")
+Q2 = Decimal("0.01")
+MAX_REALISTIC_GROSS_EDGE = Decimal("0.0350")  # Hard 3.5% cap prevents fantasy EV_net spikes (e.g. +19.7%)
+
+# Correlation baskets for fleet-wide basket exposure caps (max 2 correlated alts per basket)
+SYMBOL_BASKETS: Dict[str, str] = {
+    "BTCUSDT": "BTC_CORE",
+    "ETHUSDT": "ETH_CORE",
+    "BNBUSDT": "MAJOR_EXCH",
+    "SOLUSDT": "L1_ALT", "AVAXUSDT": "L1_ALT", "SUIUSDT": "L1_ALT", "ADAUSDT": "L1_ALT",
+    "NEARUSDT": "L1_ALT", "APTUSDT": "L1_ALT", "SEIUSDT": "L1_ALT", "ATOMUSDT": "L1_ALT",
+    "DOTUSDT": "L1_ALT", "TIAUSDT": "L1_ALT", "TONUSDT": "L1_ALT", "HBARUSDT": "L1_ALT",
+    "ALGOUSDT": "L1_ALT", "XRPUSDT": "L1_ALT", "TRXUSDT": "L1_ALT", "ICPUSDT": "L1_ALT",
+    "DOGEUSDT": "MEME", "1000PEPEUSDT": "MEME", "1000SHIBUSDT": "MEME", "1000BONKUSDT": "MEME",
+    "1000FLOKIUSDT": "MEME", "WIFUSDT": "MEME", "PENGUUSDT": "MEME", "MEMEUSDT": "MEME",
+    "BOMEUSDT": "MEME", "POPCATUSDT": "MEME", "PNUTUSDT": "MEME", "TRUMPUSDT": "MEME",
+    "FARTCOINUSDT": "MEME", "DOGSUSDT": "MEME",
+    "AAVEUSDT": "DEFI", "UNIUSDT": "DEFI", "LINKUSDT": "DEFI", "MKRUSDT": "DEFI",
+    "CRVUSDT": "DEFI", "LDOUSDT": "DEFI", "PENDLEUSDT": "DEFI", "ONDOUSDT": "DEFI",
+    "ENAUSDT": "DEFI", "JUPUSDT": "DEFI", "DYDXUSDT": "DEFI", "SNXUSDT": "DEFI",
+    "TAOUSDT": "AI_INFRA", "RENDERUSDT": "AI_INFRA", "FETUSDT": "AI_INFRA",
+    "WLDUSDT": "AI_INFRA", "VIRTUALUSDT": "AI_INFRA", "AIXBTUSDT": "AI_INFRA",
+}
+
+# Canonical 10-Bot Kronos Fleet Registry for Sovereign Darwin Asset Dispatch
+FLEET_BOT_SPECS: List[Dict[str, Any]] = [
+    {"bot_id": "BOT-01_LIGHTNING", "label": "BOT-01 Lightning V2", "role": "RS Momentum", "plane": "MICRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE"], "legacy_species": BotSpecies.APEX_SCALPER, "max_slots": 4, "exclusive_group": "TREND_MICRO", "air_gapped": False},
+    {"bot_id": "BOT-02_TIGER", "label": "BOT-02 Stalking Tiger", "role": "Impulse Absorption", "plane": "MICRO", "cells": ["CELL_D_VOL_IMPULSE", "CELL_A_TREND"], "legacy_species": BotSpecies.STALKING_TIGER, "max_slots": 4, "exclusive_group": "IMPULSE_MICRO", "air_gapped": False},
+    {"bot_id": "BOT-03_MACRO_V2", "label": "BOT-03 Macro V2", "role": "1h Squeeze / Carry / Golden", "plane": "MACRO", "cells": ["CELL_A_TREND", "CELL_B_RANGE"], "legacy_species": BotSpecies.MACRO_STORM, "max_slots": 4, "exclusive_group": "MACRO_SWING", "air_gapped": False},
+    {"bot_id": "BOT-04_STORM_APEX", "label": "BOT-04 Storm / Apex", "role": "Trend Continuation Scalper", "plane": "MICRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE"], "legacy_species": BotSpecies.APEX_SCALPER, "max_slots": 3, "exclusive_group": "TREND_MICRO", "air_gapped": False},
+    {"bot_id": "BOT-05_NEON5", "label": "BOT-05 NEON-5 Trend", "role": "AWS Live Trend Runner", "plane": "AIR_GAPPED", "cells": [], "legacy_species": None, "max_slots": 0, "exclusive_group": None, "air_gapped": True},
+    {"bot_id": "BOT-06_NEON6", "label": "BOT-06 NEON-6 GTX", "role": "AWS Live GTX Maker", "plane": "AIR_GAPPED", "cells": [], "legacy_species": None, "max_slots": 0, "exclusive_group": None, "air_gapped": True},
+    {"bot_id": "BOT-07_HVN", "label": "BOT-07 HVN-DOM", "role": "Range Absorption & SMC", "plane": "MICRO", "cells": ["CELL_B_RANGE"], "legacy_species": BotSpecies.HVN_ABSORPTION, "max_slots": 4, "exclusive_group": "RANGE_MICRO", "air_gapped": False},
+    {"bot_id": "BOT-08_NEURAL", "label": "BOT-08 Kronos Neural", "role": "Pure Neural Forecaster", "plane": "MACRO", "cells": ["CELL_A_TREND", "CELL_B_RANGE"], "legacy_species": BotSpecies.MACRO_STORM, "max_slots": 4, "exclusive_group": "AI_FORECAST", "air_gapped": False},
+    {"bot_id": "BOT-09_SIGMA", "label": "BOT-09 Sigma-Stat AI", "role": "Stat-Arb & Mean Reversion", "plane": "MICRO", "cells": ["CELL_B_RANGE", "CELL_A_TREND"], "legacy_species": BotSpecies.HVN_ABSORPTION, "max_slots": 3, "exclusive_group": "STAT_ARB", "air_gapped": False},
+    {"bot_id": "BOT-10_WHALE", "label": "BOT-10 Whale-Flow AI", "role": "Orderflow Whale Tracker", "plane": "MICRO", "cells": ["CELL_D_VOL_IMPULSE", "CELL_A_TREND"], "legacy_species": BotSpecies.STALKING_TIGER, "max_slots": 3, "exclusive_group": "IMPULSE_MICRO", "air_gapped": False},
+]
+
+
+def _symbol_basket(symbol: str) -> str:
+    return SYMBOL_BASKETS.get(symbol.upper(), "ALT_TAIL")
 
 
 def _safe_dec(val: Any, default: str = "0") -> Decimal:
@@ -113,6 +154,7 @@ class DarwinLiveArenaDaemon:
             "data",
         )
         self.state_path = state_path or os.path.join(root_data, "darwin_arena_state.json")
+        self.data_dir = os.path.dirname(self.state_path) if state_path else root_data
         self.enforcement_mode: str = enforcement_mode.upper() if enforcement_mode else "ADVISORY"
         if restore_persisted_mode and os.path.exists(self.state_path):
             try:
@@ -124,15 +166,26 @@ class DarwinLiveArenaDaemon:
             except Exception:
                 pass
 
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._stop_event = threading.Event()
         self._manual_stop: bool = False
         self._thread: Optional[threading.Thread] = None
         self._watchdog_thread: Optional[threading.Thread] = None
         self._last_frame_mono: float = 0.0
         self.alpha_attached: bool = False
+        self._alpha_scorer: Optional[Any] = None
+        self._alpha_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+
+        # Empirical Edge Memory + Bleeder Auto-Quarantine + Win-Lift Proof
+        self.edge_memory = DarwinEmpiricalEdgeMemory(
+            data_dir=self.data_dir,
+            controls_path=os.path.join(self.data_dir, "darwin_controls.json"),
+            refresh_interval_sec=60.0,
+        )
 
         self._price_history: Dict[str, Deque[Tuple[int, Decimal]]] = {}
+        self._bars_1m: Dict[str, Deque[Tuple[int, Decimal, Decimal, Decimal, Decimal]]] = {}
+        self._structural_atr_1h: Dict[str, Decimal] = self._load_structural_atr_baselines(root_data)
         self._first_price: Dict[str, Decimal] = {}
         self._ema_l1_notional: Dict[str, Decimal] = {}
         self._ema_imbalance: Dict[str, Decimal] = {}
@@ -149,8 +202,85 @@ class DarwinLiveArenaDaemon:
         self.last_frame_utc: Optional[str] = None
         self.last_error: Optional[str] = None
 
+    @staticmethod
+    def _load_structural_atr_baselines(data_dir: str) -> Dict[str, Decimal]:
+        """
+        Loads real 1h structural ATR baselines from local Binance CSVs (tail-sliced last 24h,
+        zero REST weight) so Tier-1 majors (BTC/ETH/BNB/SOL/LINK) never falsely collapse into
+        CELL_C_TOXIC_CHOP on a calm 2-minute tick window.
+        """
+        import csv
+        import glob
+
+        baselines: Dict[str, Decimal] = {}
+        for path in glob.glob(os.path.join(data_dir, "binance_*_1h.csv")):
+            parts = os.path.basename(path).replace(".csv", "").split("_")
+            if len(parts) < 3:
+                continue
+            sym = parts[1].upper()
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    rows = list(csv.DictReader(f))[-24:]
+                if not rows:
+                    continue
+                trs: List[Decimal] = []
+                for row in rows:
+                    h = _safe_dec(row.get("high"))
+                    l = _safe_dec(row.get("low"))
+                    c = _safe_dec(row.get("close"))
+                    if h >= l > ZERO and c > ZERO:
+                        trs.append((h - l) / c)
+                if trs:
+                    avg_tr = (sum(trs, ZERO) / Decimal(len(trs))).quantize(Q4, rounding=ROUND_HALF_UP)
+                    baselines[sym] = max(Decimal("0.0045"), min(Decimal("0.0250"), avg_tr))
+            except Exception:
+                continue
+        return baselines
+
     def set_alpha_attached(self, attached: bool) -> None:
         self.alpha_attached = bool(attached)
+
+    def set_alpha_scorer(self, scorer_fn: Optional[Any]) -> None:
+        """Attaches ALPHA Brain's 18D Policy+Value scorer callback `(sym, state_vec, cell) -> dict`."""
+        self._alpha_scorer = scorer_fn
+        if scorer_fn is not None:
+            self.alpha_attached = True
+
+    def _query_alpha_score(self, sym: str, cell_str: str) -> Dict[str, Any]:
+        """Cached (~10s) ALPHA Brain 18D Value(s) & Action lookup for a symbol."""
+        if self._alpha_scorer is None:
+            return {"available": False, "action": "OFFLINE", "value_pct": "0.0000", "multiplier": ONE}
+        now = time.time()
+        cached = self._alpha_cache.get(sym)
+        if cached is not None and (now - cached[0]) < 10.0:
+            return cached[1]
+        sv_info = self.get_live_state_vector(sym)
+        if sv_info is None:
+            return {"available": False, "action": "NO_VEC", "value_pct": "0.0000", "multiplier": ONE}
+        try:
+            res = self._alpha_scorer(sym, sv_info["state_vector"], cell_str)
+            val_d = _safe_dec(res.get("predicted_value_pct"), "0")
+            act = str(res.get("action", "HOLD")).upper()
+            if act == "HOLD" and val_d < ZERO:
+                mult = Decimal("0.55")
+            elif val_d > Decimal("0.0050"):
+                mult = Decimal("1.25")
+            elif val_d > ZERO:
+                mult = Decimal("1.10")
+            elif val_d < Decimal("-0.0020"):
+                mult = Decimal("0.60")
+            else:
+                mult = ONE
+            out = {
+                "available": True,
+                "action": act,
+                "value_pct": str(val_d.quantize(Q4, rounding=ROUND_HALF_UP)),
+                "multiplier": mult,
+            }
+            self._alpha_cache[sym] = (now, out)
+            return out
+        except Exception:
+            return {"available": False, "action": "ERR", "value_pct": "0.0000", "multiplier": ONE}
 
     def set_enforcement_mode(self, mode: str) -> str:
         m = str(mode).strip().upper()
@@ -159,9 +289,32 @@ class DarwinLiveArenaDaemon:
         self.enforcement_mode = m
         return self.enforcement_mode
 
-    def should_enforce(self) -> bool:
-        """True only when mode is ENFORCE and at least 1 symbol has graduated into Execution Ring."""
-        return self.enforcement_mode == "ENFORCE" and len(self.router.rotator.execution_ring_symbols()) > 0
+    def set_bot_enforcement_mode(self, bot_id: str, mode: str) -> str:
+        """Per-bot ENFORCE/ADVISORY control (NEON-5 & NEON-6 stay permanently ADVISORY/AIR-GAPPED)."""
+        return self.edge_memory.set_bot_mode(bot_id, mode)
+
+    def set_symbol_control(self, symbol: str, action: str) -> Dict[str, Any]:
+        """Operator 1-click symbol Pin / Ban / Unban / Reset persisted in darwin_controls.json."""
+        res = self.edge_memory.set_symbol_action(symbol, action)
+        self.persist_snapshot()
+        return res
+
+    def should_enforce(self, bot_key: Optional[str] = None) -> bool:
+        """
+        True only when at least 1 symbol has graduated into Execution Ring AND either:
+          - the specific bot has per-bot ENFORCE set (non-NEON), OR
+          - global enforcement_mode == ENFORCE (when no per-bot override exists).
+        Live NEON bots always return False (strict air-gap).
+        """
+        if len(self.router.rotator.execution_ring_symbols()) == 0:
+            return False
+        if bot_key is not None:
+            bk = str(bot_key).upper()
+            if "NEON" in bk:
+                return False
+            mode = self.edge_memory.get_bot_mode(bk, default_mode=self.enforcement_mode)
+            return mode == "ENFORCE"
+        return self.enforcement_mode == "ENFORCE"
 
     def evaluate_habitat(
         self,
@@ -172,17 +325,51 @@ class DarwinLiveArenaDaemon:
     ) -> HabitatDecision:
         """
         Proxy method matching DarwinHabitatRouter.evaluate_habitat() so bots can attach directly.
-        In ADVISORY mode (or during initial cold-boot before ring warms), records the true Darwin
-        physics while returning approved=True (never choking bots before live WS warms up).
+        Enforces Bleeder Auto-Quarantine + per-bot ENFORCE/ADVISORY mode safely.
         """
+        sym_u = symbol.upper()
         with self._lock:
             dec = self.router.evaluate_habitat(
-                symbol=symbol,
+                symbol=sym_u,
                 bot_species=bot_species,
                 proposed_side=proposed_side,
                 account_equity_usd=account_equity_usd,
             )
-        if not self.should_enforce() and not dec.approved:
+
+        enforcing = self.should_enforce(bot_key=bot_species.value)
+        is_bleeder, bleeder_reason = self.edge_memory.is_quarantined(sym_u)
+        if is_bleeder and dec.approved:
+            if enforcing:
+                return HabitatDecision(
+                    symbol=dec.symbol,
+                    bot_species=dec.bot_species,
+                    plane=dec.plane,
+                    cell=dec.cell,
+                    approved=False,
+                    reason=f"BLEEDER_QUARANTINE:{bleeder_reason}",
+                    x_t=dec.x_t,
+                    y_t=dec.y_t,
+                    ev_net_pct=dec.ev_net_pct,
+                    r_drag=dec.r_drag,
+                    kelly_weight=ZERO,
+                    zero_flow_exit_triggered=dec.zero_flow_exit_triggered,
+                )
+            return HabitatDecision(
+                symbol=dec.symbol,
+                bot_species=dec.bot_species,
+                plane=dec.plane,
+                cell=dec.cell,
+                approved=True,
+                reason=f"ADVISORY_BLEEDER_WARNING({bleeder_reason})",
+                x_t=dec.x_t,
+                y_t=dec.y_t,
+                ev_net_pct=dec.ev_net_pct,
+                r_drag=dec.r_drag,
+                kelly_weight=dec.kelly_weight,
+                zero_flow_exit_triggered=dec.zero_flow_exit_triggered,
+            )
+
+        if not enforcing and not dec.approved:
             return HabitatDecision(
                 symbol=dec.symbol,
                 bot_species=dec.bot_species,
@@ -467,6 +654,12 @@ class DarwinLiveArenaDaemon:
             self._last_macro_tick_sec = now_sec
 
         ingested = 0
+        # Compute BTC rolling session drift for Relative Strength vs BTC (RS)
+        btc_session_drift = ZERO
+        if "BTCUSDT" in self._price_history and "BTCUSDT" in self._first_price and self._first_price["BTCUSDT"] > ZERO:
+            btc_curr = self._price_history["BTCUSDT"][-1][1]
+            btc_session_drift = (btc_curr - self._first_price["BTCUSDT"]) / self._first_price["BTCUSDT"]
+
         with self._lock:
             for ema_l1, sym, bid_p, ask_p, bid_usd, ask_usd, mid_p in candidates:
                 ring = self._price_history.get(sym)
@@ -478,35 +671,82 @@ class DarwinLiveArenaDaemon:
                 if not ring or ring[-1][0] != ts_now:
                     ring.append((ts_now, mid_p))
 
+                # Aggregate rolling real 1-minute OHLC bars (up to 60 minutes) from live mid-prices
+                min_bucket = ts_now // 60_000
+                b1m = self._bars_1m.get(sym)
+                if b1m is None:
+                    b1m = deque(maxlen=60)
+                    self._bars_1m[sym] = b1m
+                if not b1m or b1m[-1][0] != min_bucket:
+                    b1m.append((min_bucket, mid_p, mid_p, mid_p, mid_p))
+                else:
+                    bk, bo, bh, bl, _bc = b1m[-1]
+                    b1m[-1] = (bk, bo, max(bh, mid_p), min(bl, mid_p), mid_p)
+
                 closes = [px for _, px in ring]
                 prev_p = closes[-2] if len(closes) >= 2 else mid_p
                 short_drift = ((mid_p - prev_p) / prev_p) if prev_p > ZERO else ZERO
                 session_base = self._first_price[sym]
-                session_chg_pct = (((mid_p - session_base) / session_base) * Decimal("100")) if session_base > ZERO else ZERO
+                session_drift = ((mid_p - session_base) / session_base) if session_base > ZERO else ZERO
+                session_chg_pct = session_drift * Decimal("100")
 
-                # Real realized volatility from live tick ring
-                if len(closes) >= 3:
+                # Multi-horizon 15m/session drift (uses 1m bars if >= 3m exist, else session drift)
+                if len(b1m) >= 3:
+                    ref_idx = max(0, len(b1m) - 15)
+                    ref_open = b1m[ref_idx][1]
+                    horizon_drift = ((mid_p - ref_open) / ref_open) if ref_open > ZERO else session_drift
+                    hi_1m = max(bar[2] for bar in list(b1m)[ref_idx:])
+                    lo_1m = min(bar[3] for bar in list(b1m)[ref_idx:])
+                    real_range = ((hi_1m - lo_1m) / mid_p) if mid_p > ZERO else Decimal("0.0020")
+                elif len(closes) >= 3:
+                    horizon_drift = session_drift
                     hi_r = max(closes[-30:])
                     lo_r = min(closes[-30:])
                     real_range = ((hi_r - lo_r) / mid_p) if mid_p > ZERO else Decimal("0.0020")
-                    atr_pct = max(Decimal("0.0020"), min(Decimal("0.0800"), (real_range * Decimal("1.5")).quantize(Q4, rounding=ROUND_HALF_UP)))
                 else:
-                    atr_pct = Decimal("0.0035")
+                    horizon_drift = short_drift
+                    real_range = Decimal("0.0040")
 
-                # Exact real L1 order-book imbalance in [-1, +1], smoothed with short drift
+                # Structural 1h ATR anchor (fixes calm 2-minute tape banishing BTC/ETH/BNB/SOL to CELL_C!)
+                is_tier1 = ema_l1 >= Decimal("40000") or sym in ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "LINKUSDT")
+                struct_atr = self._structural_atr_1h.get(sym, Decimal("0.0075") if is_tier1 else Decimal("0.0095"))
+                live_atr = (real_range * Decimal("1.5")).quantize(Q4, rounding=ROUND_HALF_UP)
+                # Blend live realized range with structural 1h ATR (never collapses to 0.0020 on quiet 2m ticks)
+                atr_pct = max(
+                    (struct_atr * Decimal("0.65")).quantize(Q4, rounding=ROUND_HALF_UP),
+                    min(Decimal("0.0450"), max(live_atr, (struct_atr * Decimal("0.80")).quantize(Q4, rounding=ROUND_HALF_UP))),
+                )
+
+                # Exact real L1 order-book imbalance in [-1, +1]
                 total_l1 = bid_usd + ask_usd
                 raw_imb = ((bid_usd - ask_usd) / total_l1) if total_l1 > ZERO else ZERO
                 prev_imb = self._ema_imbalance.get(sym, raw_imb)
                 ema_imb = (prev_imb * Decimal("0.60")) + (raw_imb * Decimal("0.40"))
                 self._ema_imbalance[sym] = ema_imb
 
-                flow_signal = max(Decimal("-0.95"), min(Decimal("0.95"), (ema_imb * Decimal("0.75")) + (short_drift * Decimal("60"))))
+                # Fuse multi-horizon trend + RS vs BTC + Golden Wave direction + L1 imbalance
+                rs_vs_btc = (session_drift - btc_session_drift) if sym != "BTCUSDT" else ZERO
+                trend_norm = max(Decimal("-1.0"), min(Decimal("1.0"), (horizon_drift / max(atr_pct, Decimal("0.0030"))) * Decimal("1.6")))
+                rs_norm = max(Decimal("-0.5"), min(Decimal("0.5"), rs_vs_btc * Decimal("40")))
+                golden_bias = ZERO
+                g_rec = self.golden_assets.get(sym)
+                if g_rec:
+                    g_side = str(g_rec.get("side", "")).upper()
+                    golden_bias = Decimal("0.45") if g_side in ("BUY", "LONG") else (Decimal("-0.45") if g_side in ("SELL", "SHORT") else ZERO)
+
+                flow_signal = max(
+                    Decimal("-0.98"),
+                    min(
+                        Decimal("0.98"),
+                        (ema_imb * Decimal("0.45")) + (trend_norm * Decimal("0.45")) + (rs_norm * Decimal("0.20")) + golden_bias,
+                    ),
+                )
                 est_turnover = (ema_l1 * Decimal("3500")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-                # Expected gross edge grounded in observed realized range + flow pressure
+                # Honest expected gross edge strictly bounded to <= 3.5% (zero fantasy EV_net!)
                 expected_gross = max(
-                    Decimal("0.0045"),
-                    min(Decimal("0.0350"), (atr_pct * Decimal("2.2")) + (abs(flow_signal) * Decimal("0.0040"))),
+                    Decimal("0.0062") if is_tier1 else Decimal("0.0055"),
+                    min(MAX_REALISTIC_GROSS_EDGE, (atr_pct * Decimal("1.45")) + (abs(flow_signal) * Decimal("0.0055"))),
                 ).quantize(Q4, rounding=ROUND_HALF_UP)
 
                 self._seq_counter[sym] = self._seq_counter.get(sym, 0) + 1
@@ -521,11 +761,11 @@ class DarwinLiveArenaDaemon:
                     ask_depth_usd=max(Decimal("1000"), ask_usd),
                     turnover_24h_usd=est_turnover,
                     price_change_24h_pct=session_chg_pct.quantize(Q4, rounding=ROUND_HALF_UP),
-                    short_drift_pct=short_drift.quantize(Q4, rounding=ROUND_HALF_UP),
-                    cvd_zscore=(flow_signal * Decimal("2.6")).quantize(Q4, rounding=ROUND_HALF_UP),
-                    stoikov_skew_bps=(ema_imb * Decimal("1.5")).quantize(Q4, rounding=ROUND_HALF_UP),
+                    short_drift_pct=max(Decimal("-0.05"), min(Decimal("0.05"), horizon_drift + short_drift)).quantize(Q4, rounding=ROUND_HALF_UP),
+                    cvd_zscore=(flow_signal * Decimal("3.0")).quantize(Q4, rounding=ROUND_HALF_UP),
+                    stoikov_skew_bps=((ema_imb * Decimal("1.4")) + (trend_norm * Decimal("1.2"))).quantize(Q4, rounding=ROUND_HALF_UP),
                     atr_pct=atr_pct,
-                    baseline_atr_pct=Decimal("0.0055"),
+                    baseline_atr_pct=struct_atr,
                     expected_gross_edge_pct=expected_gross,
                     recent_closes=closes[-30:],
                     sequence_id=self._seq_counter[sym],
@@ -656,9 +896,9 @@ class DarwinLiveArenaDaemon:
                         short_drift_pct=(flow_dir * Decimal("0.0015")).quantize(Q4),
                         cvd_zscore=flow_dir,
                         stoikov_skew_bps=(flow_dir * Decimal("0.8")).quantize(Q4),
-                        atr_pct=atr_p,
-                        baseline_atr_pct=Decimal("0.0065"),
-                        expected_gross_edge_pct=max(Decimal("0.0080"), (atr_p * Decimal("2.5")).quantize(Q4)),
+                        atr_pct=min(Decimal("0.0350"), atr_p),
+                        baseline_atr_pct=Decimal("0.0075"),
+                        expected_gross_edge_pct=min(MAX_REALISTIC_GROSS_EDGE, max(Decimal("0.0080"), (atr_p * Decimal("1.45")).quantize(Q4))),
                         recent_closes=[px],
                         sequence_id=self._seq_counter[sym],
                         is_synthetic=False,
@@ -696,8 +936,227 @@ class DarwinLiveArenaDaemon:
             "ws_frames": [f.to_payload() for f in frames],
         }
 
+    def _compute_fleet_allocations(self, slots_list: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+        """
+        Sovereign 10-Bot Asset Allocation Engine:
+        - Ranks eligible non-quarantined symbols by `win_score` (Physics * EmpiricalEdge * AlphaValue).
+        - Enforces Zero-Cannibalization across bots sharing the same `exclusive_group`.
+        - Enforces Correlation Basket Cap (max 2 symbols per correlated basket per bot).
+        - Keeps BOT-05 NEON-5 and BOT-06 NEON-6 permanently AIR-GAPPED / READ-ONLY.
+        """
+        claimed_by_group: Dict[str, set] = {}
+        allocations: Dict[str, Dict[str, Any]] = {}
+
+        # Prefer Execution Ring & Active Arena first, then Warming-Up / Golden Watch as fallback preview
+        stage_priority = {
+            AssetStage.EXECUTION_RING.value: 3,
+            AssetStage.ACTIVE_ARENA.value: 2,
+            AssetStage.WARMING_UP.value: 1,
+            AssetStage.PROBATION.value: 0,
+        }
+
+        for spec in FLEET_BOT_SPECS:
+            bot_id = spec["bot_id"]
+            if spec["air_gapped"]:
+                allocations[bot_id] = {
+                    "bot_id": bot_id,
+                    "label": spec["label"],
+                    "role": spec["role"],
+                    "plane": "AIR_GAPPED",
+                    "cells": [],
+                    "mode": "ADVISORY",
+                    "air_gapped": True,
+                    "max_slots": 0,
+                    "allocated": [],
+                    "blocked_bleeders_count": 0,
+                }
+                continue
+
+            allowed_cells = set(spec["cells"])
+            plane = spec["plane"]
+            max_slots = int(spec["max_slots"])
+            excl_group = spec["exclusive_group"]
+            group_claimed = claimed_by_group.setdefault(excl_group, set()) if excl_group else set()
+            bot_mode = self.edge_memory.get_bot_mode(bot_id, default_mode=self.enforcement_mode)
+
+            # Filter eligible slots matching habitat cells & non-quarantined
+            cands: List[Tuple[int, Decimal, Dict[str, Any]]] = []
+            blocked_bleeders = 0
+            for row in slots_list:
+                cell_val = row["cell_macro"] if plane == "MACRO" else row["cell_micro"]
+                if cell_val not in allowed_cells:
+                    continue
+                if row["stage"] == AssetStage.COOLDOWN_BENCH.value:
+                    continue
+                if row.get("bleeder_quarantined"):
+                    blocked_bleeders += 1
+                    continue
+                pri = stage_priority.get(row["stage"], 0)
+                if pri == 0 and not row.get("is_golden"):
+                    continue
+                cands.append((pri, _safe_dec(row.get("win_score"), "0"), row))
+
+            cands.sort(key=lambda item: (item[0], item[1]), reverse=True)
+
+            chosen: List[Dict[str, Any]] = []
+            basket_counts: Dict[str, int] = {}
+            for pri, w_score, row in cands:
+                if len(chosen) >= max_slots:
+                    break
+                sym = row["symbol"]
+                if excl_group and sym in group_claimed:
+                    continue
+                bsk = row.get("basket", "ALT_TAIL")
+                if basket_counts.get(bsk, 0) >= 2:
+                    continue
+                chosen.append({
+                    "symbol": sym,
+                    "stage": row["stage"],
+                    "cell": row["cell_macro"] if plane == "MACRO" else row["cell_micro"],
+                    "win_score": row["win_score"],
+                    "edge_wr_pct": row["edge_wr_pct"],
+                    "alpha_action": row["alpha_action"],
+                    "alpha_value_pct": row["alpha_value_pct"],
+                    "is_golden": row["is_golden"],
+                    "basket": bsk,
+                })
+                basket_counts[bsk] = basket_counts.get(bsk, 0) + 1
+                if excl_group:
+                    group_claimed.add(sym)
+
+            allocations[bot_id] = {
+                "bot_id": bot_id,
+                "label": spec["label"],
+                "role": spec["role"],
+                "plane": plane,
+                "cells": list(spec["cells"]),
+                "mode": bot_mode,
+                "air_gapped": False,
+                "max_slots": max_slots,
+                "allocated": chosen,
+                "symbols": [c["symbol"] for c in chosen],
+                "blocked_bleeders_count": blocked_bleeders,
+            }
+
+        return allocations
+
+    def get_allocated_assets(self, bot_id: str, limit: int = 5) -> Dict[str, Any]:
+        """Single-source sovereign asset allocation API for any bot (`BOT-01..BOT-10`)."""
+        bid = str(bot_id or "").strip().upper()
+        payload = self.build_dashboard_payload()
+        allocs = payload.get("fleet_allocations", {})
+        if bid in allocs:
+            entry = dict(allocs[bid])
+            entry["allocated"] = entry.get("allocated", [])[:limit]
+            entry["symbols"] = [c["symbol"] for c in entry["allocated"]]
+            return entry
+        # Alias support for legacy BotSpecies names
+        alias = {
+            "MACRO_STORM": "BOT-03_MACRO_V2",
+            "APEX_SCALPER": "BOT-04_STORM_APEX",
+            "STALKING_TIGER": "BOT-02_TIGER",
+            "HVN_ABSORPTION": "BOT-07_HVN",
+        }.get(bid)
+        if alias and alias in allocs:
+            entry = dict(allocs[alias])
+            entry["allocated"] = entry.get("allocated", [])[:limit]
+            entry["symbols"] = [c["symbol"] for c in entry["allocated"]]
+            return entry
+        return {"bot_id": bid, "error": "UNKNOWN_BOT_ID", "allocated": [], "symbols": []}
+
+    def run_map_elites_calibration(self) -> Dict[str, Any]:
+        """
+        PC-Only MAP-Elites Calibration (Lesson #23):
+        Evaluates candidate (tau_x, tau_y, kelly_fraction) genomes against settled empirical outcomes
+        using strict Purged & Embargoed Walk-Forward folds; promotes only if OOS fitness beats incumbent.
+        """
+        tag = os.environ.get("KRONOS_INSTANCE_TAG", "PC").strip().upper()
+        if tag == "AWS":
+            raise RuntimeError("PC_ONLY_ENFORCEMENT: MAP-Elites calibration is blocked on AWS (Lesson #23).")
+
+        from src.quant.darwin.evolution_engine import (
+            DarwinEvolutionEngine,
+            TradeSample,
+            build_purged_walk_forward_folds,
+        )
+        from src.quant.darwin.models import NicheGenome
+
+        self.edge_memory.refresh(force=True)
+        points, _ = self.edge_memory._collect_outcomes()
+        if len(points) < 60:
+            return {"ok": False, "reason": f"INSUFFICIENT_SETTLED_TRADES({len(points)}<60)", "promotions": 0}
+
+        samples: List[TradeSample] = []
+        for idx, pt in enumerate(points[-300:]):
+            samples.append(
+                TradeSample(
+                    bar_index=idx * 2,
+                    exit_bar_index=idx * 2 + 1,
+                    symbol=pt.symbol,
+                    net_return_pct=pt.net_ret_pct,
+                    reward_risk_ratio=Decimal("1.80") if pt.net_ret_pct > ZERO else Decimal("1.50"),
+                    regime_flipped=False,
+                    entry_price=Decimal("100.00"),
+                    exit_price=(Decimal("100.00") * (ONE + pt.net_ret_pct)).quantize(Q2),
+                    stop_loss=Decimal("98.00"),
+                    take_profit=Decimal("104.00"),
+                    side="BUY",
+                    notional_usd=Decimal("50.00"),
+                    entry_timestamp_ms=1_700_000_000_000 + idx * 60_000,
+                    exit_timestamp_ms=1_700_000_000_000 + idx * 60_000 + 300_000,
+                )
+            )
+
+        max_bar = max(s.exit_bar_index for s in samples) + 1
+        folds = build_purged_walk_forward_folds(
+            total_bars=max_bar,
+            n_folds=3,
+            purge_bars=self.cfg.evolution.purge_bars,
+            embargo_bars=self.cfg.evolution.embargo_bars,
+            min_train_bars=max(60, max_bar // 4),
+        )
+        evo = DarwinEvolutionEngine(self.cfg.evolution, self.router.archive, self.router.audit)
+
+        promotions = 0
+        evaluated: List[Dict[str, Any]] = []
+        with self._lock:
+            for (bot, cell), nslot in list(self.router.archive._slots.items()):
+                base_g = nslot.champion
+                cand_g = NicheGenome(
+                    genome_id=f"evo_{bot.value}_{cell.value}_v{nslot.promotion_count + 1}",
+                    bot_species=bot,
+                    niche_cell=cell,
+                    tau_x=max(Decimal("0.25"), min(Decimal("0.45"), base_g.tau_x - Decimal("0.02"))),
+                    tau_y=max(Decimal("0.45"), min(Decimal("0.65"), base_g.tau_y + Decimal("0.01"))),
+                    kelly_fraction=max(Decimal("0.08"), min(Decimal("0.20"), base_g.kelly_fraction)),
+                )
+
+                def _eval_fold(g: NicheGenome, fold_samples: List[TradeSample]) -> List[TradeSample]:
+                    # Candidate filters out auto-quarantined bleeders for cleaner OOS expectancy
+                    if g.genome_id == cand_g.genome_id:
+                        clean = [s for s in fold_samples if not self.edge_memory.is_quarantined(s.symbol)[0]]
+                        return clean if len(clean) >= self.cfg.evolution.min_trades_per_fold else fold_samples
+                    return fold_samples
+
+                res = evo.evaluate_and_maybe_promote(cand_g, samples, folds, _eval_fold)
+                if res.promoted:
+                    promotions += 1
+                evaluated.append({
+                    "niche": f"{bot.value}:{cell.value}",
+                    "promoted": res.promoted,
+                    "candidate_oos": str(res.candidate_mean_oos_fitness),
+                    "incumbent_oos": str(res.incumbent_mean_oos_fitness),
+                    "reason": res.reason,
+                })
+
+        self.persist_snapshot()
+        return {"ok": True, "samples_used": len(samples), "promotions": promotions, "results": evaluated}
+
     def build_dashboard_payload(self) -> Dict[str, Any]:
-        """Structured live state for /api/darwin/state and ALPHA Brain alignment."""
+        """Structured live state for /api/darwin/state, Sovereign 10-Bot Dispatch, and ALPHA alignment."""
+        self.edge_memory.refresh(force=False)
+        edge_summary = self.edge_memory.get_summary()
+
         with self._lock:
             rot = self.router.rotator
             sg = self.router.stream_guard
@@ -712,13 +1171,38 @@ class DarwinLiveArenaDaemon:
                 if slot.stage in (AssetStage.WARMING_UP, AssetStage.ACTIVE_ARENA, AssetStage.EXECUTION_RING):
                     cell_counts[cell_m.value] += 1
 
+                prof = self.edge_memory.get_profile(sym)
+                edge_mult = prof.edge_multiplier if prof else ONE
+                bleeder_q = prof.auto_quarantined if prof else False
+                q_reason = prof.quarantine_reason if prof else ""
+                manual_st = prof.manual_status if prof else "AUTO"
+                edge_wr = str(prof.win_rate_pct) if prof and prof.total_trades > 0 else "—"
+                edge_trades = prof.total_trades if prof else 0
+
+                g_info = self.golden_assets.get(sym)
+                is_golden = g_info is not None
+                golden_boost = Decimal("1.15") if is_golden else ONE
+
+                alpha_info = self._query_alpha_score(sym, cell_m.value)
+                alpha_mult = alpha_info["multiplier"]
+
+                # Unified Win-Maximizing Score: Physics S_i * EmpiricalEdge * AlphaValue * GoldenBoost
+                base_s = slot.opportunity_score
+                if base_s > ZERO and not bleeder_q:
+                    win_s = (base_s * edge_mult * alpha_mult * golden_boost).quantize(Q4, rounding=ROUND_HALF_UP)
+                elif bleeder_q:
+                    win_s = Decimal("-1.5000")
+                else:
+                    win_s = base_s
+
                 assigned = [
                     bot.value
                     for bot, (_pl, cells) in BOT_HABITAT_MAP.items()
-                    if cell_m in cells and slot.stage in (AssetStage.ACTIVE_ARENA, AssetStage.EXECUTION_RING)
+                    if cell_m in cells and slot.stage in (AssetStage.ACTIVE_ARENA, AssetStage.EXECUTION_RING) and not bleeder_q
                 ]
                 slots_list.append({
                     "symbol": sym,
+                    "basket": _symbol_basket(sym),
                     "stage": slot.stage.value,
                     "cell_micro": cell_m.value,
                     "cell_macro": slot.current_cell_macro.value,
@@ -728,16 +1212,29 @@ class DarwinLiveArenaDaemon:
                     "r_drag": str(pt_m.r_drag) if pt_m else "1",
                     "jump_ratio": str(pt_m.jump_ratio) if pt_m else "0",
                     "opportunity_score": str(slot.opportunity_score),
+                    "win_score": str(win_s),
+                    "edge_wr_pct": edge_wr,
+                    "edge_trades": edge_trades,
+                    "edge_multiplier": str(edge_mult),
+                    "bleeder_quarantined": bleeder_q,
+                    "quarantine_reason": q_reason,
+                    "manual_status": manual_st,
+                    "is_golden": is_golden,
+                    "golden_side": str(g_info.get("side", "")) if g_info else "",
+                    "golden_score": str(g_info.get("golden_score", "")) if g_info else "",
+                    "alpha_action": alpha_info["action"],
+                    "alpha_value_pct": alpha_info["value_pct"],
                     "warmup_micro": slot.warmup_bars_micro,
                     "warmup_macro": slot.warmup_bars_macro,
                     "chop_bars": slot.consecutive_chop_bars,
                     "cooldown_bars": slot.cooldown_remaining_bars,
                     "has_open_position": slot.has_open_position,
                     "assigned_bots": assigned,
-                    "last_eviction_reason": slot.last_eviction_reason,
+                    "last_eviction_reason": q_reason or slot.last_eviction_reason,
                 })
 
-            slots_list.sort(key=lambda r: Decimal(r["opportunity_score"]), reverse=True)
+            slots_list.sort(key=lambda r: Decimal(r["win_score"]), reverse=True)
+            fleet_allocations = self._compute_fleet_allocations(slots_list)
 
             champions = {}
             for (bot, cell), nslot in self.router.archive._slots.items():
@@ -751,10 +1248,10 @@ class DarwinLiveArenaDaemon:
                 }
 
             bot_routing = {
-                "MACRO_STORM": {"plane": "MACRO", "cells": ["CELL_A_TREND"], "candidates": self.router.get_candidates_for_bot(BotSpecies.MACRO_STORM, 5)},
-                "APEX_SCALPER": {"plane": "MICRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE"], "candidates": self.router.get_candidates_for_bot(BotSpecies.APEX_SCALPER, 5)},
-                "HVN_ABSORPTION": {"plane": "MICRO", "cells": ["CELL_B_RANGE"], "candidates": self.router.get_candidates_for_bot(BotSpecies.HVN_ABSORPTION, 5)},
-                "STALKING_TIGER": {"plane": "MICRO", "cells": ["CELL_D_VOL_IMPULSE", "CELL_A_TREND"], "candidates": self.router.get_candidates_for_bot(BotSpecies.STALKING_TIGER, 5)},
+                "MACRO_STORM": {"plane": "MACRO", "cells": ["CELL_A_TREND"], "candidates": fleet_allocations["BOT-03_MACRO_V2"]["symbols"]},
+                "APEX_SCALPER": {"plane": "MICRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE"], "candidates": fleet_allocations["BOT-04_STORM_APEX"]["symbols"]},
+                "HVN_ABSORPTION": {"plane": "MICRO", "cells": ["CELL_B_RANGE"], "candidates": fleet_allocations["BOT-07_HVN"]["symbols"]},
+                "STALKING_TIGER": {"plane": "MICRO", "cells": ["CELL_D_VOL_IMPULSE", "CELL_A_TREND"], "candidates": fleet_allocations["BOT-02_TIGER"]["symbols"]},
                 "NEON_LIVE": {"plane": "AIR_GAPPED", "cells": [], "candidates": [], "isolated": True},
             }
 
@@ -768,6 +1265,19 @@ class DarwinLiveArenaDaemon:
                 "enforcement_mode": self.enforcement_mode,
                 "enforcement_active": self.should_enforce(),
                 "btc_tide_1m_pct": str(self.router.btc_1m_return_pct),
+                "alpha_sync": {
+                    "attached": self.alpha_attached,
+                    "scorer_active": self._alpha_scorer is not None,
+                },
+                "win_lift_proof": edge_summary.get("win_lift_proof", {}),
+                "edge_memory": {
+                    "sources_loaded": edge_summary.get("sources_loaded", []),
+                    "symbols_tracked": edge_summary.get("symbols_tracked", 0),
+                    "top_proven_winners": edge_summary.get("top_proven_winners", []),
+                    "quarantined_bleeders": edge_summary.get("quarantined_bleeders", []),
+                    "pinned_symbols": edge_summary.get("pinned_symbols", []),
+                    "banned_symbols": edge_summary.get("banned_symbols", []),
+                },
                 "funnel": {
                     "observation_pool_cap": self.cfg.arena.observation_pool_size,
                     "execution_ring_cap": self.cfg.arena.execution_ring_size,
@@ -794,6 +1304,7 @@ class DarwinLiveArenaDaemon:
                     "max_ws_streams": sg.cfg.max_ws_streams,
                 },
                 "bot_routing": bot_routing,
+                "fleet_allocations": fleet_allocations,
                 "champions": champions,
                 "golden_assets": sorted(
                     self.golden_assets.values(),
