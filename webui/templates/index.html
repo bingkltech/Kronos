@@ -21,7 +21,7 @@
     <link rel="stylesheet" href="/static/css/swarm_deck.css">
     <link rel="stylesheet" href="/static/css/tiger_radar.css">
     <link rel="stylesheet" href="/static/css/kronos_bot_dash.css">
-    <link rel="stylesheet" href="/static/css/bot10_dash.css?v=20261226c">
+    <link rel="stylesheet" href="/static/css/bot10_dash.css?v=20261226d">
 </head>
 <body>
 
@@ -109,6 +109,21 @@
                                 <span class="nav-dot" style="background:#f5c869;box-shadow:0 0 6px #fbbf24;"></span>
                                 <span class="nav-item-text">BOT-01 Lightning V2</span>
                                 <span class="nav-item-badge" style="color:#fde68a;border-color:rgba(245,200,105,0.45);">RS V2</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot02" data-nav-group="nav-group-bots" data-nav-short="BOT-02" onclick="switchAppView('bot02')" title="BOT-02 · STALKING TIGER V3 (15m Predatory CVD-Absorption Liquidity Sweep Reclaim · Darwin Arena)">
+                                <span class="nav-dot" style="background:#38bdf8;box-shadow:0 0 6px #0ea5e9;"></span>
+                                <span class="nav-item-text">BOT-02 Tiger V3</span>
+                                <span class="nav-item-badge" style="color:#7dd3fc;border-color:rgba(56,189,248,0.5);">SWEEP V3</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot03" data-nav-group="nav-group-bots" data-nav-short="BOT-03" onclick="switchAppView('bot03')" title="BOT-03 · MACRO V2 (1H Volatility-Squeeze 12h Coil · Forest Breadth · Carry · Quant Consultant ACR · Golden Assets → Darwin)">
+                                <span class="nav-dot" style="background:#c084fc;box-shadow:0 0 6px #a855f7;"></span>
+                                <span class="nav-item-text">BOT-03 Macro V2</span>
+                                <span class="nav-item-badge" style="color:#e9d5ff;border-color:rgba(192,132,252,0.55);">SQZ V2</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot11" data-nav-group="nav-group-bots" data-nav-short="BOT-11" onclick="switchAppView('bot11')" title="BOT-11 · ONE-MODEL V2 (1W/4H/1H Nested MTF FVG Chain · 1D EMA50/ER14 · ERL Draw · +1.2R BE)">
+                                <span class="nav-dot" style="background:#f59e0b;box-shadow:0 0 6px #fbbf24;"></span>
+                                <span class="nav-item-text">BOT-11 One-Model V2</span>
+                                <span class="nav-item-badge" style="color:#fcd34d;border-color:rgba(245,158,11,0.55);">MTF FVG</span>
                             </button>
                             <button type="button" class="nav-tab nav-dropdown-item" id="tab-scalper" data-nav-group="nav-group-bots" data-nav-short="Scalper" onclick="switchAppView('scalper')">
                                 <span class="nav-dot nav-dot-orange"></span>
@@ -913,6 +928,408 @@
             <div class="b10-splitter-h" id="b01-split-table" title="Drag to resize bottom table height (double-click to reset)"></div>
         </div>
     </div> <!-- /view-bot01 -->
+
+    <!-- ======================================================================= -->
+    <!-- INDEPENDENT VIEW: BOT-11 · ONE-MODEL V2 (NESTED MTF FVG CHAIN)          -->
+    <!-- ======================================================================= -->
+    <div id="view-bot11" class="app-view" style="display: none;">
+        <div class="b10-cmdbar" style="border-color:rgba(245,158,11,0.45);">
+            <div class="b10-brand">
+                <div>
+                    <div class="b10-title" style="color:#fbbf24;">📐 BOT-11 · ONE-MODEL V2 (MTF FVG CHAIN)</div>
+                    <div class="b10-subtitle">Nested 1W / 4H / 1H Fair Value Gap Geometry · 1D EMA50 Order-Flow &amp; ER14 ≥ 0.25 Non-Chop · Opposing ERL Draw · 0.5×ATR Wick Buffer · +1.2R Causal BE Lock</div>
+                </div>
+                <span class="b10-pill" style="border-color:rgba(245,158,11,0.55);color:#fcd34d;" id="b11-kpi-triad">SWING_FRACTAL (1W / 4H / 1H)</span>
+                <span class="b10-pill" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;" id="b11-darwin-pill">DARWIN: SYNCING...</span>
+            </div>
+            <div class="b10-actions">
+                <button type="button" class="b10-btn b10-btn-green" id="b11-btn-auto" onclick="window.bot11ToggleAuto()">Auto-Paper: ON</button>
+                <button type="button" class="b10-btn b10-btn-primary" id="b11-btn-scan" onclick="window.bot11RunScan()">Run V2 Scan</button>
+                <button type="button" class="b10-btn" onclick="window.bot11FlattenAll()">Flatten All</button>
+                <button type="button" class="b10-btn b10-btn-danger" onclick="window.bot11ResetPaper()">Reset $10k</button>
+                <button type="button" class="b10-btn" onclick="window.bot11ResetZoom()">1.0× Fit</button>
+            </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0;">
+            <div class="b10-card" style="padding:10px 12px;"><div style="font-size:10px;color:#94a3b8;">PAPER EQUITY</div><div id="b11-kpi-equity" style="font-size:18px;font-weight:700;color:#f8fafc;">$10,000.00</div></div>
+            <div class="b10-card" style="padding:10px 12px;"><div style="font-size:10px;color:#94a3b8;">REALIZED NET PNL</div><div id="b11-kpi-pnl" style="font-size:18px;font-weight:700;color:#4ade80;">+$0.00</div></div>
+            <div class="b10-card" style="padding:10px 12px;"><div style="font-size:10px;color:#94a3b8;">WIN RATE · PROFIT FACTOR</div><div id="b11-kpi-wr" style="font-size:16px;font-weight:700;color:#38bdf8;">0.0% · PF 0.00×</div></div>
+            <div class="b10-card" style="padding:10px 12px;"><div style="font-size:10px;color:#94a3b8;">FSM MATURITY</div><div id="b11-kpi-ctx" style="font-size:16px;font-weight:700;color:#fbbf24;">0 CTX · 0 ACT</div></div>
+        </div>
+
+        <div id="b11-workspace-grid" style="display:grid;grid-template-columns:var(--b10-wl-w, 280px) 8px 1fr;gap:0;align-items:stretch;">
+            <div class="b10-card" id="b11-watchlist-card" style="padding:10px;max-height:620px;overflow:auto;">
+                <div style="font-size:11px;font-weight:700;color:#fbbf24;margin-bottom:8px;">STRUCTURAL WATCHLIST (BY FSM MATURITY)</div>
+                <div id="b11-watchlist-body"></div>
+            </div>
+            <div class="b10-splitter-v" id="b11-split-cols" title="Drag to resize Watchlist / Chart width (double-click to reset)"></div>
+            <div style="display:flex;flex-direction:column;gap:10px;min-width:0;">
+                <div class="b10-card" style="padding:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                        <div style="display:flex;align-items:center;gap:10px;">
+                            <strong id="b11-chart-sym" style="color:#fbbf24;font-size:14px;">BTCUSDT · 1H</strong>
+                            <span id="b11-chart-px" style="color:#f8fafc;font-size:13px;font-weight:700;">—</span>
+                        </div>
+                        <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                            <button type="button" class="b10-btn" id="b11-tf-15m" onclick="window.bot11SetTf('15m')">15m</button>
+                            <button type="button" class="b10-btn active" id="b11-tf-1h" onclick="window.bot11SetTf('1h')">1H</button>
+                            <button type="button" class="b10-btn" id="b11-tf-4h" onclick="window.bot11SetTf('4h')">4H</button>
+                            <button type="button" class="b10-btn" id="b11-tf-1d" onclick="window.bot11SetTf('1d')">1D</button>
+                            <button type="button" class="b10-btn active" id="b11-tog-htfFvg" onclick="window.bot11ToggleOpt('htfFvg')">1W FVG</button>
+                            <button type="button" class="b10-btn active" id="b11-tog-mtfFvg" onclick="window.bot11ToggleOpt('mtfFvg')">4H FVG</button>
+                            <button type="button" class="b10-btn active" id="b11-tog-ltfFvg" onclick="window.bot11ToggleOpt('ltfFvg')">1H FVG+CE</button>
+                            <button type="button" class="b10-btn active" id="b11-tog-erl" onclick="window.bot11ToggleOpt('erl')">ERL Draw</button>
+                            <button type="button" class="b10-btn active" id="b11-tog-ema50" onclick="window.bot11ToggleOpt('ema50')">1D EMA50</button>
+                            <button type="button" class="b10-btn active" id="b11-tog-poc" onclick="window.bot11ToggleOpt('poc')">POC / VA</button>
+                            <button type="button" class="b10-btn active" id="b11-tog-bracket" onclick="window.bot11ToggleOpt('bracket')">OCO+BE</button>
+                        </div>
+                    </div>
+                    <div id="b11-macro-strip" style="margin-bottom:8px;padding:6px 8px;background:rgba(15,23,42,0.6);border-radius:6px;"></div>
+                    <canvas id="b11-main-canvas" style="width:100%;height:360px;display:block;border-radius:8px;cursor:crosshair;"></canvas>
+                    <div class="b10-splitter-h" id="b11-split-main" title="Drag to resize main chart height (double-click to reset)"></div>
+                </div>
+
+                <div class="b10-card" style="padding:10px;">
+                    <div style="font-size:11px;font-weight:700;color:#38bdf8;margin-bottom:8px;">4-STAGE CAUSAL MTF FVG STATE MACHINE</div>
+                    <div id="b11-fsm-stepper" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
+                    <div id="b11-gates-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="b10-card" style="margin-top:10px;padding:10px;">
+            <div style="display:flex;gap:8px;margin-bottom:8px;">
+                <button type="button" class="b10-tab active" id="b11-tab-watchlist" onclick="window.bot11SetTab('watchlist')">FSM Audit Matrix</button>
+                <button type="button" class="b10-tab" id="b11-tab-trades" onclick="window.bot11SetTab('trades')">Closed Trades</button>
+                <button type="button" class="b10-tab" id="b11-tab-knobs" onclick="window.bot11SetTab('knobs')">Live V2 Structural Knobs</button>
+            </div>
+            <div id="b11-tab-content" style="height:280px;overflow:auto;"></div>
+            <div class="b10-splitter-h" id="b11-split-table" title="Drag to resize bottom panel height (double-click to reset)"></div>
+        </div>
+    </div> <!-- /view-bot11 -->
+
+    <!-- ======================================================================= -->
+    <!-- INDEPENDENT VIEW: BOT-02 · STALKING TIGER V3 (CVD SWEEP RECLAIM)        -->
+    <!-- ======================================================================= -->
+    <div id="view-bot02" class="app-view" style="display: none;">
+        <div class="b10-cmdbar" style="border-color:rgba(56,189,248,0.42);">
+            <div class="b10-brand">
+                <div>
+                    <div class="b10-title" style="color:#7dd3fc;">🐅 BOT-02 · STALKING TIGER V3</div>
+                    <div class="b10-subtitle">Predatory 15m CVD-Absorption Liquidity Sweep Reclaim · 4h Stop-Pool Trap (Spring / Upthrust) · 1h Rolling Executed Taker CVD · Darwin Shield · +1.1R BE Ratchet</div>
+                </div>
+                <span class="b10-pill b10-pill-wait" id="b02-status-badge">STANDBY · PAPER OFF</span>
+                <span class="b10-pill" style="border-color:rgba(56,189,248,0.5);color:#7dd3fc;" id="b02-btc-pill">BTC 15m: --</span>
+            </div>
+            <div class="b10-actions">
+                <button type="button" class="b10-btn b10-btn-green" id="b02-btn-auto" onclick="window.bot02ToggleAuto()">Start Auto-Paper</button>
+                <button type="button" class="b10-btn b10-btn-primary" id="b02-btn-scan" onclick="window.bot02RunScan()">Run Scan</button>
+                <button type="button" class="b10-btn" id="b02-btn-paper" onclick="window.bot02PaperOrder()" title="Execute manual V3 paper order on selected symbol">Paper Order</button>
+                <button type="button" class="b10-btn" onclick="window.bot02FlattenAll()">Flatten All</button>
+                <button type="button" class="b10-btn" onclick="window.bot02ResetCooldowns()">Clear Cooldowns</button>
+                <button type="button" class="b10-btn" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;" onclick="switchAppView('tiger')" title="Open 60 FPS WebSocket Prey Radar">60 FPS Radar ↗</button>
+                <button type="button" class="b10-btn b10-btn-danger" onclick="window.bot02ResetPaper()">Reset $200</button>
+            </div>
+        </div>
+
+        <div class="b10-scoreboard">
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Paper Equity (Independent)</div>
+                <div class="b10-score-val b10-mono" id="b02-sc-equity">$200.00</div>
+                <div class="b10-score-sub b10-mono" id="b02-sc-pnl">+$0.00 (+0.00%)</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Win / Loss &amp; Profit Factor</div>
+                <div class="b10-score-val b10-mono" id="b02-sc-wl">0W - 0L (0.0%)</div>
+                <div class="b10-score-sub b10-mono" id="b02-sc-pf">PF 0.00× · Open 0/3</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">BTC 15m Macro Tide</div>
+                <div class="b10-score-val b10-mono" id="b02-sc-btc">--</div>
+                <div class="b10-score-sub b10-mono" id="b02-sc-btc-sub">Awaiting BTC EMA50</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Darwin Arena Feed</div>
+                <div class="b10-score-val b10-mono" id="b02-sc-darwin" style="color:#67e8f9;">0 ACTIVE / 0 CHOP</div>
+                <div class="b10-score-sub" id="b02-sc-darwin-sub">Hard CELL_C Chop Shield</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">4h Liquidity Traps Detected</div>
+                <div class="b10-score-val b10-mono" id="b02-sc-sweeps" style="color:#38bdf8;">0 SWEEPS</div>
+                <div class="b10-score-sub b10-mono" id="b02-sc-sweeps-sub">Stalking 4h Liquidity Pools</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">BOT-02 V3 Ready Signals</div>
+                <div class="b10-score-val b10-mono" id="b02-sc-go" style="color:#34d399;">0 V3 GO</div>
+                <div class="b10-score-sub b10-mono" id="b02-sc-go-sub">Awaiting scan</div>
+            </div>
+        </div>
+
+        <div class="b10-grid-top" id="b02-grid-top">
+            <div class="b10-panel" id="b02-wl-panel">
+                <div class="b10-panel-hdr">
+                    <span style="color:#7dd3fc;">PREDATORY SWEEP &amp; CVD WATCHLIST</span>
+                    <span class="b10-mono" id="b02-wl-meta" style="color:#94a3b8;font-size:10px;">0 prey</span>
+                </div>
+                <div class="b10-watchlist" id="b02-watchlist">
+                    <div class="b10-empty">Loading BOT-02 TIGER V3 prey watchlist...</div>
+                </div>
+            </div>
+
+            <div class="b10-splitter-v" id="b02-split-cols" title="Drag to resize Watchlist / Chart width (double-click to reset)"></div>
+
+            <div class="b10-panel" id="b02-chart-panel">
+                <div class="b10-panel-hdr">
+                    <div>
+                        <span id="b02-chart-sym" class="b10-mono" style="color:#7dd3fc;font-size:13px;">SOLUSDT</span>
+                        <span style="color:#94a3b8;margin-left:8px;font-weight:500;">4h Liquidity Pools · EMA50/200 Ribbon · Spring/Upthrust Traps · pPOC · SL/TP + +1.1R Ratchet</span>
+                    </div>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                        <button type="button" class="b10-btn" id="b02-tf-5m" onclick="window.bot02SetTf('5m')">5m</button>
+                        <button type="button" class="b10-btn active" id="b02-tf-15m" onclick="window.bot02SetTf('15m')">15m</button>
+                        <button type="button" class="b10-btn" id="b02-tf-1h" onclick="window.bot02SetTf('1h')">1h</button>
+                        <button type="button" class="b10-btn active" id="b02-tog-ribbon" onclick="window.bot02ToggleOpt('ribbon')">EMA Ribbon</button>
+                        <button type="button" class="b10-btn active" id="b02-tog-liq" onclick="window.bot02ToggleOpt('liqPool')">4h Liq Pools</button>
+                        <button type="button" class="b10-btn active" id="b02-tog-sweeps" onclick="window.bot02ToggleOpt('sweeps')">Sweep Traps</button>
+                        <button type="button" class="b10-btn active" id="b02-tog-poc" onclick="window.bot02ToggleOpt('poc')">VP/POC</button>
+                        <button type="button" class="b10-btn active" id="b02-tog-bracket" onclick="window.bot02ToggleOpt('bracket')">SL/TP</button>
+                        <button type="button" class="b10-btn" id="b02-btn-zoom-reset" onclick="window.bot02ResetZoom()" title="Reset chart zoom &amp; pan">1.0× Fit</button>
+                        <span class="b10-pill b10-pill-wait" id="b02-ws-pill">WS: INIT</span>
+                        <input type="text" id="b02-replay-date" placeholder="YYYY-MM-DDTHH:MMZ" title="ISO UTC anchor timestamp for causal 15m replay" style="width:138px;background:#070b14;border:1px solid rgba(56,189,248,0.35);border-radius:5px;color:#e2e8f0;padding:3px 6px;font-size:10px;font-family:'JetBrains Mono',monospace;">
+                        <button type="button" class="b10-btn" onclick="window.bot02RunReplay()">Replay</button>
+                        <button type="button" class="b10-btn" id="b02-btn-replay-clr" onclick="window.bot02ClearReplay()" style="display:none;">Exit Replay</button>
+                    </div>
+                </div>
+                <div class="b10-hero-strip">
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Live Mark</div>
+                        <div class="b10-hero-val b10-mono" id="b02-hv-spot">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">4h Sweep Trap</div>
+                        <div class="b10-hero-val b10-mono" id="b02-hv-sweep">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">1h Taker CVD</div>
+                        <div class="b10-hero-val b10-mono" id="b02-hv-cvd" style="color:#38bdf8;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Bar Taker Δ</div>
+                        <div class="b10-hero-val b10-mono" id="b02-hv-delta">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Wick / Close Loc</div>
+                        <div class="b10-hero-val b10-mono" id="b02-hv-wick">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">WS 15s OFI · ΔOI</div>
+                        <div class="b10-hero-val b10-mono" id="b02-hv-ofi">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">RR / R_drag</div>
+                        <div class="b10-hero-val b10-mono" id="b02-hv-rr" style="color:#67e8f9;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">V3 Verdict</div>
+                        <div class="b10-hero-val" id="b02-hv-verdict">--</div>
+                        <div class="b10-hero-sub" id="b02-hv-veto-sub">--</div>
+                    </div>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid rgba(148,163,184,0.14);background:rgba(4,9,20,0.92);font-size:10px;">
+                    <span style="color:#38bdf8;font-weight:700;letter-spacing:0.05em;">V3 GATES:</span>
+                    <span id="b02-veto-pills" style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;"><span class="b10-pill b10-pill-wait">AWAITING SCAN</span></span>
+                    <span id="b02-veto-detail" class="b10-mono" style="margin-left:auto;color:#fda4af;font-size:10px;max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                </div>
+                <div class="b10-chart-wrap" style="position:relative;">
+                    <canvas id="b02-main-canvas" class="b10-canvas" height="360"></canvas>
+                    <div id="b02-crosshair-tip" style="display:none;position:absolute;top:14px;left:16px;pointer-events:none;background:rgba(4,9,20,0.95);border:1px solid rgba(56,189,248,0.55);border-radius:6px;padding:4px 8px;font-size:10px;font-family:'JetBrains Mono',monospace;color:#f8fafc;z-index:5;"></div>
+                </div>
+                <div class="b10-splitter-h" id="b02-split-main" title="Drag to resize main chart height (double-click to reset)"></div>
+                <div class="b10-subchart-lbl">
+                    <span>1H ROLLING EXECUTED TAKER CVD% (electric sky curve + sweep inflection nodes) &amp; PER-BAR TAKER DELTA% HISTOGRAM (emerald/crimson)</span>
+                    <span class="b10-mono" style="color:#38bdf8;">Dashed = ±3.0% Absorption Hurdle</span>
+                </div>
+                <div class="b10-chart-wrap" style="padding-bottom:4px;">
+                    <canvas id="b02-cvd-canvas" class="b10-canvas" height="158"></canvas>
+                </div>
+                <div class="b10-splitter-h" id="b02-split-cvd" title="Drag to resize CVD sub-chart height (double-click to reset)"></div>
+            </div>
+        </div>
+
+        <div class="b10-panel" style="margin-top:10px;">
+            <div class="b10-tabs">
+                <button type="button" class="b10-tab active" id="b02-tab-positions" onclick="window.bot02SetTab('positions')">Active Positions</button>
+                <button type="button" class="b10-tab" id="b02-tab-trades" onclick="window.bot02SetTab('trades')">Closed Trades</button>
+                <button type="button" class="b10-tab" id="b02-tab-audit" onclick="window.bot02SetTab('audit')">8-Gate Audit Matrix</button>
+                <button type="button" class="b10-tab" id="b02-tab-knobs" onclick="window.bot02SetTab('knobs')">Cooldowns &amp; V3 Knobs</button>
+            </div>
+            <div id="b02-tab-body" style="height:315px;overflow:auto;"></div>
+            <div class="b10-splitter-h" id="b02-split-table" title="Drag to resize bottom table height (double-click to reset)"></div>
+        </div>
+    </div> <!-- /view-bot02 -->
+
+    <!-- ======================================================================= -->
+    <!-- INDEPENDENT VIEW: BOT-03 · MACRO V2 (1H SQUEEZE · CARRY · CONSULTANT)   -->
+    <!-- ======================================================================= -->
+    <div id="view-bot03" class="app-view" style="display: none;">
+        <div class="b10-cmdbar" style="border-color:rgba(192,132,252,0.45);">
+            <div class="b10-brand">
+                <div>
+                    <div class="b10-title" style="color:#e9d5ff;">🌐 BOT-03 · MACRO V2 (SOVEREIGN REGIME SQUEEZE &amp; CARRY)</div>
+                    <div class="b10-subtitle">1H Volatility-Squeeze 12h Coil Ignition · Forest Breadth &amp; BTC Spine · 8h Perpetual Carry · Quant Consultant Tri-Perspective ACR · ★ Golden Assets → Darwin Feed · 0% BOT-01/02 Overlap</div>
+                </div>
+                <span class="b10-pill b10-pill-go" id="b03-status-badge">24/7 AUTO-PAPER · ACTIVE</span>
+                <span class="b10-pill" style="border-color:rgba(192,132,252,0.55);color:#e9d5ff;" id="b03-forest-pill">FOREST: SCANNING...</span>
+            </div>
+            <div class="b10-actions">
+                <button type="button" class="b10-btn b10-btn-danger" id="b03-btn-auto" onclick="window.bot03ToggleAuto()">Pause Auto-Paper</button>
+                <button type="button" class="b10-btn b10-btn-primary" id="b03-btn-scan" onclick="window.bot03RunScan()">Run Scan</button>
+                <button type="button" class="b10-btn" style="border-color:rgba(245,200,105,0.55);color:#fde68a;" onclick="window.bot03PushGolden()" title="Promote BOT-03 Golden Assets directly into Darwin Arena">★ Push Golden → Darwin</button>
+                <button type="button" class="b10-btn" id="b03-btn-paper" onclick="window.bot03PaperOrder()" title="Execute gate-checked realistic paper order on selected symbol">Paper Order</button>
+                <button type="button" class="b10-btn" onclick="window.bot03FlattenAll()">Flatten All</button>
+                <button type="button" class="b10-btn" onclick="window.bot03ResetCooldowns()">Clear Cooldowns</button>
+                <button type="button" class="b10-btn b10-btn-danger" onclick="window.bot03ResetPaper()">Reset $200</button>
+            </div>
+        </div>
+
+        <div class="b10-scoreboard">
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Paper Equity (Near-Realistic)</div>
+                <div class="b10-score-val b10-mono" id="b03-sc-equity">$200.00</div>
+                <div class="b10-score-sub b10-mono" id="b03-sc-pnl">+$0.00 (+0.00%) · Realistic Friction</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Win / Loss &amp; Profit Factor</div>
+                <div class="b10-score-val b10-mono" id="b03-sc-wl">0W - 0L (0.0%)</div>
+                <div class="b10-score-sub b10-mono" id="b03-sc-pf">PF 0.00× · Open 0/2 · 16h Runner</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Macro Forest Breadth</div>
+                <div class="b10-score-val b10-mono" id="b03-sc-forest" style="color:#c084fc;">--</div>
+                <div class="b10-score-sub b10-mono" id="b03-sc-forest-sub">Awaiting Forest Spine</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">★ Golden Assets → Darwin</div>
+                <div class="b10-score-val b10-mono" id="b03-sc-darwin" style="color:#f5c869;">0 GOLDEN → DARWIN</div>
+                <div class="b10-score-sub" id="b03-sc-darwin-sub">Hard CELL_C Chop Shield</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">12h Volatility Coils (VC ≤ 0.98)</div>
+                <div class="b10-score-val b10-mono" id="b03-sc-squeeze" style="color:#e879f9;">0 COILS</div>
+                <div class="b10-score-sub b10-mono" id="b03-sc-squeeze-sub">Scanning 12h Volatility Coils</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">BOT-03 V2 Ready &amp; AWS Live</div>
+                <div class="b10-score-val b10-mono" id="b03-sc-go" style="color:#34d399;">0 V2 GO · 0 LIVE</div>
+                <div class="b10-score-sub b10-mono" id="b03-sc-go-sub">PC Sandbox (Law #8: AWS Exclusive Live)</div>
+            </div>
+        </div>
+
+        <div class="b10-grid-top" id="b03-grid-top">
+            <div class="b10-panel" id="b03-wl-panel">
+                <div class="b10-panel-hdr">
+                    <span style="color:#e9d5ff;">★ GOLDEN ASSETS &amp; 1H SQUEEZE WATCHLIST</span>
+                    <span class="b10-mono" id="b03-wl-meta" style="color:#94a3b8;font-size:10px;">0 perps</span>
+                </div>
+                <div class="b10-watchlist" id="b03-watchlist">
+                    <div class="b10-empty">Loading BOT-03 MACRO V2 Darwin watchlist...</div>
+                </div>
+            </div>
+
+            <div class="b10-splitter-v" id="b03-split-cols" title="Drag to resize Watchlist / Chart width (double-click to reset)"></div>
+
+            <div class="b10-panel" id="b03-chart-panel">
+                <div class="b10-panel-hdr">
+                    <div>
+                        <span id="b03-chart-sym" class="b10-mono" style="color:#e9d5ff;font-size:13px;">ETHUSDT · 1H</span>
+                        <span style="color:#94a3b8;margin-left:8px;font-weight:500;">12h Squeeze Box · EMA20/50 + 24h VWAP · Squeeze Ignitions · pPOC · SL/TP + +1.15R (+0.40R Lock)</span>
+                    </div>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                        <button type="button" class="b10-btn" id="b03-tf-15m" onclick="window.bot03SetTf('15m')">15m</button>
+                        <button type="button" class="b10-btn active" id="b03-tf-1h" onclick="window.bot03SetTf('1h')">1h</button>
+                        <button type="button" class="b10-btn" id="b03-tf-4h" onclick="window.bot03SetTf('4h')">4h</button>
+                        <button type="button" class="b10-btn active" id="b03-tog-ribbon" onclick="window.bot03ToggleOpt('ribbon')">EMA20/50+VWAP</button>
+                        <button type="button" class="b10-btn active" id="b03-tog-box" onclick="window.bot03ToggleOpt('squeezeBox')">12h Squeeze Box</button>
+                        <button type="button" class="b10-btn active" id="b03-tog-ign" onclick="window.bot03ToggleOpt('ignitions')">Ignitions</button>
+                        <button type="button" class="b10-btn active" id="b03-tog-poc" onclick="window.bot03ToggleOpt('poc')">VP/POC</button>
+                        <button type="button" class="b10-btn active" id="b03-tog-bracket" onclick="window.bot03ToggleOpt('bracket')">SL/TP</button>
+                        <button type="button" class="b10-btn" id="b03-btn-zoom-reset" onclick="window.bot03ResetZoom()" title="Reset chart zoom &amp; pan">1.0× Fit</button>
+                        <span class="b10-pill b10-pill-wait" id="b03-ws-pill">WS: INIT</span>
+                        <input type="text" id="b03-replay-date" placeholder="YYYY-MM-DDTHH:MMZ" title="ISO UTC anchor timestamp for causal 1h replay" style="width:138px;background:#070514;border:1px solid rgba(192,132,252,0.38);border-radius:5px;color:#e2e8f0;padding:3px 6px;font-size:10px;font-family:'JetBrains Mono',monospace;">
+                        <button type="button" class="b10-btn" onclick="window.bot03RunReplay()">Replay</button>
+                        <button type="button" class="b10-btn" id="b03-btn-replay-clr" onclick="window.bot03ClearReplay()" style="display:none;">Exit Replay</button>
+                    </div>
+                </div>
+                <div class="b10-hero-strip">
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Live Mark</div>
+                        <div class="b10-hero-val b10-mono" id="b03-hv-spot">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">12h Squeeze Box</div>
+                        <div class="b10-hero-val b10-mono" id="b03-hv-box">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">VC (6/24) · KER12</div>
+                        <div class="b10-hero-val b10-mono" id="b03-hv-vc" style="color:#c084fc;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">1H Taker Δ · Vol</div>
+                        <div class="b10-hero-val b10-mono" id="b03-hv-flow">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">8h Carry Verdict</div>
+                        <div class="b10-hero-val b10-mono" id="b03-hv-carry">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Quant Consultant</div>
+                        <div class="b10-hero-val b10-mono" id="b03-hv-acr" style="color:#f5c869;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">★ Golden Score</div>
+                        <div class="b10-hero-val b10-mono" id="b03-hv-golden" style="color:#f5c869;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">V2 Verdict</div>
+                        <div class="b10-hero-val" id="b03-hv-verdict">--</div>
+                        <div class="b10-hero-sub" id="b03-hv-veto-sub">--</div>
+                    </div>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid rgba(148,163,184,0.14);background:rgba(7,5,20,0.94);font-size:10px;">
+                    <span style="color:#c084fc;font-weight:700;letter-spacing:0.05em;">V2 GATES:</span>
+                    <span id="b03-veto-pills" style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;"><span class="b10-pill b10-pill-wait">AWAITING SCAN</span></span>
+                    <span id="b03-veto-detail" class="b10-mono" style="margin-left:auto;color:#fda4af;font-size:10px;max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                </div>
+                <div class="b10-chart-wrap" style="position:relative;">
+                    <canvas id="b03-main-canvas" class="b10-canvas" height="360"></canvas>
+                    <div id="b03-crosshair-tip" style="display:none;position:absolute;top:14px;left:16px;pointer-events:none;background:rgba(7,5,20,0.96);border:1px solid rgba(192,132,252,0.55);border-radius:6px;padding:4px 8px;font-size:10px;font-family:'JetBrains Mono',monospace;color:#f8fafc;z-index:5;"></div>
+                </div>
+                <div class="b10-splitter-h" id="b03-split-main" title="Drag to resize main chart height (double-click to reset)"></div>
+                <div class="b10-subchart-lbl">
+                    <span>VOLATILITY COMPRESSION VC = ATR6/ATR24 (violet) · QUANT CONSULTANT ACR CONVICTION (gold) · 1H EXECUTED TAKER DELTA% (emerald/rose)</span>
+                    <span class="b10-mono" style="color:#c084fc;">VC ≤ 0.98 Squeeze · ACR ≥ 0.55 Pass</span>
+                </div>
+                <div class="b10-chart-wrap" style="padding-bottom:4px;">
+                    <canvas id="b03-sub-canvas" class="b10-canvas" height="162"></canvas>
+                </div>
+                <div class="b10-splitter-h" id="b03-split-sub" title="Drag to resize VC/ACR sub-chart height (double-click to reset)"></div>
+            </div>
+        </div>
+
+        <div class="b10-panel" style="margin-top:10px;">
+            <div class="b10-tabs">
+                <button type="button" class="b10-tab" id="b03-tab-positions" onclick="window.bot03SetTab('positions')">Active Positions (0)</button>
+                <button type="button" class="b10-tab active" id="b03-tab-paper_trades" onclick="window.bot03SetTab('paper_trades')">Paper Trades (0)</button>
+                <button type="button" class="b10-tab" id="b03-tab-live_trades" onclick="window.bot03SetTab('live_trades')">Live Trades (AWS &amp; Archive)</button>
+                <button type="button" class="b10-tab" id="b03-tab-golden" onclick="window.bot03SetTab('golden')">★ Golden Assets → Darwin</button>
+                <button type="button" class="b10-tab" id="b03-tab-audit" onclick="window.bot03SetTab('audit')">8-Gate &amp; Consultant Audit</button>
+                <button type="button" class="b10-tab" id="b03-tab-knobs" onclick="window.bot03SetTab('knobs')">Parameters &amp; Cooldowns</button>
+            </div>
+            <div id="b03-tab-body" style="height:330px;overflow:auto;"></div>
+            <div class="b10-splitter-h" id="b03-split-table" title="Drag to resize bottom table height (double-click to reset)"></div>
+        </div>
+    </div> <!-- /view-bot03 -->
 
     <div id="view-bot09" class="app-view" style="display: none;">
         <div class="b10-cmdbar">
@@ -4575,14 +4992,17 @@
 
     <div id="status-container"></div>
 
-    <script src="/static/js/terminal.js?v=20261226c"></script>
+    <script src="/static/js/terminal.js?v=20261226f"></script>
     <script src="/static/js/kronos_bot_dash.js?v=20261219b"></script>
     <script src="/static/js/tv_chart_zoom.js?v=20261225b"></script>
     <script src="/static/js/bot01_dash.js?v=20261226c"></script>
+    <script src="/static/js/bot02_dash.js?v=20261226e"></script>
+    <script src="/static/js/bot03_dash.js?v=20261226a"></script>
+    <script src="/static/js/bot11_dash.js?v=20261226a"></script>
     <script src="/static/js/bot09_dash.js?v=20261225e"></script>
     <script src="/static/js/bot10_dash.js?v=20261225c"></script>
     <script src="/static/scalper.js"></script>
-    <script src="/static/js/swarm_deck.js?v=20261223b"></script>
+    <script src="/static/js/swarm_deck.js?v=20261226b"></script>
     <script src="/static/js/yearly_matrix.js"></script>
     <script src="/static/js/tiger_radar.js"></script>
     <script src="/static/js/neon_equity_d3.js"></script>

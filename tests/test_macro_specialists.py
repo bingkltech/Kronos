@@ -70,8 +70,8 @@ def test_crypto_carry_verdict_logic():
     carry = CryptoCarrySpecialist()
 
     # LONG Tests
-    # Case A: Hyper-positive funding rate (+0.04% per 8h > 0.03% ceiling) -> PROHIBITIVE
-    v_long_prohib = carry.evaluate_carry("ETHUSDT", "LONG", Decimal("0.0004"))
+    # Case A: Hyper-positive funding rate (+0.085% per 8h > 0.075% ceiling) -> PROHIBITIVE
+    v_long_prohib = carry.evaluate_carry("ETHUSDT", "LONG", Decimal("0.00085"))
     assert v_long_prohib.verdict == "PROHIBITIVE"
     assert "Veto Long" in v_long_prohib.reason
     assert isinstance(v_long_prohib.annualized_rate, Decimal)
@@ -86,8 +86,8 @@ def test_crypto_carry_verdict_logic():
     assert v_long_neu.verdict == "NEUTRAL"
 
     # SHORT Tests
-    # Case D: Deep negative funding (-0.04% per 8h) -> PROHIBITIVE (shorts pay excessive fees)
-    v_short_prohib = carry.evaluate_carry("ETHUSDT", "SHORT", Decimal("-0.0004"))
+    # Case D: Deep negative funding (-0.085% per 8h) -> PROHIBITIVE (shorts pay excessive fees)
+    v_short_prohib = carry.evaluate_carry("ETHUSDT", "SHORT", Decimal("-0.00085"))
     assert v_short_prohib.verdict == "PROHIBITIVE"
     assert "Veto Short" in v_short_prohib.reason
 

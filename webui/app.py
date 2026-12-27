@@ -640,6 +640,21 @@ def bot01_page():
     """Dedicated Independent BOT-01 LIGHTNING V2 Dashboard"""
     return render_template('index.html', initial_view='bot01')
 
+@app.route('/bot02')
+def bot02_page():
+    """Dedicated Independent BOT-02 STALKING TIGER V3 Dashboard"""
+    return render_template('index.html', initial_view='bot02')
+
+@app.route('/bot03')
+def bot03_page():
+    """Dedicated Independent BOT-03 MACRO V2 Dashboard"""
+    return render_template('index.html', initial_view='bot03')
+
+@app.route('/bot11')
+def bot11_page():
+    """Dedicated Independent BOT-11 ONE-MODEL V2 (MTF FVG Chain) Dashboard"""
+    return render_template('index.html', initial_view='bot11')
+
 @app.route('/scalper')
 def scalper_page():
     """Dedicated Scalper Only Page"""
@@ -1182,6 +1197,49 @@ try:
     bot01_lightning_runner = getattr(_bot01_bp, "bot01_runner", None)
 except Exception as _bot01_err:
     logger.warning(f"BOT-01 Lightning V2 Blueprint init notice: {_bot01_err}")
+
+# Register Independent BOT-11 ONE-MODEL V2 Blueprint (MTF FVG Chain + ERL + 1D EMA50/ER14)
+bot11_one_model_runner = None
+try:
+    from webui.bot11_blueprint import create_bot11_blueprint
+    _bot11_bp = create_bot11_blueprint(darwin_daemon=darwin_daemon)
+    app.register_blueprint(_bot11_bp)
+    bot11_one_model_runner = getattr(_bot11_bp, "bot11_runner", None)
+except Exception as _bot11_err:
+    logger.warning(f"BOT-11 One-Model V2 Blueprint init notice: {_bot11_err}")
+
+# Register Independent BOT-02 STALKING TIGER V3 Blueprint (15m Predatory CVD-Absorption Sweep Reclaim)
+bot02_tiger_runner = None
+try:
+    from webui.bot02_blueprint import create_bot02_blueprint
+    _bot02_bp = create_bot02_blueprint(
+        index_engine=quant_bot.index_engine,
+        volume_profile_cache=quant_bot.volume_profile_cache,
+        darwin_daemon=darwin_daemon,
+        experience_recorder=alpha_experience_recorder,
+    )
+    app.register_blueprint(_bot02_bp)
+    bot02_tiger_runner = getattr(_bot02_bp, "bot02_runner", None)
+except Exception as _bot02_err:
+    logger.warning(f"BOT-02 Stalking Tiger V3 Blueprint init notice: {_bot02_err}")
+
+# Register Independent BOT-03 MACRO V2 Blueprint (1H Volatility-Squeeze 12h Coil + Forest Breadth + Carry + Quant Consultant + Darwin Golden Feed)
+bot03_macro_runner = None
+try:
+    from webui.bot03_blueprint import create_bot03_blueprint
+    _bot03_bp = create_bot03_blueprint(
+        index_engine=quant_bot.index_engine,
+        carry_specialist=quant_bot.carry_specialist,
+        news_specialist=quant_bot.news_specialist,
+        volume_profile_cache=quant_bot.volume_profile_cache,
+        darwin_daemon=darwin_daemon,
+        aws_bridge=aws_bridge,
+        experience_recorder=alpha_experience_recorder,
+    )
+    app.register_blueprint(_bot03_bp)
+    bot03_macro_runner = getattr(_bot03_bp, "bot03_runner", None)
+except Exception as _bot03_err:
+    logger.warning(f"BOT-03 Macro V2 Blueprint init notice: {_bot03_err}")
 
 @app.route('/api/macro/overview', methods=['GET'])
 def get_macro_overview():
@@ -4092,45 +4150,49 @@ def get_tiger_radar():
     cfg_path = os.path.join(data_dir, 'tiger_config.json')
 
     radar_data = {}
-    wallet_balance = "195.37"
+    wallet_balance = "0.00"
 
-    # Prioritize live stream from AWS Bridge
+    # Choose the fresher radar between live AWS Bridge and local PC V3 paper daemon
+    remote_radar = None
     if aws_bridge and aws_bridge.is_connected():
-        remote_radar = aws_bridge.get_tiger_radar_data()
-        if remote_radar and remote_radar.get("active_prey"):
-            radar_data = remote_radar
+        cand_remote = aws_bridge.get_tiger_radar_data()
+        if cand_remote and cand_remote.get("active_prey"):
+            remote_radar = cand_remote
         remote_acct = aws_bridge.get_live_account_summary()
         if remote_acct and remote_acct.get("total_wallet_balance_usd"):
             wallet_balance = str(round(float(remote_acct.get("total_wallet_balance_usd")), 2))
 
-    if not radar_data and os.path.exists(radar_path):
+    local_radar = None
+    if os.path.exists(radar_path):
         try:
             with open(radar_path, 'r', encoding='utf-8') as f:
-                radar_data = json.load(f)
+                local_radar = json.load(f)
         except Exception:
-            radar_data = {}
+            local_radar = None
 
-    # Hot fallback if file is empty or momentarily locked
-    if not radar_data or not radar_data.get("active_prey"):
+    if remote_radar and local_radar:
+        rem_ts = str(remote_radar.get("updated_at_utc") or "")
+        loc_ts = str(local_radar.get("updated_at_utc") or "")
+        radar_data = remote_radar if rem_ts > loc_ts else local_radar
+    else:
+        radar_data = local_radar or remote_radar or {}
+
+    # Truth-grade empty state if daemon hasn't dumped radar yet (zero fake hardcoded prey!)
+    if not radar_data:
         radar_data = {
             "updated_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "ws_ticks": 58240,
-            "used_weight": 14,
-            "btc_1m_return_pct": "0.02",
-            "btc_cvd_zscore": "0.4",
-            "quarantined_count": 2,
-            "quarantined_symbols": ["ETHUSDT", "SOLUSDT"],
-            "active_prey": [
-                {"rank": 1, "symbol": "MMTUSDT", "last_price": "0.1942", "price_change_pct": "-19.2", "turnover_24h_usd": "735800000", "volatility_score": "0.8728", "is_quarantined": False, "delta_oi_pct": "0.02"},
-                {"rank": 2, "symbol": "PIEVERSEUSDT", "last_price": "2.6602", "price_change_pct": "15.4", "turnover_24h_usd": "420800000", "volatility_score": "0.8234", "is_quarantined": False, "delta_oi_pct": "-0.01"},
-                {"rank": 3, "symbol": "EVAAUSDT", "last_price": "4.3091", "price_change_pct": "25.5", "turnover_24h_usd": "304200000", "volatility_score": "0.5734", "is_quarantined": False, "delta_oi_pct": "0.04"},
-                {"rank": 4, "symbol": "PIPPINUSDT", "last_price": "0.0170", "price_change_pct": "-4.38", "turnover_24h_usd": "293500000", "volatility_score": "0.5334", "is_quarantined": False, "delta_oi_pct": "0.09"},
-                {"rank": 5, "symbol": "BTWUSDT", "last_price": "0.5982", "price_change_pct": "33.3", "turnover_24h_usd": "103900000", "volatility_score": "0.4283", "is_quarantined": False, "delta_oi_pct": "0.27"}
-            ]
+            "strategy_version": "V3_CVD_SWEEP",
+            "ws_ticks": 0,
+            "used_weight": 0,
+            "btc_1m_return_pct": "0.00",
+            "btc_cvd_zscore": "0.0",
+            "quarantined_count": 0,
+            "quarantined_symbols": [],
+            "active_prey": []
         }
 
     if "quarantined_symbols" not in radar_data:
-        radar_data["quarantined_symbols"] = ["ETHUSDT", "SOLUSDT"]
+        radar_data["quarantined_symbols"] = []
 
     cfg_data = {}
     if os.path.exists(cfg_path):
@@ -4376,8 +4438,9 @@ def reset_tiger_quarantine():
 
 @app.route('/api/tiger/config', methods=['POST'])
 def save_tiger_config():
-    """Save updated parameters for Stalking Tiger Scalper."""
+    """Save updated parameters for Stalking Tiger (immutable dataclass replace; fixes FrozenInstanceError)."""
     try:
+        from dataclasses import replace as _dc_replace
         from decimal import Decimal
         from src.quant.tiger_config import TigerMasterConfig
         data_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data')
@@ -4385,42 +4448,48 @@ def save_tiger_config():
         cfg = TigerMasterConfig.load(cfg_path)
         req = request.get_json() or {}
 
-        # Brackets
-        if "risk_budget_per_trade_usd" in req:
-            cfg.brackets.risk_budget_per_trade_usd = Decimal(str(req["risk_budget_per_trade_usd"]))
+        brk_updates = {}
+        for k in (
+            "risk_budget_per_trade_usd", "min_notional_usd", "max_notional_usd",
+            "calibrated_tp_price_pct", "fast_vol_sl_price_pct",
+            "slow_vol_tp_price_pct", "slow_vol_sl_price_pct",
+        ):
+            if k in req:
+                brk_updates[k] = Decimal(str(req[k]))
         if "volatility_parity_enabled" in req:
-            cfg.brackets.volatility_parity_enabled = bool(req["volatility_parity_enabled"])
-        if "min_notional_usd" in req:
-            cfg.brackets.min_notional_usd = Decimal(str(req["min_notional_usd"]))
-        if "max_notional_usd" in req:
-            cfg.brackets.max_notional_usd = Decimal(str(req["max_notional_usd"]))
-        if "calibrated_tp_price_pct" in req:
-            cfg.brackets.calibrated_tp_price_pct = Decimal(str(req["calibrated_tp_price_pct"]))
-        if "fast_vol_sl_price_pct" in req:
-            cfg.brackets.fast_vol_sl_price_pct = Decimal(str(req["fast_vol_sl_price_pct"]))
-        if "slow_vol_tp_price_pct" in req:
-            cfg.brackets.slow_vol_tp_price_pct = Decimal(str(req["slow_vol_tp_price_pct"]))
-        if "slow_vol_sl_price_pct" in req:
-            cfg.brackets.slow_vol_sl_price_pct = Decimal(str(req["slow_vol_sl_price_pct"]))
+            brk_updates["volatility_parity_enabled"] = bool(req["volatility_parity_enabled"])
 
-        # Orderflow & Filters
-        if "btc_tide_gate_enabled" in req:
-            cfg.orderflow.btc_tide_gate_enabled = bool(req["btc_tide_gate_enabled"])
-        if "btc_1m_dump_threshold_pct" in req:
-            cfg.orderflow.btc_1m_dump_threshold_pct = Decimal(str(req["btc_1m_dump_threshold_pct"]))
-        if "btc_cvd_dump_sigma" in req:
-            cfg.orderflow.btc_cvd_dump_sigma = Decimal(str(req["btc_cvd_dump_sigma"]))
-        if "macro_trend_filter_enabled" in req:
-            cfg.orderflow.macro_trend_filter_enabled = bool(req["macro_trend_filter_enabled"])
+        of_updates = {}
+        for k in ("btc_1m_dump_threshold_pct", "btc_cvd_dump_sigma", "absorption_wick_min_ratio", "max_candle_close_loc_pct"):
+            if k in req:
+                of_updates[k] = Decimal(str(req[k]))
+        for k in ("btc_tide_gate_enabled", "macro_trend_filter_enabled"):
+            if k in req:
+                of_updates[k] = bool(req[k])
+
+        sieve_updates = {}
         if "max_24h_outlier_move_pct" in req:
-            cfg.orderflow.max_24h_outlier_move_pct = Decimal(str(req["max_24h_outlier_move_pct"]))
-        if "absorption_wick_min_ratio" in req:
-            cfg.orderflow.absorption_wick_min_ratio = Decimal(str(req["absorption_wick_min_ratio"]))
-        if "max_candle_close_loc_pct" in req:
-            cfg.orderflow.max_candle_close_loc_pct = Decimal(str(req["max_candle_close_loc_pct"]))
+            sieve_updates["max_24h_change_abs_pct"] = Decimal(str(req["max_24h_outlier_move_pct"]))
+        elif "max_24h_change_abs_pct" in req:
+            sieve_updates["max_24h_change_abs_pct"] = Decimal(str(req["max_24h_change_abs_pct"]))
 
-        cfg.save(cfg_path)
-        return jsonify({"success": True, "message": "Tiger parameters saved and applied."})
+        v3_updates = {}
+        for k in ("min_cvd_r4_ratio", "min_bar_delta_ratio", "min_wick_ratio", "sl_atr_mult", "tp_atr_mult", "be_ratchet_r"):
+            if k in req:
+                v3_updates[k] = Decimal(str(req[k]))
+        for k in ("enabled", "high_wr_partial_tp_enabled"):
+            if k in req:
+                v3_updates[k] = bool(req[k])
+
+        new_cfg = _dc_replace(
+            cfg,
+            brackets=_dc_replace(cfg.brackets, **brk_updates) if brk_updates else cfg.brackets,
+            orderflow=_dc_replace(cfg.orderflow, **of_updates) if of_updates else cfg.orderflow,
+            sieve=_dc_replace(cfg.sieve, **sieve_updates) if sieve_updates else cfg.sieve,
+            v3_sweep=_dc_replace(cfg.v3_sweep, **v3_updates) if v3_updates else cfg.v3_sweep,
+        )
+        new_cfg.save(cfg_path)
+        return jsonify({"success": True, "message": "Tiger V3 parameters saved and applied.", "config": new_cfg.to_dict()})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
@@ -5368,10 +5437,10 @@ BOT12_CONFIG_PATH = os.path.join(DATA_DIR, "bot12_config.json")
 BOT_CATALOG_PATH = os.path.join(DATA_DIR, "bot_catalog.json")
 
 DEFAULT_BOT11_CONFIG = {
-    "preset": "VIDEO_DEFAULT",
+    "preset": "SWING_FRACTAL",
     "strict_video_mode": False,
     "risk_pct": 1.0,
-    "reward_multiple": 2.0,
+    "reward_multiple": 2.2,
     "fee_adjusted_rr": True,
     "enable_max_sl_guard": True,
     "max_sl_pct": 8.0,
@@ -5760,8 +5829,8 @@ def get_one_model_status():
             "fsm_states": fsm_states,
             "config": b11_cfg,
             "inputs": {
-                "strict_video_mode": b11_cfg["strict_video_mode"],
-                "timeframes": "1M / 1D / 4H",
+                "strict_video_mode": b11_cfg.get("strict_video_mode", False),
+                "timeframes": hb.get("preset", "1W / 4H / 1H"),
                 "risk_pct": f"{b11_cfg['risk_pct']}%",
                 "reward_multiple": f"{b11_cfg['reward_multiple']}R",
                 "fee_adjusted_rr": b11_cfg["fee_adjusted_rr"],
@@ -5774,12 +5843,12 @@ def get_one_model_status():
                 "max_pending_bars": b11_cfg["max_pending_bars"],
             },
             "gates": [
-                {"label": "G1 HTF Bias (1M FVG)", "passed": any_context, "detail": "CONTEXT_ACTIVE on Darwin ring" if any_context else "Scanning 1M BISI/SIBI"},
-                {"label": "G2 Opposing ERL Draw", "passed": any_context, "detail": "HTF swing liquidity mapped"},
-                {"label": "G3 Path B 4H Chain", "passed": any_chain or any_open, "detail": "4H 3-Stage Chain (Path A vetoed by APHA)"},
-                {"label": "G4 Pre-Fill 1D SL", "passed": True, "detail": f"Dynamic SL shift + {b11_cfg['reward_multiple']}R net"},
-                {"label": "G5 Single-Setup Lock", "passed": True, "detail": f"Max 1 setup/sym · Max SL {b11_cfg['max_sl_pct']}%"},
-                {"label": "G6 Darwin + APHA v2", "passed": len(darwin_syms) > 0, "detail": f"Ring: {', '.join(darwin_syms[:3])}"},
+                {"label": "G1 HTF Bias (1W FVG)", "passed": any_context, "detail": "CONTEXT_ACTIVE on structural ring" if any_context else "Scanning 1W BISI/SIBI"},
+                {"label": "G2 1D EMA50 + ER14", "passed": any(float((v.get("macro_1d") or {}).get("er14") or 0) >= 0.25 for v in fsm_states.values()), "detail": "1D Order-Flow & ER14 ≥ 0.25 non-chop"},
+                {"label": "G3 Opposing ERL Draw", "passed": any(v.get("erl_price") is not None for v in fsm_states.values()), "detail": "Confirmed HTF swing liquidity mapped"},
+                {"label": "G4 MTF/LTF FVG Chain", "passed": any_chain or any_open, "detail": "4H/1H Structural FVG + Dynamic SL"},
+                {"label": "G5 ATR Buffer & +1.2R BE", "passed": any_open, "detail": f"0.5×ATR SL pad · {b11_cfg['reward_multiple']}R net"},
+                {"label": "G6 Structural Watchlist", "passed": len(darwin_syms) > 0, "detail": f"Ring: {', '.join(darwin_syms[:3])}"},
             ],
             "recent_trades": recent_trades,
         })
@@ -5945,10 +6014,12 @@ if __name__ == '__main__':
                 threading.Thread(target=_watch, name=f"{tag}Watchdog", daemon=True).start()
 
             _start_bot_watchdog("BOT-01", bot01_lightning_runner)
+            _start_bot_watchdog("BOT-02", bot02_tiger_runner)
+            _start_bot_watchdog("BOT-03", bot03_macro_runner)
             _start_bot_watchdog("BOT-08", kronos_pure_bot_runner)
             _start_bot_watchdog("BOT-09", bot09_sigma_runner)
             _start_bot_watchdog("BOT-10", bot10_whale_runner)
-            print(">> [24/7 Watchdog] Independent BOT-01, BOT-08, BOT-09 & BOT-10 watchdogs active (PC Paper).")
+            print(">> [24/7 Watchdog] Independent BOT-01, BOT-02, BOT-03, BOT-08, BOT-09 & BOT-10 watchdogs active (BOT-11 supervised by PaperFleetManager).")
     # Auto-start Swarm WebSocket Telemetry Hub on ws://0.0.0.0:8765/swarm
     try:
         from webui.telemetry_hub import telemetry_hub

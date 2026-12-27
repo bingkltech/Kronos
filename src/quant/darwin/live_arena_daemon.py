@@ -141,6 +141,7 @@ class DarwinLiveArenaDaemon:
         self._last_macro_tick_sec: float = 0.0
         self._last_bar_advance_sec: float = time.time()
         self._last_snapshot_write_sec: float = 0.0
+        self.golden_assets: Dict[str, Dict[str, Any]] = {}
 
         self.ws_connected: bool = False
         self.frames_received: int = 0
@@ -577,6 +578,115 @@ class DarwinLiveArenaDaemon:
             ret_1m = ((btc_price - ref_price) / ref_price).quantize(Q4, rounding=ROUND_HALF_UP)
             self.router.update_btc_macro_tide(ret_1m)
 
+    def get_snapshot(self) -> Dict[str, Any]:
+        """In-memory zero-disk-latency snapshot accessor for BOT-01, BOT-02, and BOT-03 runners."""
+        return self.build_dashboard_payload()
+
+    def ingest_golden_assets(
+        self,
+        golden_items: List[Dict[str, Any]],
+        source_bot: str = "BOT-03_MACRO",
+    ) -> Dict[str, Any]:
+        """
+        Ingests & promotes verified Golden Assets discovered by BOT-03 MACRO V2 into Darwin Arena.
+        Enforces strict Anti-GIGO validation (verified_crypto_allowlist, excluded_symbols, $15M+ turnover)
+        so non-crypto ETFs (SOXSUSDT) and excluded tokens can NEVER enter Darwin.
+        """
+        now_ms = int(time.time() * 1000)
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        admitted: List[str] = []
+        rejected: List[Dict[str, str]] = []
+
+        with self._lock:
+            for item in golden_items or []:
+                sym = str(item.get("symbol") or "").strip().upper()
+                if not sym or not sym.endswith(self.cfg.arena.quote_asset):
+                    continue
+                if sym in self.cfg.arena.excluded_symbols:
+                    rejected.append({"symbol": sym, "reason": "EXCLUDED_SYMBOL"})
+                    continue
+                if self.cfg.arena.enforce_verified_crypto_allowlist and sym not in self.cfg.arena.verified_crypto_allowlist:
+                    rejected.append({"symbol": sym, "reason": "UNVERIFIED_CRYPTO"})
+                    continue
+
+                px = _safe_dec(item.get("price") or item.get("entry_ref_price"), "0")
+                turnover = _safe_dec(item.get("turnover_24h_usd"), "50000000")
+                if turnover < self.cfg.arena.min_24h_turnover_usd:
+                    rejected.append({"symbol": sym, "reason": "LOW_TURNOVER"})
+                    continue
+
+                g_score = _safe_dec(item.get("golden_score"), "0").quantize(Q4, rounding=ROUND_HALF_UP)
+                record = {
+                    "symbol": sym,
+                    "golden_score": str(g_score),
+                    "side": str(item.get("side") or "NEUTRAL").upper(),
+                    "setup_type": str(item.get("setup_type") or "GOLDEN_WATCH"),
+                    "vc_ratio": str(item.get("vc_ratio", "1.0")),
+                    "box_width_atr": str(item.get("box_width_atr", "0.0")),
+                    "consultant_acr": str(item.get("consultant_acr", "0.0")),
+                    "carry_verdict": str(item.get("carry_verdict", "NEUTRAL")),
+                    "price": str(px),
+                    "turnover_24h_usd": str(turnover),
+                    "source_bot": source_bot,
+                    "updated_at_utc": now_iso,
+                }
+                self.golden_assets[sym] = record
+                admitted.append(sym)
+
+                # Seed / refresh Darwin Macro & Micro observation if valid live price supplied
+                if px > ZERO:
+                    half_sp = (px * Decimal("0.0001")).quantize(Decimal("0.00000001"))
+                    bid_p = max(Decimal("0.00000001"), px - half_sp)
+                    ask_p = px + max(Decimal("0.00000001"), half_sp)
+                    atr_p = max(Decimal("0.0025"), min(Decimal("0.0800"), _safe_dec(item.get("atr_pct"), "0.0080")))
+                    chg_24 = max(Decimal("-34.0"), min(Decimal("34.0"), _safe_dec(item.get("ret_24h_pct"), "0.0")))
+                    flow_dir = Decimal("1.4") if record["side"] in ("BUY", "LONG") else (Decimal("-1.4") if record["side"] in ("SELL", "SHORT") else ZERO)
+                    self._seq_counter[sym] = self._seq_counter.get(sym, 0) + 1
+                    ts_use = max(now_ms, self.router.rotator.slots[sym].last_timestamp_ms + 1) if sym in self.router.rotator.slots else now_ms
+                    snap = MarketMicroSnapshot(
+                        symbol=sym,
+                        timestamp_ms=ts_use,
+                        last_price=px,
+                        best_bid=bid_p,
+                        best_ask=ask_p,
+                        bid_depth_usd=Decimal("25000"),
+                        ask_depth_usd=Decimal("25000"),
+                        turnover_24h_usd=turnover,
+                        price_change_24h_pct=chg_24,
+                        short_drift_pct=(flow_dir * Decimal("0.0015")).quantize(Q4),
+                        cvd_zscore=flow_dir,
+                        stoikov_skew_bps=(flow_dir * Decimal("0.8")).quantize(Q4),
+                        atr_pct=atr_p,
+                        baseline_atr_pct=Decimal("0.0065"),
+                        expected_gross_edge_pct=max(Decimal("0.0080"), (atr_p * Decimal("2.5")).quantize(Q4)),
+                        recent_closes=[px],
+                        sequence_id=self._seq_counter[sym],
+                        is_synthetic=False,
+                    )
+                    self.router.ingest_tick(snap, plane=RegimePlane.MACRO, now_ms=ts_use)
+                    if sym not in self._latest_snapshots:
+                        ok_m, _, _, _ = self.router.ingest_tick(snap, plane=RegimePlane.MICRO, now_ms=ts_use + 1)
+                        if ok_m:
+                            self._latest_snapshots[sym] = snap
+
+                self.router.audit.emit(
+                    "GOLDEN_ASSET_INGEST",
+                    {"source": source_bot, "golden_score": str(g_score), "side": record["side"]},
+                    symbol=sym,
+                )
+
+            # Keep top 24 freshest Golden Assets
+            if len(self.golden_assets) > 24:
+                ordered = sorted(
+                    self.golden_assets.values(),
+                    key=lambda r: _safe_dec(r.get("golden_score"), "0"),
+                    reverse=True,
+                )[:24]
+                self.golden_assets = {r["symbol"]: r for r in ordered}
+
+        self.persist_snapshot()
+        return {"admitted": admitted, "rejected": rejected, "golden_count": len(self.golden_assets)}
+
     def advance_bar_now(self) -> Dict[str, Any]:
         with self._lock:
             swaps, frames = self.router.advance_bar_and_sync_streams(now_sec=time.time(), force_flush=True)
@@ -685,6 +795,11 @@ class DarwinLiveArenaDaemon:
                 },
                 "bot_routing": bot_routing,
                 "champions": champions,
+                "golden_assets": sorted(
+                    self.golden_assets.values(),
+                    key=lambda r: _safe_dec(r.get("golden_score"), "0"),
+                    reverse=True,
+                )[:24],
                 "slots": slots_list[:60],
                 "recent_events": self.router.audit.recent_events(limit=25),
             }

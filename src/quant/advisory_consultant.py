@@ -152,7 +152,7 @@ class AdvisoryConsultantEngine:
         p_20 = closes[-20] if len(closes) >= 20 else closes[0]
 
         mom_5_pct = ((p_current - p_5) / p_5) * Decimal("100") if p_5 > Decimal("0") else Decimal("0")
-        mom_20_pct = ((p_current - p_20) / p_20) * Decimal("20") if p_20 > Decimal("0") else Decimal("0")
+        mom_20_pct = ((p_current - p_20) / p_20) * Decimal("100") if p_20 > Decimal("0") else Decimal("0")
 
         # 2. Bull Thesis Formulation
         bullish_score = Decimal("0.50")
@@ -311,21 +311,26 @@ class AdvisoryConsultantEngine:
         if btc_entry_price > Decimal("0"):
             btc_ret = ((btc_exit_price - btc_entry_price) / btc_entry_price) * Decimal("100")
 
-        # 3. Alpha vs. Benchmark
-        alpha = gross_ret - btc_ret
+        # 3. Alpha vs. Benchmark (side-adjusted so SHORT trades compare against shorting BTC)
+        if side.upper() in ("BUY", "LONG"):
+            alpha = gross_ret - btc_ret
+        else:
+            alpha = gross_ret - (-btc_ret)
 
         # 4. Net Return
         net_ret = gross_ret - fee_pct
 
         # 5. Sweetspot Duration Compliance Check
         # Scalps: 600s - 900s (10-15m) sweetspot, max 8m if stagnant
-        # Macro: 90m - 240m (1.5h - 4h) sweetspot
+        # Macro V2: 7200s - 64800s (2h - 18h) empirically verified real-money sweetspot
         if is_scalp:
             sweetspot_ok = 30 <= holding_seconds <= 900
             max_sweetspot_str = "15m"
+            max_sweetspot_sec = 900
         else:
-            sweetspot_ok = 1800 <= holding_seconds <= 14400
-            max_sweetspot_str = "4h"
+            sweetspot_ok = 7200 <= holding_seconds <= 64800
+            max_sweetspot_str = "18h"
+            max_sweetspot_sec = 64800
 
         # 6. Diagnosis and Concrete 2-Sentence Lesson Formulation
         if net_ret > Decimal("0"):
@@ -340,11 +345,16 @@ class AdvisoryConsultantEngine:
                 f"{symbol} printed gross +{gross_ret:.2f}% but was inverted to net {net_ret:.2f}% by {fee_pct:.2f}% taker friction. "
                 f"Increase minimum net fee hurdle from {fee_pct:.2f}% to prevent trading into tight dead bands."
             )
-        elif not sweetspot_ok and holding_seconds > 900:
+        elif not sweetspot_ok and holding_seconds > max_sweetspot_sec:
             root_cause = "STAGNATION_TIMEOUT_OVERSTAY"
+            ejection_hint = (
+                "Enforce strict 8-minute stagnation ejection when MFE fails to expand past +0.25%."
+                if is_scalp
+                else "Enforce +1.15R breakeven ratchet and 18h macro horizon flatten when trend impulse stalls."
+            )
             lesson = (
                 f"{symbol} remained in trade for {holding_seconds // 60}m, exceeding the {max_sweetspot_str} sweetspot ceiling. "
-                f"Enforce strict 8-minute stagnation ejection when MFE fails to expand past +0.25%."
+                f"{ejection_hint}"
             )
         else:
             root_cause = "ADVERSE_STOP_OUT"

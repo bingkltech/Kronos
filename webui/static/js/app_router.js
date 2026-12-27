@@ -175,6 +175,12 @@ function switchAppView(viewName) {
     if (viewName !== 'bot01' && typeof window.leaveBot01Dash === 'function') {
         window.leaveBot01Dash();
     }
+    if (viewName !== 'bot02' && typeof window.leaveBot02Dash === 'function') {
+        window.leaveBot02Dash();
+    }
+    if (viewName !== 'bot03' && typeof window.leaveBot03Dash === 'function') {
+        window.leaveBot03Dash();
+    }
     if (viewName !== 'forecaster' && typeof window.leavePureKronosDash === 'function') {
         window.leavePureKronosDash();
     }
@@ -183,6 +189,9 @@ function switchAppView(viewName) {
     }
     if (viewName !== 'bot10' && typeof window.leaveBot10Dash === 'function') {
         window.leaveBot10Dash();
+    }
+    if (viewName !== 'bot11' && typeof window.leaveBot11Dash === 'function') {
+        window.leaveBot11Dash();
     }
 
     const target = document.getElementById(`view-${viewName}`);
@@ -195,6 +204,24 @@ function switchAppView(viewName) {
         setTimeout(() => {
             if (typeof window.enterBot01Dash === 'function') {
                 window.enterBot01Dash();
+            }
+        }, 30);
+    } else if (viewName === 'bot02') {
+        setTimeout(() => {
+            if (typeof window.enterBot02Dash === 'function') {
+                window.enterBot02Dash();
+            }
+        }, 30);
+    } else if (viewName === 'bot03') {
+        setTimeout(() => {
+            if (typeof window.enterBot03Dash === 'function') {
+                window.enterBot03Dash();
+            }
+        }, 30);
+    } else if (viewName === 'bot11') {
+        setTimeout(() => {
+            if (typeof window.enterBot11Dash === 'function') {
+                window.enterBot11Dash();
             }
         }, 30);
     } else if (viewName === 'forecaster') {
@@ -407,6 +434,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (window._INITIAL_VIEW === 'bot01' || window.location.pathname.includes('/bot01') || window.location.hash === '#bot01') {
         setTimeout(() => { switchAppView('bot01'); }, 100);
+    } else if (window._INITIAL_VIEW === 'bot02' || window.location.pathname.includes('/bot02') || window.location.hash === '#bot02') {
+        setTimeout(() => { switchAppView('bot02'); }, 100);
+    } else if (window._INITIAL_VIEW === 'bot11' || window.location.pathname.includes('/bot11') || window.location.hash === '#bot11') {
+        setTimeout(() => { switchAppView('bot11'); }, 100);
     } else if (window._INITIAL_VIEW === 'scalper' || window.location.pathname.includes('/scalper') || window.location.hash === '#scalper') {
         setTimeout(() => { switchAppView('scalper'); }, 100);
     } else if (window._INITIAL_VIEW === 'tiger' || window.location.pathname.includes('/tiger') || window.location.hash === '#tiger') {

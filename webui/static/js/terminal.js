@@ -84,8 +84,128 @@
             }
         }
 
+        // Topbar Dropdown & Ctrl+K Quick-Jump Navigation
+        function closeAllNavDropdowns() {
+            document.querySelectorAll('.nav-dropdown.open').forEach((dd) => {
+                dd.classList.remove('open');
+                const trig = dd.querySelector('.nav-dropdown-trigger');
+                if (trig) trig.setAttribute('aria-expanded', 'false');
+            });
+        }
+
+        function toggleNavDropdown(groupId, ev) {
+            if (ev) ev.stopPropagation();
+            const dd = document.getElementById(groupId);
+            if (!dd) return;
+            const wasOpen = dd.classList.contains('open');
+            closeAllNavDropdowns();
+            if (!wasOpen) {
+                dd.classList.add('open');
+                const trig = dd.querySelector('.nav-dropdown-trigger');
+                if (trig) trig.setAttribute('aria-expanded', 'true');
+            }
+        }
+
+        function _syncActiveNavGroup(activeTabEl) {
+            document.querySelectorAll('.nav-dropdown-trigger').forEach((t) => t.classList.remove('active'));
+            document.querySelectorAll('.nav-group-sub').forEach((s) => { s.textContent = ''; });
+            if (!activeTabEl) return;
+            const grpId = activeTabEl.getAttribute('data-nav-group');
+            if (!grpId) return;
+            const grp = document.getElementById(grpId);
+            if (!grp) return;
+            const trig = grp.querySelector('.nav-dropdown-trigger');
+            if (trig) trig.classList.add('active');
+            const sub = grp.querySelector('.nav-group-sub');
+            const shortLbl = activeTabEl.getAttribute('data-nav-short');
+            if (sub && shortLbl) sub.textContent = shortLbl;
+        }
+
+        function _ensureQuickJumpModal() {
+            let modal = document.getElementById('nav-quick-jump-modal');
+            if (modal) return modal;
+            modal = document.createElement('div');
+            modal.id = 'nav-quick-jump-modal';
+            modal.className = 'nav-quick-backdrop';
+            modal.innerHTML = `
+                <div class="nav-quick-panel" onclick="event.stopPropagation()">
+                    <input type="text" id="nav-quick-input" class="nav-quick-input" placeholder="Jump to any bot, view, or terminal (e.g. BOT-02, BOT-01, Live, Darwin)..." autocomplete="off" />
+                    <div id="nav-quick-list" class="nav-quick-list"></div>
+                </div>
+            `;
+            modal.addEventListener('click', () => closeNavQuickJump());
+            document.body.appendChild(modal);
+            const inp = modal.querySelector('#nav-quick-input');
+            inp.addEventListener('input', () => _renderQuickJumpItems(inp.value));
+            inp.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') closeNavQuickJump();
+                if (e.key === 'Enter') {
+                    const first = modal.querySelector('#nav-quick-list .nav-dropdown-item');
+                    if (first) first.click();
+                }
+            });
+            return modal;
+        }
+
+        function _renderQuickJumpItems(query) {
+            const list = document.getElementById('nav-quick-list');
+            if (!list) return;
+            const q = String(query || '').trim().toLowerCase();
+            const items = Array.from(document.querySelectorAll('#primary-nav-tabs .nav-tab:not(.nav-dropdown-trigger)'));
+            const filtered = items.filter((el) => {
+                if (!q) return true;
+                const txt = (el.textContent || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.id || '');
+                return txt.toLowerCase().includes(q);
+            });
+            list.innerHTML = '';
+            filtered.forEach((orig) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'nav-tab nav-dropdown-item';
+                btn.innerHTML = orig.innerHTML;
+                btn.addEventListener('click', () => {
+                    closeNavQuickJump();
+                    if (orig.tagName === 'A' && orig.getAttribute('href')) {
+                        window.location.href = orig.getAttribute('href');
+                    } else {
+                        orig.click();
+                    }
+                });
+                list.appendChild(btn);
+            });
+        }
+
+        function openNavQuickJump() {
+            closeAllNavDropdowns();
+            const modal = _ensureQuickJumpModal();
+            modal.classList.add('open');
+            const inp = modal.querySelector('#nav-quick-input');
+            if (inp) {
+                inp.value = '';
+                _renderQuickJumpItems('');
+                setTimeout(() => inp.focus(), 10);
+            }
+        }
+
+        function closeNavQuickJump() {
+            const modal = document.getElementById('nav-quick-jump-modal');
+            if (modal) modal.classList.remove('open');
+        }
+
+        document.addEventListener('click', () => closeAllNavDropdowns());
+        document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                openNavQuickJump();
+            } else if (e.key === 'Escape') {
+                closeAllNavDropdowns();
+                closeNavQuickJump();
+            }
+        });
+
         // View Navigation Switcher
         function switchAppView(viewName) {
+            closeAllNavDropdowns();
             currentActiveView = viewName;
             document.querySelectorAll('.app-view').forEach(el => el.style.display = 'none');
             document.querySelectorAll('.nav-tab').forEach(el => el.classList.remove('active'));
@@ -95,6 +215,7 @@
                 const tab = document.getElementById('tab-swarm');
                 if (target) target.style.display = 'block';
                 if (tab) tab.classList.add('active');
+                _syncActiveNavGroup(tab);
                 const swarmDeck = document.getElementById('swarmDeck');
                 if (swarmDeck) {
                     if (swarmDeck.classList.contains('collapsed')) {
@@ -115,6 +236,12 @@
             if (viewName !== 'bot01' && typeof window.leaveBot01Dash === 'function') {
                 window.leaveBot01Dash();
             }
+            if (viewName !== 'bot02' && typeof window.leaveBot02Dash === 'function') {
+                window.leaveBot02Dash();
+            }
+            if (viewName !== 'bot03' && typeof window.leaveBot03Dash === 'function') {
+                window.leaveBot03Dash();
+            }
             if (viewName !== 'forecaster' && typeof window.leavePureKronosDash === 'function') {
                 window.leavePureKronosDash();
             }
@@ -129,11 +256,24 @@
             const tab = document.getElementById(`tab-${viewName}`);
             if (target) target.style.display = 'block';
             if (tab) tab.classList.add('active');
+            _syncActiveNavGroup(tab);
 
             if (viewName === 'bot01') {
                 setTimeout(() => {
                     if (typeof window.enterBot01Dash === 'function') {
                         window.enterBot01Dash();
+                    }
+                }, 30);
+            } else if (viewName === 'bot02') {
+                setTimeout(() => {
+                    if (typeof window.enterBot02Dash === 'function') {
+                        window.enterBot02Dash();
+                    }
+                }, 30);
+            } else if (viewName === 'bot03') {
+                setTimeout(() => {
+                    if (typeof window.enterBot03Dash === 'function') {
+                        window.enterBot03Dash();
                     }
                 }, 30);
             } else if (viewName === 'forecaster') {
@@ -1559,6 +1699,14 @@
 
             if (window._INITIAL_VIEW === 'bot01' || window.location.pathname.includes('/bot01') || window.location.hash === '#bot01') {
                 setTimeout(() => { switchAppView('bot01'); }, 100);
+            } else if (window._INITIAL_VIEW === 'bot02' || window.location.pathname.includes('/bot02') || window.location.hash === '#bot02') {
+                setTimeout(() => { switchAppView('bot02'); }, 100);
+            } else if (window._INITIAL_VIEW === 'bot03' || window.location.pathname.includes('/bot03') || window.location.hash === '#bot03') {
+                setTimeout(() => { switchAppView('bot03'); }, 100);
+            } else if (window._INITIAL_VIEW === 'bot09' || window.location.pathname.includes('/bot09') || window.location.hash === '#bot09') {
+                setTimeout(() => { switchAppView('bot09'); }, 100);
+            } else if (window._INITIAL_VIEW === 'bot10' || window.location.pathname.includes('/bot10') || window.location.hash === '#bot10') {
+                setTimeout(() => { switchAppView('bot10'); }, 100);
             } else if (window._INITIAL_VIEW === 'scalper' || window.location.pathname.includes('/scalper') || window.location.hash === '#scalper') {
                 setTimeout(() => { switchAppView('scalper'); }, 100);
             } else if (window._INITIAL_VIEW === 'tiger' || window.location.pathname.includes('/tiger') || window.location.hash === '#tiger') {

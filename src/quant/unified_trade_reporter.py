@@ -29,14 +29,14 @@ HUNDRED = Decimal("100")
 _BOT_CATALOG_PATH = os.path.join("data", "bot_catalog.json")
 
 _DEFAULT_KNOWN_BOT_META: Dict[str, Dict[str, str]] = {
-    "MACRO": {"bot_id": "MACRO", "bot_label": "BOT-01 MACRO"},
-    "MACRO_STORM": {"bot_id": "MACRO", "bot_label": "BOT-01 MACRO"},
-    "PAPER_BOT": {"bot_id": "MACRO", "bot_label": "BOT-01 MACRO"},
-    "LIGHTNING": {"bot_id": "LIGHTNING", "bot_label": "BOT-02 LIGHTNING"},
-    "SCALP": {"bot_id": "LIGHTNING", "bot_label": "BOT-02 LIGHTNING"},
-    "APEX_SCALPER": {"bot_id": "LIGHTNING", "bot_label": "BOT-02 LIGHTNING"},
-    "STALKING_TIGER": {"bot_id": "STALKING_TIGER", "bot_label": "BOT-03 TIGER"},
-    "TIGER": {"bot_id": "STALKING_TIGER", "bot_label": "BOT-03 TIGER"},
+    "LIGHTNING": {"bot_id": "LIGHTNING", "bot_label": "BOT-01 LIGHTNING"},
+    "SCALP": {"bot_id": "LIGHTNING", "bot_label": "BOT-01 LIGHTNING"},
+    "APEX_SCALPER": {"bot_id": "LIGHTNING", "bot_label": "BOT-01 LIGHTNING"},
+    "STALKING_TIGER": {"bot_id": "STALKING_TIGER", "bot_label": "BOT-02 TIGER"},
+    "TIGER": {"bot_id": "STALKING_TIGER", "bot_label": "BOT-02 TIGER"},
+    "MACRO": {"bot_id": "MACRO", "bot_label": "BOT-03 MACRO"},
+    "MACRO_STORM": {"bot_id": "MACRO", "bot_label": "BOT-03 MACRO"},
+    "PAPER_BOT": {"bot_id": "MACRO", "bot_label": "BOT-03 MACRO"},
     "NEON": {"bot_id": "NEON", "bot_label": "BOT-04 NEON"},
     "NEON_READONLY": {"bot_id": "NEON", "bot_label": "BOT-04 NEON"},
     "CAPITAL_RECYCLER": {"bot_id": "CAPITAL_RECYCLER", "bot_label": "BOT-05 RECYCLER"},
@@ -244,6 +244,9 @@ def report_unified_trade(
     if meta:
         record["meta"] = meta
 
+    if ledger_path is None and os.environ.get("PYTEST_CURRENT_TEST"):
+        return record
+
     target = ledger_path or LEDGER_REL_PATH
     try:
         parent = os.path.dirname(target)
@@ -259,6 +262,9 @@ def report_unified_trade(
 
 def read_unified_trades(ledger_path: Optional[str] = None) -> List[Dict[str, Any]]:
     """Read deduplicated unified trades ordered chronologically."""
+    if ledger_path is None and os.environ.get("PYTEST_CURRENT_TEST"):
+        return record
+
     target = ledger_path or LEDGER_REL_PATH
     if not os.path.exists(target):
         return []

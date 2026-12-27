@@ -58,9 +58,9 @@
 
   // Canonical Bot Catalog Styles & Aliases (hydrated dynamically from /api/bots/catalog)
   const BOT_BADGE_STYLES = {
-    MACRO: { label: 'BOT-01 MACRO', icon: '🌐', color: '#c084fc', bg: 'rgba(163, 113, 247, 0.16)', border: 'rgba(163, 113, 247, 0.45)' },
-    LIGHTNING: { label: 'BOT-02 LIGHTNING', icon: '⚡', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)', border: 'rgba(56, 189, 248, 0.48)' },
-    STALKING_TIGER: { label: 'BOT-03 TIGER', icon: '🐅', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.16)', border: 'rgba(245, 158, 11, 0.48)' },
+    LIGHTNING: { label: 'BOT-01 LIGHTNING', icon: '⚡', color: '#f5c869', bg: 'rgba(245, 200, 105, 0.16)', border: 'rgba(245, 200, 105, 0.48)' },
+    STALKING_TIGER: { label: 'BOT-02 TIGER', icon: '🐅', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)', border: 'rgba(56, 189, 248, 0.48)' },
+    MACRO: { label: 'BOT-03 MACRO', icon: '🌐', color: '#c084fc', bg: 'rgba(163, 113, 247, 0.16)', border: 'rgba(163, 113, 247, 0.45)' },
     NEON: { label: 'BOT-04 NEON', icon: '🤖', color: '#f472b6', bg: 'rgba(236, 72, 153, 0.16)', border: 'rgba(236, 72, 153, 0.50)' },
     CAPITAL_RECYCLER: { label: 'BOT-05 RECYCLER', icon: '♻️', color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.15)', border: 'rgba(45, 212, 191, 0.45)' },
     ALPHA_BRAIN: { label: 'BOT-06 ALPHA', icon: '🧠', color: '#34d399', bg: 'rgba(52, 211, 153, 0.16)', border: 'rgba(52, 211, 153, 0.48)' },

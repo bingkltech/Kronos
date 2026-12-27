@@ -122,16 +122,17 @@ runtime_risk_cfg = _dc_replace(
     DEFAULT_RISK_CONFIG,
     max_concurrent_positions=int(os.getenv("KRONOS_MAX_CONCURRENT_POSITIONS", "9"))
 )
+darwin_snapshot_router = DarwinFileSnapshotRouter(
+    state_path=os.path.join(WORKSPACE_ROOT, "data", "darwin_arena_state.json")
+)
 quant_bot = QuantBotOrchestrator(
     symbols_config=ALL_SUPPORTED_SYMBOLS,
     risk_config=runtime_risk_cfg,
     executor=executor,
     trajectory_engine=trajectory_engine,
     enable_volume_profile_veto=True,
-    require_neural_model=False
-)
-darwin_snapshot_router = DarwinFileSnapshotRouter(
-    state_path=os.path.join(WORKSPACE_ROOT, "data", "darwin_arena_state.json")
+    require_neural_model=False,
+    darwin_router=darwin_snapshot_router,
 )
 apex_scalper = ApexScalperEngine(
     symbols_config=ALL_SUPPORTED_SYMBOLS,

@@ -364,8 +364,11 @@ class QuantBotOrchestrator:
                     max_candidates=2,
                     min_turnover_usd=Decimal("50000000.00")
                 )
+                from src.quant.macro_v2_regime import MACRO_V2_EXCLUDED_SYMBOLS
                 for prey in scouted_prey:
-                    sym = prey.symbol
+                    sym = str(prey.symbol or "").upper()
+                    if sym in MACRO_V2_EXCLUDED_SYMBOLS:
+                        continue
                     if sym not in candidate_symbols:
                         # Dynamically resolve precision and register symbol config
                         p_prec, q_prec = self.executor._resolve_symbol_precision(sym)

@@ -45,12 +45,12 @@
       { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'Independent BOT-01 V2 Ledger' }
     ],
     'tiger': [
-      { id: 'SCAN', label: 'RADAR', color: '#f43f5e', name: 'Prey Radar Scanner' },
-      { id: 'FLOW', label: 'VP', color: '#fb7185', name: 'pPOC / HVN Spatial Veto' },
-      { id: 'DARWIN', label: 'DARWN', color: '#22d3ee', name: 'Darwin Router (ADVISORY)' },
-      { id: 'RISK', label: 'KEV', color: '#2dd4bf', name: 'KEV.ai 6-Point Veto Gate' },
-      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: 'Quant Bot Exec (Paper)' },
-      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite Decimal Ledger' }
+      { id: 'SCAN', label: 'RADAR', color: '#38bdf8', name: 'Top-150 Sieve & WS Radar' },
+      { id: 'FLOW', label: 'SWEEP', color: '#fb7185', name: '15m 4h-Sweep + 1h CVD Absorption' },
+      { id: 'DARWIN', label: 'DARWN', color: '#22d3ee', name: 'Darwin Non-Chop Shield (HARD)' },
+      { id: 'RISK', label: 'KEV', color: '#2dd4bf', name: 'V3 Risk Geometry & R_drag<=15%' },
+      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: '9h Runner + 1.1R ATR Ratchet' },
+      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite & Unified Decimal Ledger' }
     ],
     'macro': [
       { id: 'SCAN', label: 'BREAD', color: '#f43f5e', name: 'Market Breadth / VWAP' },
@@ -137,8 +137,8 @@
   };
 
   const DARWIN_WIRING = {
-    'lightning': 'ADVISORY (darwin_router)',
-    'tiger': 'ADVISORY (via quant_bot)',
+    'lightning': 'HARD CELL_C SHIELD (V2 15m RS Breakout)',
+    'tiger': 'HARD CELL_C SHIELD (V3 15m CVD Sweep Reclaim)',
     'macro': 'ADVISORY (darwin_router)',
     'storm': 'ADVISORY (via quant_bot)',
     'neon-trend': 'AIR-GAPPED (read-only snapshot)',
@@ -151,8 +151,8 @@
 
   const DEFAULT_BOTS_7 = [
     { id: 'BOT-01', name: 'LIGHTNING', role: 'Scalp Velocity', strategyKey: 'lightning', accent: '#f5c869', pair: 'SOL/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
-    { id: 'BOT-02', name: 'TIGER', role: 'Prey Radar', strategyKey: 'tiger', accent: '#38bdf8', pair: 'BTC/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
-    { id: 'BOT-03', name: 'MACRO', role: 'Regime Forecast', strategyKey: 'macro', accent: '#c084fc', pair: 'ETH/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
+    { id: 'BOT-02', name: 'TIGER', role: '15m CVD Sweep V3', strategyKey: 'tiger', accent: '#38bdf8', pair: 'SOL/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'V3 PAPER' },
+    { id: 'BOT-03', name: 'MACRO', role: '1H Squeeze · Carry V2', strategyKey: 'macro', accent: '#c084fc', pair: 'ETH/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'V2 PAPER' },
     { id: 'BOT-04', name: 'STORM', role: 'Trend Momentum', strategyKey: 'storm', accent: '#34d399', pair: 'BNB/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
     { id: 'BOT-05', name: 'NEON-5', role: 'Trend Hunter v2', strategyKey: 'neon-trend', accent: '#22d3ee', pair: 'AVAX/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
     { id: 'BOT-06', name: 'NEON-6', role: 'Maker Arbiter v2', strategyKey: 'neon-maker', accent: '#2dd4bf', pair: 'LINK/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
@@ -1421,7 +1421,7 @@
       } else if (idUpper.includes('SCALP') || nameUpper.includes('LIGHTNING')) {
         openNeonBtn.textContent = 'Open Lightning';
       } else if (idUpper.includes('TIGER') || nameUpper.includes('TIGER')) {
-        openNeonBtn.textContent = 'Open Tiger';
+        openNeonBtn.textContent = 'Open Tiger V3';
       } else if (bot.isOneModel || idUpper.includes('BOT-11') || nameUpper.includes('ONE-MODEL')) {
         openNeonBtn.textContent = 'Open MTF FVG Dash';
       } else if (bot.isOrderflow || idUpper.includes('BOT-12') || nameUpper.includes('ORDERFLOW')) {
@@ -2605,7 +2605,11 @@
           return;
         }
         if ((bot && bot.isOneModel) || idUpper.includes('BOT-11') || nameUpper.includes('ONE-MODEL')) {
-          openOneModelDashboard();
+          if (typeof window.switchAppView === 'function') {
+            window.switchAppView('bot11');
+          } else {
+            openOneModelDashboard();
+          }
           return;
         }
         if ((bot && bot.isOrderflow) || idUpper.includes('BOT-12') || nameUpper.includes('ORDERFLOW')) {
@@ -2642,7 +2646,17 @@
             if (sym.endsWith('USDT')) window.selectBot01Symbol(sym);
           }
         } else if (idUpper.includes('TIGER') || nameUpper.includes('TIGER')) {
-          window.switchAppView('tiger');
+          window.switchAppView('bot02');
+          if (bot && bot.pair && typeof window.selectBot02Symbol === 'function') {
+            const sym = String(bot.pair).replace('/', '').toUpperCase();
+            if (sym.endsWith('USDT')) window.selectBot02Symbol(sym);
+          }
+        } else if (idUpper.includes('BOT-03') || nameUpper.includes('MACRO')) {
+          window.switchAppView('bot03');
+          if (bot && bot.pair && typeof window.selectBot03Symbol === 'function') {
+            const sym = String(bot.pair).replace('/', '').toUpperCase();
+            if (sym.endsWith('USDT')) window.selectBot03Symbol(sym);
+          }
         } else {
           window.switchAppView('live');
         }
@@ -2879,6 +2893,190 @@
             ? `${c.timeframe.toUpperCase()} · ${c.open_positions} OPEN`
             : `${c.timeframe.toUpperCase()} · ${c.closed_trades}T`;
         });
+      }
+    } catch (_) { /* silent */ }
+
+    try {
+      const resB02 = await fetch('/api/bot02/state', { cache: 'no-store' });
+      if (resB02.ok) {
+        const p02 = await resB02.json();
+        const st02 = p02.state || p02;
+        const bot02 = bots.find(b => b.id === 'BOT-02');
+        if (bot02 && st02) {
+          const active = Array.isArray(st02.open_positions) ? st02.open_positions : [];
+          const wl = Array.isArray(st02.watchlist) ? st02.watchlist : [];
+          const eq = parseFloat(st02.paper_equity_usd || '200') || 200;
+          const initEq = parseFloat(st02.initial_equity_usd || '200') || 200;
+          const openUpnl = active.reduce((acc, p) => acc + (parseFloat(p.unrealized_pnl_usd || '0') || 0), 0);
+          const pnl = (eq - initEq) + openUpnl;
+          const wins = Number(st02.win_count || 0);
+          const losses = Number(st02.loss_count || 0);
+          const trades = wins + losses;
+          const wlTxt = `${wins}W-${losses}L`;
+          const wr = st02.win_rate_pct !== undefined ? `${Number(st02.win_rate_pct).toFixed(0)}%` : '--';
+          const dw = st02.darwin_summary || {};
+          const goCnt = Number(st02.go_count || 0);
+          const swCnt = Number(st02.sweep_count || 0);
+          const topSym = active.length
+            ? String(active[0].symbol)
+            : (st02.top_go_symbol || st02.top_sweep_symbol || (wl.length && wl[0].symbol ? String(wl[0].symbol) : 'SOLUSDT'));
+
+          bot02.paused = !st02.auto_trade && active.length === 0;
+          bot02.pair = `${topSym.replace('USDT', '')}/USDT`;
+          bot02.pnlText = `${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`;
+          bot02.pnlPositive = pnl >= 0;
+          bot02.winRateText = active.length
+            ? `V3 · ${active.length} OPEN`
+            : (st02.auto_trade
+              ? (trades > 0 ? `PAPER · ${wlTxt} · ${wr}` : `PAPER · ${goCnt} GO / ${swCnt} SW`)
+              : (trades > 0 ? `STDBY · ${wlTxt}` : `V3 · ${swCnt} SWEEPS`));
+
+          const btcTide = (st02.btc_tide && st02.btc_tide.btc_trend) || 'UNKNOWN';
+          bot02.gates = [
+            {
+              key: 'RADAR',
+              label: 'Worker 1 · 15m Prey & WS OFI/ΔOI Radar',
+              passed: wl.length > 0,
+              detail: `${wl.length} V3 symbols scanned · BTC ${btcTide}`
+            },
+            {
+              key: 'SWEEP',
+              label: 'Worker 2 · 4h Liquidity Sweep + 1h CVD Absorption',
+              passed: swCnt > 0 || goCnt > 0,
+              detail: `${swCnt} active traps · ${goCnt} full V3 GO`
+            },
+            {
+              key: 'DARWIN',
+              label: 'Worker 3 · Darwin CELL_C Toxic Chop Shield',
+              passed: Number(dw.non_chop || 0) > 0,
+              detail: `${dw.non_chop || 0} healthy · ${dw.chop_shielded || 0} toxic shielded`
+            },
+            {
+              key: 'KEV',
+              label: 'Worker 4 · Lesson #10 Net-RR + R_drag Physics',
+              passed: true,
+              detail: 'SL 2.0× / TP 3.6× ATR · +1.1R BE + 1.6× Trail'
+            },
+            {
+              key: 'EXEC',
+              label: 'Worker 5 · BOT-02 V3 Paper Broker',
+              passed: Boolean(st02.auto_trade) || active.length > 0,
+              detail: `${st02.auto_trade ? 'AUTO-PAPER ON' : 'STANDBY'} · ${active.length} open · $${eq.toFixed(2)}`
+            },
+            {
+              key: 'LEDGER',
+              label: 'Worker 6 · Unified SQLite + Alpha Brain Ledger',
+              passed: true,
+              detail: `${wlTxt} · WR ${wr} · PF ${st02.profit_factor || '0.00'}×`
+            }
+          ];
+
+          const wSigs02 = [
+            `${wl.length} SYM`,
+            `${swCnt} SW`,
+            `${dw.non_chop || 0}/${dw.chop_shielded || 0}`,
+            `${goCnt} GO`,
+            st02.auto_trade ? (active.length ? `${active.length} OPEN` : 'ARMED') : 'STDBY',
+            wlTxt
+          ];
+          bot02.workers.forEach((w, idx) => {
+            w.signal = wSigs02[idx] || '';
+            w.activePulse = (!bot02.paused && bot02.gates[idx] && bot02.gates[idx].passed) ? 0.85 : 0;
+          });
+          if (selectedBotId === bot02.id) renderInspector();
+        }
+      }
+    } catch (_) { /* silent */ }
+
+    try {
+      const resB03 = await fetch('/api/bot03/state', { cache: 'no-store' });
+      if (resB03.ok) {
+        const p03 = await resB03.json();
+        const st03 = p03.state || p03;
+        const bot03 = bots.find(b => b.id === 'BOT-03');
+        if (bot03 && st03) {
+          const active = Array.isArray(st03.open_positions) ? st03.open_positions : [];
+          const wl = Array.isArray(st03.watchlist) ? st03.watchlist : [];
+          const eq = parseFloat(st03.paper_equity_usd || '200') || 200;
+          const initEq = parseFloat(st03.initial_equity_usd || '200') || 200;
+          const pnl = eq - initEq;
+          const wins = Number(st03.win_count || 0);
+          const losses = Number(st03.loss_count || 0);
+          const trades = wins + losses;
+          const wlTxt = `${wins}W-${losses}L`;
+          const wr = st03.win_rate_pct !== undefined ? `${Number(st03.win_rate_pct).toFixed(0)}%` : '--';
+          const dw = st03.darwin_summary || {};
+          const goCnt = Number(st03.go_count || 0);
+          const gCnt = Number(st03.golden_count || 0);
+          const sqCnt = Number(st03.squeeze_count || 0);
+          const fReg = (st03.forest && st03.forest.macro_regime) || 'SCAN';
+          const topSym = active.length
+            ? String(active[0].symbol)
+            : (st03.top_go_symbol || st03.top_golden_symbol || (wl.length && wl[0].symbol ? String(wl[0].symbol) : 'ETHUSDT'));
+
+          bot03.paused = !st03.auto_trade && active.length === 0;
+          bot03.pair = `${topSym.replace('USDT', '')}/USDT`;
+          bot03.pnlText = `${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`;
+          bot03.pnlPositive = pnl >= 0;
+          bot03.winRateText = active.length
+            ? `V2 · ${active.length} OPEN`
+            : (st03.auto_trade
+              ? (trades > 0 ? `PAPER · ${wlTxt} · ${wr}` : `PAPER · ${gCnt}★ / ${sqCnt} SQZ`)
+              : (trades > 0 ? `STDBY · ${wlTxt}` : `V2 · ${gCnt} GOLDEN`));
+
+          bot03.gates = [
+            {
+              key: 'FOREST',
+              label: 'Worker 1 · 1H Forest Breadth & BTC Spine',
+              passed: wl.length > 0,
+              detail: `${fReg} (${(st03.forest && st03.forest.breadth_pct) || '50'}% > EMA50)`
+            },
+            {
+              key: 'SQUEEZE',
+              label: 'Worker 2 · 12h Volatility-Squeeze Coil & KER12',
+              passed: sqCnt > 0 || goCnt > 0,
+              detail: `${sqCnt} compressed coils · ${goCnt} V2 GO`
+            },
+            {
+              key: 'GOLDEN_DARWIN',
+              label: 'Worker 3 · ★ Golden Assets → Darwin Arena Feed',
+              passed: gCnt > 0 || Number(dw.non_chop || 0) > 0,
+              detail: `${gCnt} Golden promoted · ${dw.non_chop || 0} Darwin healthy`
+            },
+            {
+              key: 'CONSULTANT_ACR',
+              label: 'Worker 4 · Quant Consultant ACR + 8h Carry',
+              passed: true,
+              detail: 'ACR ≥ 0.55 · SL 2.0× / TP 3.6× · +1.15R (+0.40R Lock)'
+            },
+            {
+              key: 'EXEC',
+              label: 'Worker 5 · BOT-03 V2 24/7 Realistic Paper Broker',
+              passed: Boolean(st03.auto_trade) || active.length > 0,
+              detail: `${st03.auto_trade ? '24/7 AUTO-PAPER' : 'PAUSED'} · ${active.length} open · $${eq.toFixed(2)}`
+            },
+            {
+              key: 'LEDGER',
+              label: 'Worker 6 · Dual Paper & AWS Live Trade Ledger',
+              passed: true,
+              detail: `${wlTxt} · WR ${wr} · PF ${st03.profit_factor || '0.00'}×`
+            }
+          ];
+
+          const wSigs03 = [
+            `${(st03.forest && st03.forest.breadth_pct) || '50'}%`,
+            `${sqCnt} SQZ`,
+            `${gCnt} ★`,
+            `${goCnt} GO`,
+            st03.auto_trade ? (active.length ? `${active.length} OPEN` : '24/7 ON') : 'STDBY',
+            wlTxt
+          ];
+          bot03.workers.forEach((w, idx) => {
+            w.signal = wSigs03[idx] || '';
+            w.activePulse = (!bot03.paused && bot03.gates[idx] && bot03.gates[idx].passed) ? 0.85 : 0;
+          });
+          if (selectedBotId === bot03.id) renderInspector();
+        }
       }
     } catch (_) { /* silent */ }
 
