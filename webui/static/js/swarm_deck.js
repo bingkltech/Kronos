@@ -856,7 +856,11 @@
       openNeonBtn.style.display = 'inline-flex';
       const idUpper = String(bot.id || '').toUpperCase();
       const nameUpper = String(bot.name || '').toUpperCase();
-      if (bot.isNeon || idUpper.includes('NEON') || nameUpper.includes('NEON')) {
+      if (idUpper === 'BOT-05' || nameUpper === 'NEON-5') {
+        openNeonBtn.textContent = 'Open Bot 5 (NEON-5)';
+      } else if (idUpper === 'BOT-06' || nameUpper === 'NEON-6') {
+        openNeonBtn.textContent = 'Open Bot 6 (NEON-6)';
+      } else if (bot.isNeon || idUpper.includes('NEON') || nameUpper.includes('NEON')) {
         openNeonBtn.textContent = 'Open NEON';
       } else if (bot.isHvn || idUpper.includes('BOT-07') || nameUpper.includes('HVN')) {
         openNeonBtn.textContent = 'Open HVN Engine';
@@ -1182,49 +1186,105 @@
     if (typeof window.axios === 'undefined') return;
 
     try {
-      const [ovRes, eqRes, dynRes] = await Promise.all([
-        window.axios.get('/api/neon/overview', { timeout: 9000 }),
-        window.axios.get('/api/neon/equity-curve', {
-          params: { scope: 'CORE_BASKET', mirror_bull: 'false', initial_equity: 200 },
-          timeout: 9000
-        }),
-        window.axios.get('/api/neon/dynamic-state', { timeout: 9000 }).catch(() => null)
+      const [b5Res, b6Res] = await Promise.all([
+        window.axios.get('/api/bot5/state', { timeout: 9000 }).catch(() => null),
+        window.axios.get('/api/bot6/state', { timeout: 9000 }).catch(() => null),
       ]);
 
-      const overview = ovRes && ovRes.data && ovRes.data.success ? ovRes.data : null;
-      const equityPayload = eqRes && eqRes.data && eqRes.data.success ? eqRes.data.equity_curve : null;
-      const dynState = dynRes && dynRes.data && dynRes.data.success ? dynRes.data.dynamic_state : null;
+      const st5 = b5Res && b5Res.data && b5Res.data.success ? b5Res.data.state : null;
+      const st6 = b6Res && b6Res.data && b6Res.data.success ? b6Res.data.state : null;
 
-      if (!overview && !equityPayload) {
-        throw new Error('Empty NEON telemetry payload');
+      if (!st5 && !st6) {
+        throw new Error('Independent Bot 5 / Bot 6 telemetry unavailable');
       }
 
-      cachedNeonOverview = overview;
-      cachedNeonEquity = equityPayload;
-      applyNeonTelemetryToBots(overview, equityPayload);
+      const b5 = bots.find((x) => x.id === 'BOT-05');
+      const b6 = bots.find((x) => x.id === 'BOT-06');
 
-      if (dynState) {
-        const tier = dynState.bleed_telemetry ? dynState.bleed_telemetry.circuit_tier : 'NOMINAL';
-        const score = dynState.bleed_telemetry ? dynState.bleed_telemetry.bleed_score : 0;
-        const regime = dynState.microstructure ? String(dynState.microstructure.regime || '').replace(/_/g, ' ') : '';
-        const effRisk = dynState.adaptive_params ? dynState.adaptive_params.effective_risk_pct : null;
-        const b5 = bots.find((x) => x.id === 'BOT-05');
-        const b6 = bots.find((x) => x.id === 'BOT-06');
-        if (b5 && regime) b5.role = `Trend Hunter · ${regime}`;
-        if (b6) b6.role = `Maker Arbiter · ${tier} (${effRisk ? `${effRisk}%` : '2bps'})`;
-        renderFleetRoster();
-        renderInspector();
-
-        if (labelEl) {
-          labelEl.classList.remove('standby');
-          labelEl.textContent = `NEON v2 · ${tier} (${score}/100) · ${fmtUtcClock()}`;
+      if (b5 && st5) {
+        const evals5 = (st5.scanner && st5.scanner.evaluations) || [];
+        const top5 = [...evals5].sort((a, b) => (b.conviction_pct || 0) - (a.conviction_pct || 0))[0] || null;
+        const fnd5 = (st5.live_foundation && st5.live_foundation.bot5_cohort) || {};
+        const bt5 = st5.backtest || {};
+        b5.role = 'Confirmed-Close Trend Runner';
+        b5.paused = !(st5.config && st5.config.enabled);
+        if (top5) {
+          b5.pair = fmtPair(top5.symbol);
+          b5.convictionPct = Number(top5.conviction_pct || 0);
+          b5.vetoReason = top5.veto_reason || '';
+          b5.bracket = top5.ticket
+            ? {
+                side: top5.direction,
+                entry_price: Number(top5.ticket.entry_price),
+                be_lock_price: Number(top5.ticket.be_lock_trigger),
+                stop_loss: Number(top5.ticket.stop_loss),
+                take_profit: Number(top5.ticket.take_profit),
+                notional_usd: Number(top5.ticket.notional_usd),
+              }
+            : null;
+          b5.gates = (top5.gates || []).map((g) => ({
+            key: g.gate,
+            label: g.label || g.gate,
+            passed: Boolean(g.passed),
+            detail: g.detail || '',
+          }));
+          b5.stateText = top5.approved
+            ? `RUNNER READY · ${top5.direction}`
+            : `CLOSED-1H · ${b5.getPassedGateCount()}/6G`;
         }
-      } else if (labelEl) {
-        labelEl.classList.remove('standby');
-        labelEl.textContent = `NEON Live · ${fmtUtcClock()}`;
+        const net5 = Number(st5.account?.total_trades > 0 ? st5.account.realized_pnl_usd : (bt5.net_pnl_usd ?? fnd5.net_pnl_usd ?? 0));
+        const wr5 = st5.account?.total_trades > 0 ? st5.account.win_rate_pct : (bt5.win_rate_pct ?? fnd5.win_rate_pct ?? 0);
+        b5.pnlText = fmtUsd(net5, true);
+        b5.pnlPositive = net5 >= 0;
+        b5.winRateText = `${wr5}% WR`;
       }
 
-      // Subtle worker pulse on NEON bots when live sync succeeds
+      if (b6 && st6) {
+        const evals6 = (st6.scanner && st6.scanner.evaluations) || [];
+        const top6 = [...evals6].sort((a, b) => (b.conviction_pct || 0) - (a.conviction_pct || 0))[0] || null;
+        const fnd6 = (st6.live_foundation && st6.live_foundation.bot6_cohort) || {};
+        const bt6 = st6.backtest || {};
+        b6.role = 'Post-Only GTX Maker Arbiter';
+        b6.paused = !(st6.config && st6.config.enabled);
+        if (top6) {
+          b6.pair = fmtPair(top6.symbol);
+          b6.convictionPct = Number(top6.conviction_pct || 0);
+          b6.vetoReason = top6.veto_reason || '';
+          b6.bracket = top6.ticket
+            ? {
+                side: top6.direction,
+                entry_price: Number(top6.ticket.entry_price),
+                be_lock_price: Number(top6.ticket.be_lock_trigger),
+                stop_loss: Number(top6.ticket.stop_loss),
+                take_profit: Number(top6.ticket.take_profit),
+                notional_usd: Number(top6.ticket.notional_usd),
+              }
+            : null;
+          b6.gates = (top6.gates || []).map((g) => ({
+            key: g.gate,
+            label: g.label || g.gate,
+            passed: Boolean(g.passed),
+            detail: g.detail || '',
+          }));
+          b6.stateText = top6.approved
+            ? `GTX 2bps · -${top6.limit_discount_bps}bps`
+            : `GTX QUEUE · ${b6.getPassedGateCount()}/6G`;
+        }
+        const net6 = Number(st6.account?.total_trades > 0 ? st6.account.realized_pnl_usd : (bt6.net_pnl_usd ?? fnd6.net_pnl_usd ?? 0));
+        const wr6 = st6.account?.total_trades > 0 ? st6.account.win_rate_pct : (bt6.win_rate_pct ?? fnd6.win_rate_pct ?? 0);
+        b6.pnlText = fmtUsd(net6, true);
+        b6.pnlPositive = net6 >= 0;
+        b6.winRateText = `${wr6}% WR`;
+      }
+
+      renderFleetRoster();
+      renderInspector();
+
+      if (labelEl) {
+        labelEl.classList.remove('standby');
+        labelEl.textContent = `BOT-05 & BOT-06 Independent · ${fmtUtcClock()}`;
+      }
+
       ['BOT-05', 'BOT-06'].forEach((id) => {
         const b = bots.find((x) => x.id === id);
         if (b && !b.paused) {
@@ -1238,7 +1298,7 @@
     } catch (err) {
       if (labelEl) {
         labelEl.classList.add('standby');
-        labelEl.textContent = 'NEON Telemetry: Standby';
+        labelEl.textContent = 'Bot 5 / Bot 6 Telemetry: Standby';
       }
     }
   }
@@ -2249,7 +2309,11 @@
         const bot = bots.find((b) => b.id === selectedBotId);
         const idUpper = String((bot && bot.id) || '').toUpperCase();
         const nameUpper = String((bot && bot.name) || '').toUpperCase();
-        if ((bot && bot.isNeon) || idUpper.includes('NEON') || nameUpper.includes('NEON')) {
+        if (idUpper === 'BOT-05' || nameUpper === 'NEON-5') {
+          window.switchAppView('bot5');
+        } else if (idUpper === 'BOT-06' || nameUpper === 'NEON-6') {
+          window.switchAppView('bot6');
+        } else if ((bot && bot.isNeon) || idUpper.includes('NEON') || nameUpper.includes('NEON')) {
           window.switchAppView('neon');
         } else if ((bot && bot.isKronos) || idUpper.includes('BOT-08') || nameUpper.includes('KRONOS')) {
           window.switchAppView('forecaster');

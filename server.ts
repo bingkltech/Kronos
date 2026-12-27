@@ -10,6 +10,7 @@ import { createCoreRouter } from './src/server/routes/coreRoutes.js';
 import { createBotPaperRouter } from './src/server/routes/botPaperRoutes.js';
 import { createLiveAndScalperRouter } from './src/server/routes/liveAndScalperRoutes.js';
 import { createNeonRouter } from './src/server/routes/neonRoutes.js';
+import { createBot5AndBot6Router } from './src/server/routes/bot5AndBot6Routes.js';
 import { createKronosAndSwarmRouter } from './src/server/routes/kronosAndSwarmRoutes.js';
 
 const PORT = parseInt(process.env.PORT || process.env.KRONOS_PORT || '3000', 10);
@@ -26,6 +27,7 @@ app.use(createCoreRouter());
 app.use(createBotPaperRouter());
 app.use(createLiveAndScalperRouter());
 app.use(createNeonRouter());
+app.use(createBot5AndBot6Router());
 app.use(createKronosAndSwarmRouter());
 
 // ============================================================================

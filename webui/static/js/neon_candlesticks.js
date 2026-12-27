@@ -611,6 +611,9 @@
         renderFleetStrip(payload.fleet_summaries);
         renderPatternsTable(payload.patterns);
         renderTop5WinRateChart(payload.patterns, payload);
+        if (typeof window.renderNeonLightweightCandles === 'function') {
+            window.renderNeonLightweightCandles(payload);
+        }
         syncControls();
         if (csState.alertsEnabled) {
             checkTier1HighProbPatternAlerts(payload);

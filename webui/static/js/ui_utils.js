@@ -61,11 +61,13 @@
     MACRO: { label: 'BOT-01 MACRO', icon: '🌐', color: '#c084fc', bg: 'rgba(163, 113, 247, 0.16)', border: 'rgba(163, 113, 247, 0.45)' },
     LIGHTNING: { label: 'BOT-02 LIGHTNING', icon: '⚡', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)', border: 'rgba(56, 189, 248, 0.48)' },
     STALKING_TIGER: { label: 'BOT-03 TIGER', icon: '🐅', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.16)', border: 'rgba(245, 158, 11, 0.48)' },
-    NEON: { label: 'BOT-04 NEON', icon: '🤖', color: '#f472b6', bg: 'rgba(236, 72, 153, 0.16)', border: 'rgba(236, 72, 153, 0.50)' },
-    CAPITAL_RECYCLER: { label: 'BOT-05 RECYCLER', icon: '♻️', color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.15)', border: 'rgba(45, 212, 191, 0.45)' },
-    ALPHA_BRAIN: { label: 'BOT-06 ALPHA', icon: '🧠', color: '#34d399', bg: 'rgba(52, 211, 153, 0.16)', border: 'rgba(52, 211, 153, 0.48)' },
+    NEON: { label: 'BOT-04 NEON-LEGACY', icon: '🤖', color: '#f472b6', bg: 'rgba(236, 72, 153, 0.16)', border: 'rgba(236, 72, 153, 0.50)' },
+    NEON_5: { label: 'BOT-05 NEON-5', icon: '💠', color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.16)', border: 'rgba(34, 211, 238, 0.50)' },
+    NEON_6: { label: 'BOT-06 NEON-6', icon: '🛡️', color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.16)', border: 'rgba(45, 212, 191, 0.50)' },
     HVN_ABSORPTION: { label: 'BOT-07 HVN-ABS', icon: '🧱', color: '#fb923c', bg: 'rgba(251, 146, 60, 0.16)', border: 'rgba(251, 146, 60, 0.48)' },
-    KRONOS_AI: { label: 'BOT-08 KRONOS-AI', icon: '🔮', color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.16)', border: 'rgba(34, 211, 238, 0.50)' },
+    KRONOS_AI: { label: 'BOT-08 KRONOS-AI', icon: '🔮', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)', border: 'rgba(56, 189, 248, 0.50)' },
+    CAPITAL_RECYCLER: { label: 'OVERSEER RECYCLER', icon: '♻️', color: '#a7f3d0', bg: 'rgba(16, 185, 129, 0.14)', border: 'rgba(16, 185, 129, 0.42)' },
+    ALPHA_BRAIN: { label: 'META ALPHA', icon: '🧠', color: '#34d399', bg: 'rgba(52, 211, 153, 0.16)', border: 'rgba(52, 211, 153, 0.48)' },
   };
 
   const BOT_BADGE_ALIASES = {
@@ -77,6 +79,16 @@
     TIGER: 'STALKING_TIGER',
     NEON_READONLY: 'NEON',
     NEON_LIVE_AUDIT: 'NEON',
+    'NEON-5': 'NEON_5',
+    NEON5: 'NEON_5',
+    BOT_05: 'NEON_5',
+    'BOT-05': 'NEON_5',
+    NEON_TREND_HUNTER: 'NEON_5',
+    'NEON-6': 'NEON_6',
+    NEON6: 'NEON_6',
+    BOT_06: 'NEON_6',
+    'BOT-06': 'NEON_6',
+    NEON_MAKER_ARBITER: 'NEON_6',
     RECYCLER: 'CAPITAL_RECYCLER',
     ALPHA: 'ALPHA_BRAIN',
     HVN: 'HVN_ABSORPTION',
@@ -116,7 +128,9 @@
     const raw = String(meta.bot_id || meta.bot_tag || meta.trade_type || '').trim().toUpperCase();
     let botKey = raw;
     if (!botKey) {
-      if (meta.is_neon) botKey = 'NEON';
+      if (meta.is_neon_5) botKey = 'NEON_5';
+      else if (meta.is_neon_6) botKey = 'NEON_6';
+      else if (meta.is_neon) botKey = 'NEON';
       else if (meta.is_scalp) botKey = 'LIGHTNING';
       else if (meta.is_macro) botKey = 'MACRO';
       else if (global._currentActiveScalpSymbol && symbol === global._currentActiveScalpSymbol) botKey = 'LIGHTNING';
@@ -147,14 +161,18 @@
   function renderBotAssetBadge(symbol, item) {
     const b = resolveBotBadgeInfo(item, symbol);
     const symSafe = escapeHtml(symbol);
-    const targetFn =
-      b.botKey === 'KRONOS_AI'
-        ? `switchAppView('forecaster')`
-        : `window.openNeonCandlesticks('${symSafe}')`;
-    const title =
-      b.botKey === 'KRONOS_AI'
-        ? 'Open Neural Forecaster (BOT-08 KRONOS-AI)'
-        : 'Click to view Live Candlesticks & Brackets on NEON Dashboard';
+    let targetFn = `window.openNeonCandlesticks('${symSafe}')`;
+    let title = 'Click to view Live Candlesticks & Brackets on NEON Dashboard';
+    if (b.botKey === 'KRONOS_AI') {
+      targetFn = `switchAppView('forecaster')`;
+      title = 'Open Neural Forecaster (BOT-08 KRONOS-AI)';
+    } else if (b.botKey === 'NEON_5') {
+      targetFn = `window.openBot5Symbol ? window.openBot5Symbol('${symSafe}') : switchAppView('bot5')`;
+      title = 'Open Dedicated Bot 5 (NEON-5 Trend Runner) Dashboard';
+    } else if (b.botKey === 'NEON_6') {
+      targetFn = `window.openBot6Symbol ? window.openBot6Symbol('${symSafe}') : switchAppView('bot6')`;
+      title = 'Open Dedicated Bot 6 (NEON-6 Maker Arbiter) Dashboard';
+    }
     const clickAttr = `onclick="${targetFn}" title="${title}" style="cursor: pointer; display: inline-flex; align-items: center;"`;
     return `<span class="pos-sym-group" ${clickAttr}><strong class="pos-symbol" style="color: ${b.color}; font-weight: 800; text-decoration: underline dotted ${b.border};">${symSafe}</strong><span style="background: ${b.bg}; color: ${b.color}; border: 1px solid ${b.border}; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; letter-spacing: 0.4px; vertical-align: middle;">${b.icon} ${escapeHtml(b.label)}</span></span>`;
   }

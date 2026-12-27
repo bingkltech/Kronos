@@ -44,6 +44,14 @@ export function createCoreRouter(): Router {
     res.type('html').send(renderIndexHtml('tiger'));
   });
 
+  router.get('/bot-5', (_req: Request, res: Response) => {
+    res.type('html').send(renderIndexHtml('bot5'));
+  });
+
+  router.get('/bot-6', (_req: Request, res: Response) => {
+    res.type('html').send(renderIndexHtml('bot6'));
+  });
+
   router.get('/darwin-arena', (_req: Request, res: Response) => {
     const p = path.join(WEBUI_DIR, 'templates', 'darwin_arena.html');
     if (fs.existsSync(p)) {

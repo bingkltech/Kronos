@@ -185,7 +185,7 @@ class BinanceAtomicExecutor:
                         self.bot_order_tags = dict(data.get("orders", {}))
                         self.neon_active_symbols = {
                             sym for sym, tag in self.bot_positions.items()
-                            if tag == "NEON"
+                            if tag in ("NEON", "NEON_5", "NEON_6")
                         }
         except Exception:
             self.bot_positions = {}
@@ -193,11 +193,17 @@ class BinanceAtomicExecutor:
             self.neon_active_symbols = set()
 
     def record_bot_position(self, symbol: str, bot_type: str, order_id: Optional[Any] = None):
-        """Register a symbol and optional order ID as belonging to MACRO, NEON, or LIGHTNING."""
+        """Register a symbol and optional order ID as belonging to NEON_5, NEON_6, NEON, MACRO, or LIGHTNING."""
         if not symbol:
             return
-        bot_type = str(bot_type).upper()
-        if "NEON" in bot_type:
+        bot_type = str(bot_type).upper().replace("-", "_")
+        if bot_type in ("NEON_5", "NEON5", "BOT_05"):
+            bot_type = "NEON_5"
+            self.neon_active_symbols.add(symbol)
+        elif bot_type in ("NEON_6", "NEON6", "BOT_06"):
+            bot_type = "NEON_6"
+            self.neon_active_symbols.add(symbol)
+        elif "NEON" in bot_type:
             bot_type = "NEON"
             self.neon_active_symbols.add(symbol)
         elif "LIGHTNING" in bot_type or "SCALP" in bot_type:
@@ -1411,6 +1417,165 @@ class BinanceAtomicExecutor:
                 logger.critical("FATAL: Failed emergency flatten for %s: %s", ticket.symbol, fe)
                 
         return pos
+
+    def replace_live_stop_loss(
+        self,
+        symbol: str,
+        position_side: str,
+        new_stop_loss: Decimal,
+        bot_source: str = "NEON_5",
+    ) -> Dict[str, Any]:
+        """
+        Atomically ratchets the exchange-native Stop-Loss Algo Order on Binance Futures (Lessons #18, #20, #41).
+        Places the new tightened STOP_MARKET closePosition order FIRST before cancelling older SL orders
+        so the live position is NEVER left naked for even a millisecond!
+        """
+        instance_tag = os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper()
+        if instance_tag != "AWS":
+            return {"success": False, "error": f"NON_AWS_LIVE_RATCHET_BLOCKED ({instance_tag})"}
+
+        price_prec, _ = self._resolve_symbol_precision(symbol)
+        fmt_price = Decimal("10") ** -price_prec
+        sl_price_str = str(new_stop_loss.quantize(fmt_price, rounding=ROUND_HALF_UP))
+        opp_side = "SELL" if str(position_side).upper() in ("BUY", "LONG") else "BUY"
+
+        try:
+            existing_algos = self._signed_request("GET", "/fapi/v1/openAlgoOrders")
+            old_sl_ids = [
+                o.get("algoId")
+                for o in (existing_algos if isinstance(existing_algos, list) else [])
+                if o.get("symbol") == symbol and o.get("type") == "STOP_MARKET"
+            ]
+            sl_params = {
+                "algoType": "CONDITIONAL",
+                "symbol": symbol,
+                "side": opp_side,
+                "type": "STOP_MARKET",
+                "triggerPrice": sl_price_str,
+                "closePosition": "true",
+                "workingType": "MARK_PRICE",
+                "clientAlgoId": f"{bot_source}_RSL_{symbol}_{int(time.time()*1000)}"[:32],
+            }
+            sl_resp = self._signed_request("POST", "/fapi/v1/algoOrder", sl_params)
+            new_algo_id = str(sl_resp.get("algoId") or sl_resp.get("orderId") or "")
+            if new_algo_id:
+                self.bot_order_tags[new_algo_id] = bot_source
+                self._save_bot_registry()
+
+            for old_id in old_sl_ids:
+                if old_id and str(old_id) != new_algo_id:
+                    try:
+                        self._signed_request("DELETE", "/fapi/v1/algoOrder", {"algoId": old_id})
+                    except Exception:
+                        pass
+
+            return {"success": True, "symbol": symbol, "new_stop_loss": sl_price_str, "algo_id": new_algo_id}
+        except Exception as e:
+            logger.warning("Failed to ratchet live SL on %s: %s", symbol, e)
+            return {"success": False, "symbol": symbol, "error": str(e)}
+
+    def submit_live_post_only_limit_order(
+        self,
+        ticket: TradeTicket,
+        portfolio_state: Optional[Any] = None,
+        market_snapshot: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        BOT-06 (NEON-6 Maker Arbiter): Submits a strict GTX (Post-Only) Limit entry order on Binance Futures
+        so it is guaranteed 100% passive 2 bps Maker execution (rejected by exchange if it would cross BBO).
+        """
+        price_prec, qty_prec = self._resolve_symbol_precision(ticket.symbol)
+        fmt_price = Decimal("10") ** -price_prec
+        fmt_qty = Decimal("10") ** -qty_prec
+        side = "BUY" if ticket.side in ("BUY", "LONG") else "SELL"
+
+        if side == "BUY" and not (ticket.stop_loss < ticket.entry_price < ticket.take_profit):
+            return {"success": False, "state": "REJECTED", "reason": "INVERTED_BRACKET"}
+        if side == "SELL" and not (ticket.take_profit < ticket.entry_price < ticket.stop_loss):
+            return {"success": False, "state": "REJECTED", "reason": "INVERTED_BRACKET"}
+
+        gated_ticket, rejected_pos = self._apply_risk_gate(
+            ticket, portfolio_state=portfolio_state, market_snapshot=market_snapshot, is_live=True
+        )
+        if rejected_pos is not None or gated_ticket is None:
+            return {"success": False, "state": "REJECTED", "reason": getattr(rejected_pos, "close_reason", "RISK_VETO")}
+        ticket = gated_ticket
+
+        instance_tag = os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper()
+        if instance_tag != "AWS":
+            return {"success": False, "state": "REJECTED", "reason": f"NON_AWS_LIVE_EXECUTION_BLOCKED ({instance_tag})"}
+
+        exchange_lev = max(2, min(4, ticket.effective_leverage))
+        self.ensure_isolated_margin(ticket.symbol, leverage=exchange_lev)
+
+        qty_str = str(ticket.quantity.quantize(fmt_qty, rounding=ROUND_HALF_UP))
+        limit_px_str = str(ticket.entry_price.quantize(fmt_price, rounding=ROUND_HALF_UP))
+        client_id = f"NEON6_GTX_{ticket.symbol}_{int(time.time()*1000)}"[:32]
+
+        try:
+            resp = self._signed_request(
+                "POST",
+                "/fapi/v1/order",
+                {
+                    "symbol": ticket.symbol,
+                    "side": side,
+                    "type": "LIMIT",
+                    "timeInForce": "GTX",
+                    "price": limit_px_str,
+                    "quantity": qty_str,
+                    "newClientOrderId": client_id,
+                },
+            )
+            oid = str(resp.get("orderId", ""))
+            self.record_bot_position(ticket.symbol, "NEON_6", oid)
+            return {
+                "success": True,
+                "state": "RESTING_GTX_LIMIT",
+                "order_id": oid,
+                "client_order_id": client_id,
+                "symbol": ticket.symbol,
+                "side": side,
+                "limit_price": limit_px_str,
+                "quantity": qty_str,
+                "stop_loss": str(ticket.stop_loss.quantize(fmt_price, rounding=ROUND_HALF_UP)),
+                "take_profit": str(ticket.take_profit.quantize(fmt_price, rounding=ROUND_HALF_UP)),
+            }
+        except Exception as e:
+            logger.warning("[NEON-6 GTX] Post-Only limit rejected/crossed book for %s: %s", ticket.symbol, e)
+            return {"success": False, "state": "REJECTED", "reason": str(e)}
+
+    def sweep_unfilled_post_only_orders(self, timeout_minutes: int = 45) -> List[str]:
+        """
+        BOT-06 45-Minute Unfilled GTX Limit Watchdog:
+        Cancels any resting NEON6_GTX_ open limit order older than timeout_minutes so stale limits
+        aren't adversely filled hours later when market regime shifts.
+        """
+        canceled: List[str] = []
+        if not self.api_key or not self.secret_key:
+            return canceled
+        try:
+            open_orders = self._signed_request("GET", "/fapi/v1/openOrders")
+            if not isinstance(open_orders, list):
+                return canceled
+            now_ms = int(time.time() * 1000)
+            max_age_ms = max(5, int(timeout_minutes)) * 60 * 1000
+            for o in open_orders:
+                cid = str(o.get("clientOrderId", "")).upper()
+                if not (cid.startswith("NEON6_") or o.get("timeInForce") == "GTX"):
+                    continue
+                order_ms = int(o.get("time") or o.get("updateTime") or 0)
+                if order_ms > 0 and (now_ms - order_ms) >= max_age_ms:
+                    sym = str(o.get("symbol", ""))
+                    oid = o.get("orderId")
+                    try:
+                        self._signed_request("DELETE", "/fapi/v1/order", {"symbol": sym, "orderId": oid})
+                        canceled.append(f"{sym}:{oid}")
+                        logger.info("[NEON-6 WATCHDOG] Canceled stale unfilled GTX limit %s on %s (>%dm)", oid, sym, timeout_minutes)
+                    except Exception as ce:
+                        logger.debug("Failed cancelling stale GTX order %s: %s", oid, ce)
+        except Exception as e:
+            logger.debug("sweep_unfilled_post_only_orders error: %s", e)
+        return canceled
 
     def flatten_all_live_positions(self) -> Dict[str, Any]:
         """Cancel all live open orders, cancel open algo orders, and market flatten all active open positions."""
