@@ -883,6 +883,21 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                             f"(Trigger: {sig.entry_trigger_price}, Slip: {entry_res.slippage_pct*10000:.1f}bps via {entry_res.fill_source} | "
                             f"TP: {sig.take_profit_price}, SL: {sig.stop_loss_price}) | Notional: ${notional_usd:.2f}"
                         )
+                        try:
+                            from src.quant.trade_signal_notifier import trade_signal_notifier
+                            trade_signal_notifier.notify_trade_signal(
+                                bot_name="STALKING_TIGER",
+                                symbol=sig.symbol,
+                                side=sig.action,
+                                entry_price=fill_price,
+                                take_profit=sig.take_profit_price,
+                                stop_loss=sig.stop_loss_price,
+                                probability=getattr(sig, "confidence", getattr(sig, "probability", Decimal("75"))),
+                                timestamp_utc=now_utc,
+                                rationale=f"Stalking Tiger Pounce | Notional ${notional_usd:.2f}",
+                            )
+                        except Exception as ne:
+                            logger.debug("Tiger trade signal email notify skipped: %s", ne)
 
             # 5. Scan Active Targets for New Trapped Trader Absorption Setups
             total_committed = len(engine.active_positions) + len(engine.pending_signals)

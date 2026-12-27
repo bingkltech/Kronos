@@ -378,6 +378,21 @@ def run_binance_futures_pipeline():
                 print(f"  Capital at Risk:       ${signal.capital_at_risk_usd:,.2f} ({strategy.max_risk_per_trade_pct*Decimal('100'):.1f}% risk budget)")
                 print(f"  Est. Round-Trip Fee:   ${signal.est_roundtrip_fee_usd:,.2f} (Taker + Slippage)")
                 print(f"  Net Expected Profit:   ${signal.net_expected_profit_usd:,.2f}")
+                try:
+                    from src.quant.trade_signal_notifier import trade_signal_notifier
+                    trade_signal_notifier.notify_trade_signal(
+                        bot_name="BINANCE_FUTURES_KRONOS",
+                        symbol=signal.symbol,
+                        side=signal.direction,
+                        entry_price=signal.entry_price,
+                        take_profit=signal.take_profit,
+                        stop_loss=signal.stop_loss,
+                        probability=getattr(signal, "confidence", Decimal("75")),
+                        risk_reward_ratio=signal.risk_reward_ratio,
+                        rationale=signal.rationale,
+                    )
+                except Exception as ne:
+                    print(f"  [Alert Notice] Email notify skipped: {ne}")
             print(f"  Rationale:             {signal.rationale}\n" + "-" * 85)
 
         except Exception as e:
