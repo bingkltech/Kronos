@@ -91,13 +91,15 @@ const DEFAULT_BOT_CATALOG_ENTRIES: BotCatalogEntry[] = [
   { canonicalId: 'MACRO', label: 'BOT-01 MACRO', slot: 'BOT-01', aliases: ['MACRO', 'MACRO_STORM', 'PAPER_BOT'], icon: '🌐', color: '#c084fc', bg: 'rgba(163, 113, 247, 0.16)', border: 'rgba(163, 113, 247, 0.45)' },
   { canonicalId: 'LIGHTNING', label: 'BOT-02 LIGHTNING', slot: 'BOT-02', aliases: ['LIGHTNING', 'SCALP', 'APEX_SCALPER', 'SCALP_LIVE_AUDIT'], icon: '⚡', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)', border: 'rgba(56, 189, 248, 0.48)' },
   { canonicalId: 'STALKING_TIGER', label: 'BOT-03 TIGER', slot: 'BOT-03', aliases: ['STALKING_TIGER', 'TIGER'], icon: '🐅', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.16)', border: 'rgba(245, 158, 11, 0.48)' },
-  { canonicalId: 'NEON', label: 'BOT-04 NEON', slot: 'BOT-04', aliases: ['NEON', 'NEON_READONLY', 'NEON_LIVE_AUDIT'], icon: '🤖', color: '#f472b6', bg: 'rgba(236, 72, 153, 0.16)', border: 'rgba(236, 72, 153, 0.50)' },
-  { canonicalId: 'CAPITAL_RECYCLER', label: 'BOT-05 RECYCLER', slot: 'BOT-05', aliases: ['CAPITAL_RECYCLER', 'RECYCLER'], icon: '♻️', color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.15)', border: 'rgba(45, 212, 191, 0.45)' },
-  { canonicalId: 'ALPHA_BRAIN', label: 'BOT-06 ALPHA', slot: 'BOT-06', aliases: ['ALPHA_BRAIN', 'ALPHA'], icon: '🧠', color: '#34d399', bg: 'rgba(52, 211, 153, 0.16)', border: 'rgba(52, 211, 153, 0.48)' },
+  { canonicalId: 'NEON', label: 'BOT-04 NEON-LEGACY', slot: 'BOT-04', aliases: ['NEON', 'NEON_READONLY', 'NEON_LIVE_AUDIT'], icon: '🤖', color: '#f472b6', bg: 'rgba(236, 72, 153, 0.16)', border: 'rgba(236, 72, 153, 0.50)' },
+  { canonicalId: 'NEON_5', label: 'BOT-05 NEON-5', slot: 'BOT-05', aliases: ['NEON_5', 'NEON-5', 'BOT_05', 'BOT-05', 'NEON_TREND_HUNTER', 'NEON5'], icon: '💠', color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.16)', border: 'rgba(34, 211, 238, 0.50)' },
+  { canonicalId: 'NEON_6', label: 'BOT-06 NEON-6', slot: 'BOT-06', aliases: ['NEON_6', 'NEON-6', 'BOT_06', 'BOT-06', 'NEON_MAKER_ARBITER', 'NEON6'], icon: '🛡️', color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.16)', border: 'rgba(45, 212, 191, 0.50)' },
   { canonicalId: 'HVN_ABSORPTION', label: 'BOT-07 HVN-ABS', slot: 'BOT-07', aliases: ['HVN_ABSORPTION', 'HVN'], icon: '🧱', color: '#fb923c', bg: 'rgba(251, 146, 60, 0.16)', border: 'rgba(251, 146, 60, 0.48)' },
   { canonicalId: 'KRONOS_AI', label: 'BOT-08 KRONOS-AI', slot: 'BOT-08', aliases: ['KRONOS_AI', 'PURE_KRONOS', 'KRONOS'], icon: '🔮', color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.16)', border: 'rgba(34, 211, 238, 0.50)' },
   { canonicalId: 'ONE_MODEL', label: 'BOT-11 ONE-MODEL', slot: 'BOT-11', aliases: ['ONE_MODEL', 'ONE_MODEL_MTF_FVG', 'MTF_FVG'], icon: '📐', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.16)', border: 'rgba(245, 158, 11, 0.48)' },
   { canonicalId: 'ORDERFLOW_TRAP', label: 'BOT-12 ORDERFLOW', slot: 'BOT-12', aliases: ['ORDERFLOW_TRAP', 'ORDERFLOW', 'BOT_12', 'DOUBLE_TRAP'], icon: '🫧', color: '#1a5cc8', bg: 'rgba(26, 92, 200, 0.16)', border: 'rgba(26, 92, 200, 0.48)' },
+  { canonicalId: 'CAPITAL_RECYCLER', label: 'OVERSEER RECYCLER', slot: 'SENTINEL', aliases: ['CAPITAL_RECYCLER', 'RECYCLER'], icon: '♻️', color: '#a7f3d0', bg: 'rgba(16, 185, 129, 0.14)', border: 'rgba(16, 185, 129, 0.42)' },
+  { canonicalId: 'ALPHA_BRAIN', label: 'META ALPHA', slot: 'COMMANDER', aliases: ['ALPHA_BRAIN', 'ALPHA'], icon: '🧠', color: '#34d399', bg: 'rgba(52, 211, 153, 0.16)', border: 'rgba(52, 211, 153, 0.48)' },
 ];
 
 const BOT_CATALOG_PATH = path.join(DATA_DIR, 'bot_catalog.json');

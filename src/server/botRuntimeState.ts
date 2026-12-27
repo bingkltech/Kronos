@@ -192,6 +192,8 @@ export function getLiveAuditTrades(): Array<Record<string, unknown>> {
     const cid = String(t.client_order_id || '').toUpperCase();
     let rawBot = defaultBot;
     if (registry.orders?.[oid]) rawBot = registry.orders[oid];
+    else if (cid.startsWith('NEON5') || cid.startsWith('NEON_5') || cid.startsWith('BOT5')) rawBot = 'NEON_5';
+    else if (cid.startsWith('NEON6') || cid.startsWith('NEON_6') || cid.startsWith('BOT6')) rawBot = 'NEON_6';
     else if (cid.startsWith('NEON')) rawBot = 'NEON';
     else if (botRuntime.scalpOrderIds.has(oid) || cid.startsWith('SCALP')) rawBot = 'LIGHTNING';
     else if (registry.positions?.[sym]) rawBot = registry.positions[sym];
@@ -200,6 +202,8 @@ export function getLiveAuditTrades(): Array<Record<string, unknown>> {
 
     const { bot_id, bot_label } = normalizeBotIdentity(rawBot);
     const isScalp = bot_id === 'LIGHTNING';
+    const isNeon5 = bot_id === 'NEON_5';
+    const isNeon6 = bot_id === 'NEON_6';
     return {
       ...t,
       time: t.exit_time || t.entry_time,
@@ -210,7 +214,9 @@ export function getLiveAuditTrades(): Array<Record<string, unknown>> {
       bot_tag: bot_id,
       execution_mode: 'LIVE',
       is_scalp: isScalp,
-      is_neon: bot_id === 'NEON',
+      is_neon_5: isNeon5,
+      is_neon_6: isNeon6,
+      is_neon: bot_id === 'NEON' || isNeon5 || isNeon6,
       trade_type: bot_id,
     };
   };

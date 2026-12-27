@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js';
 import { Candle, fetchBinanceKlinesWithFallback } from './dataStore.js';
 import { NEON_CORE_UNIVERSE } from './neonStrategy.js';
+import { buildChartOverlaySeries } from './neonTwinFoundation.js';
 
 // ============================================================================
 // NEON TOP 25 CANDLESTICK CONFLUENCE ENGINE
@@ -119,6 +120,26 @@ export interface NeonCandlestickPayload {
   fleet_summaries: SymbolCandlestickSummary[];
   patterns: CandlestickPatternMetric[];
   mode_benchmarks?: CandlestickModeBenchmark[];
+  candles?: Array<{
+    time: number;
+    timestamp: string;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+    volume: number;
+    is_closed?: boolean;
+  }>;
+  ema_9?: Array<{ time: number; value: number }>;
+  ema_21?: Array<{ time: number; value: number }>;
+  vwap_24h?: Array<{ time: number; value: number }>;
+  pattern_markers?: Array<{
+    time: number;
+    position: 'aboveBar' | 'belowBar';
+    color: string;
+    shape: 'arrowUp' | 'arrowDown' | 'circle';
+    text: string;
+  }>;
 }
 
 export const TOP_25_CANDLESTICK_CATALOG: CandlestickPatternDefinition[] = [
@@ -1096,24 +1117,30 @@ export async function scanNeonCandlestickUniverse(options: {
   const results = await Promise.all(
     NEON_CORE_UNIVERSE.map(async (sym) => {
       const { candles } = await fetchBinanceKlinesWithFallback(sym, interval, 512);
-      return analyzeSymbolCandlesticks(sym, interval, candles);
+      return { rawCandles: candles, analyzed: analyzeSymbolCandlesticks(sym, interval, candles) };
     })
   );
 
-  const fleetSummaries = results.map((r) => r.summary);
+  const fleetSummaries = results.map((r) => r.analyzed.summary);
   const selectedIdx = Math.max(
     0,
     NEON_CORE_UNIVERSE.findIndex((s) => s === selectedSymbol)
   );
   const selected = results[selectedIdx];
+  const overlay = buildChartOverlaySeries(selected.rawCandles, interval, 120);
 
   return {
     timestamp_utc: new Date().toISOString(),
     selected_symbol: selectedSymbol,
     interval,
     active_mode: activeMode,
-    selected_summary: selected.summary,
+    selected_summary: selected.analyzed.summary,
     fleet_summaries: fleetSummaries,
-    patterns: selected.patterns,
+    patterns: selected.analyzed.patterns,
+    candles: overlay.candles,
+    ema_9: overlay.ema_9,
+    ema_21: overlay.ema_21,
+    vwap_24h: overlay.vwap_24h,
+    pattern_markers: overlay.pattern_markers,
   };
 }

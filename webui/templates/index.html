@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="/static/css/tiger_radar.css">
     <link rel="stylesheet" href="/static/css/kronos_bot_dash.css">
     <link rel="stylesheet" href="/static/css/bot10_dash.css?v=20261226d">
+    <link rel="stylesheet" href="/static/css/bot5_bot6_dash.css">
 </head>
 <body>
 
@@ -139,6 +140,16 @@
                                 <span class="nav-dot nav-dot-cyan"></span>
                                 <span class="nav-item-text">Neon Strategy</span>
                                 <span class="nav-item-badge">LIVE</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot5" data-nav-group="nav-group-bots" data-nav-short="BOT-05" onclick="switchAppView('bot5')" title="Dedicated Bot 5 Cockpit: Confirmed-Close 1h Trend Runner &amp; 2-Stage Ratchet">
+                                <span class="nav-dot nav-dot-cyan"></span>
+                                <span class="nav-item-text">BOT-05 NEON-5</span>
+                                <span class="nav-item-badge badge-cyan">RUNNER</span>
+                            </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot6" data-nav-group="nav-group-bots" data-nav-short="BOT-06" onclick="switchAppView('bot6')" title="Dedicated Bot 6 Cockpit: GTX Post-Only 2bps Maker Arbiter &amp; 45m Watchdog">
+                                <span class="nav-dot nav-dot-green"></span>
+                                <span class="nav-item-text">BOT-06 NEON-6</span>
+                                <span class="nav-item-badge badge-green">GTX MAKER</span>
                             </button>
                             <button type="button" class="nav-tab nav-dropdown-item" id="tab-hvn" data-nav-group="nav-group-bots" data-nav-short="HVN" onclick="switchAppView('hvn')">
                                 <span class="nav-dot nav-dot-green"></span>
@@ -4990,6 +5001,386 @@
         </div>
     </div>
 
+    <!-- ======================================================================= -->
+    <!-- VIEW 8: DEDICATED BOT 5 (BOT-05 · NEON-5 CONFIRMED-CLOSE TREND RUNNER)  -->
+    <!-- ======================================================================= -->
+    <div id="view-bot5" class="app-view" style="display: none;">
+        <div class="twin-root twin-bot5">
+            <!-- Top Command Bar -->
+            <div class="twin-cmd-bar">
+                <div class="twin-cmd-left">
+                    <span class="twin-identity-badge">💠 BOT-05 · NEON-5 TREND RUNNER</span>
+                    <span class="twin-chip" id="bot5-status-chip">ACTIVE · CONFIRMED 1H CLOSE</span>
+                    <span class="twin-chip" id="bot5-session-chip">Session: Loading...</span>
+                    <span class="twin-chip" id="bot5-slots-chip">Slots 0/2</span>
+                </div>
+                <div class="twin-cmd-right">
+                    <select id="bot5-symbol-select" class="field-select field-select-sm" onchange="window.selectBot5Symbol(this.value)">
+                        <option value="BTCUSDT" selected>BTCUSDT</option>
+                        <option value="ETHUSDT">ETHUSDT</option>
+                        <option value="SOLUSDT">SOLUSDT</option>
+                        <option value="BNBUSDT">BNBUSDT</option>
+                        <option value="LINKUSDT">LINKUSDT</option>
+                    </select>
+                    <button type="button" class="btn-primary btn-sm" onclick="window.loadBot5Dashboard()">Scan Closed Bars</button>
+                    <button type="button" class="btn-danger btn-sm" id="bot5-toggle-btn" onclick="window.toggleBot5Engine()">Pause BOT-05</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="window.resetBot5PaperUI()">Reset $200</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot6')" title="Jump to Sibling Bot 6 (GTX Maker Arbiter)">Compare Bot 6 →</button>
+                </div>
+            </div>
+
+            <!-- 5-Card KPI Row -->
+            <div class="twin-kpi-grid">
+                <div class="twin-kpi-card">
+                    <span class="twin-kpi-lbl">BOT-05 Independent Equity</span>
+                    <span class="twin-kpi-val text-cyan" id="bot5-kpi-eq">$200.00</span>
+                    <span class="twin-kpi-sub" id="bot5-kpi-eq-sub">Isolated ledger &amp; cooldowns</span>
+                </div>
+                <div class="twin-kpi-card">
+                    <span class="twin-kpi-lbl">293-Trade Live Foundation (1h–10h)</span>
+                    <span class="twin-kpi-val text-pos" id="bot5-kpi-live-wr">--</span>
+                    <span class="twin-kpi-sub" id="bot5-kpi-live-sub">Real Binance multi-hour trend cohort</span>
+                </div>
+                <div class="twin-kpi-card">
+                    <span class="twin-kpi-lbl">512h Causal Closed-Bar Backtest</span>
+                    <span class="twin-kpi-val text-pos" id="bot5-kpi-bt">--</span>
+                    <span class="twin-kpi-sub" id="bot5-kpi-bt-sub">Wilder ADX &ge; 22 · 2.30R Runner</span>
+                </div>
+                <div class="twin-kpi-card">
+                    <span class="twin-kpi-lbl">Live 2-Stage Ratchet Protection</span>
+                    <span class="twin-kpi-val text-cyan" id="bot5-kpi-ratchet">--</span>
+                    <span class="twin-kpi-sub" id="bot5-kpi-ratchet-sub">0.85R BE+Fee · 1.30R 1.0x ATR Trail</span>
+                </div>
+                <div class="twin-kpi-card">
+                    <span class="twin-kpi-lbl">Anti-Repaint &amp; Quarantine Shield</span>
+                    <span class="twin-kpi-val text-amber" id="bot5-kpi-guard">45m SL / Closed-Bar</span>
+                    <span class="twin-kpi-sub" id="bot5-kpi-guard-sub">Drops unclosed wick · Anti-Knife Veto</span>
+                </div>
+            </div>
+
+            <!-- Main Charts Row: Left = TradingView Candlestick + 5 Bracket Price Lines | Right = D3 Ratchet vs No-Ratchet Attribution -->
+            <div class="twin-main-grid">
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">BOT-05 Confirmed-Close 1h Candlestick &amp; 2-Stage Ratchet Chart</div>
+                            <div class="twin-panel-sub">EMA-9 (Cyan) · EMA-21 (Purple) · EMA-55 (Amber) · 24h VWAP · Entry / SL / 0.85R BE / 1.30R Trail / 2.30R TP</div>
+                        </div>
+                    </div>
+                    <div id="bot5-candle-chart" class="twin-chart-host"></div>
+                    <div class="twin-bracket-strip">
+                        <div class="twin-bracket-cell"><span>Confirmed Entry</span><strong class="text-cyan" id="bot5-brk-entry">--</strong></div>
+                        <div class="twin-bracket-cell"><span>Protective SL</span><strong class="text-neg" id="bot5-brk-sl">--</strong></div>
+                        <div class="twin-bracket-cell"><span>0.85R BE+Fee Lock</span><strong class="text-amber" id="bot5-brk-be">--</strong></div>
+                        <div class="twin-bracket-cell"><span>1.30R ATR Trail</span><strong style="color:#c084fc;" id="bot5-brk-trail">--</strong></div>
+                        <div class="twin-bracket-cell"><span>2.30R Runner TP</span><strong class="text-pos" id="bot5-brk-tp">--</strong></div>
+                    </div>
+                </div>
+
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">2-Stage Ratchet vs. Unratcheted Round-Trip Bleed (D3 Attribution)</div>
+                            <div class="twin-panel-sub">Cyan: BOT-05 w/ Live Ratchet · Red: Old Unratcheted Live Behavior · Dashed: Buy &amp; Hold</div>
+                        </div>
+                    </div>
+                    <div id="bot5-d3-curve" class="twin-d3-host"></div>
+                    <div class="twin-config-grid">
+                        <div class="field-group">
+                            <label class="field-label" for="bot5-cfg-risk">Risk / Trade (%)</label>
+                            <input type="number" step="0.25" id="bot5-cfg-risk" class="field-input" value="1.50">
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bot5-cfg-adx">Min Wilder ADX</label>
+                            <input type="number" step="1" id="bot5-cfg-adx" class="field-input" value="22">
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bot5-cfg-tp">Runner TP (R)</label>
+                            <input type="number" step="0.1" id="bot5-cfg-tp" class="field-input" value="2.30">
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bot5-cfg-sl-atr">SL ATR Mult</label>
+                            <input type="number" step="0.05" id="bot5-cfg-sl-atr" class="field-input" value="1.45">
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bot5-cfg-cd">SL Cooldown (m)</label>
+                            <input type="number" step="5" id="bot5-cfg-cd" class="field-input" value="45">
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bot5-cfg-hold">Max Hold (h)</label>
+                            <input type="number" step="1" id="bot5-cfg-hold" class="field-input" value="10">
+                        </div>
+                    </div>
+                    <div style="padding: 0 14px 12px; display: flex; justify-content: flex-end;">
+                        <button type="button" class="btn-primary btn-sm" onclick="window.saveBot5ConfigUI()">Save BOT-05 Rules</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 6 Independent BOT-05 Institutional Gates -->
+            <div class="twin-panel">
+                <div class="twin-panel-hdr">
+                    <div>
+                        <div class="twin-panel-title">BOT-05 Independent 6-Gate Matrix (Confirmed-Close Trend Continuation)</div>
+                        <div class="twin-panel-sub">Click any row in the Tier-1 table below to inspect its 6 gates &amp; live bracket lines on the chart</div>
+                    </div>
+                </div>
+                <div id="bot5-gates-grid" class="twin-gates-grid"></div>
+            </div>
+
+            <!-- Tier-1 Scanner + Open Positions & Live Lessons Split -->
+            <div class="twin-panel">
+                <div class="twin-panel-hdr">
+                    <div class="twin-panel-title">BOT-05 Live Tier-1 Confirmed-Close Trend Scanner</div>
+                </div>
+                <div class="table-scroll-wrap" data-pannable="x">
+                    <table class="quant-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Mark Price</th>
+                                <th>Trend Bias</th>
+                                <th>Wilder ADX / Ext</th>
+                                <th>Top-25 Anti-Knife</th>
+                                <th>Score</th>
+                                <th>Gate Verdict</th>
+                                <th>2.30R Runner Bracket</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bot5-scanner-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="twin-split-2">
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div class="twin-panel-title">BOT-05 Active Runner Positions &amp; Live Ratchet State</div>
+                    </div>
+                    <div class="table-scroll-wrap" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Symbol</th>
+                                    <th>Dir</th>
+                                    <th>Entry</th>
+                                    <th>Current SL</th>
+                                    <th>Runner TP</th>
+                                    <th>Ratchet Stage</th>
+                                    <th>MFE / MAE</th>
+                                    <th>Unrealized</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bot5-positions-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">Real-Money Mistakes &amp; Lessons Engineered into BOT-05</div>
+                            <div class="twin-panel-sub">Grounded in our 293 live Binance Futures trades</div>
+                        </div>
+                    </div>
+                    <div id="bot5-lessons-host" class="twin-lessons-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- VIEW 9: DEDICATED BOT 6 (BOT-06 · NEON-6 POST-ONLY GTX MAKER ARBITER)   -->
+    <!-- ======================================================================= -->
+    <div id="view-bot6" class="app-view" style="display: none;">
+        <div class="twin-root twin-bot6">
+            <!-- Top Command Bar -->
+            <div class="twin-cmd-bar">
+                <div class="twin-cmd-left">
+                    <span class="twin-identity-badge">🛡️ BOT-06 · NEON-6 GTX MAKER ARBITER</span>
+                    <span class="twin-chip" id="bot6-status-chip">ACTIVE · GTX POST-ONLY 2BPS</span>
+                    <span class="twin-chip" id="bot6-session-chip">Watchdog: 45m</span>
+                    <span class="twin-chip" id="bot6-slots-chip">Slots 0/2</span>
+                </div>
+                <div class="twin-cmd-right">
+                    <select id="bot6-symbol-select" class="field-select field-select-sm" onchange="window.selectBot6Symbol(this.value)">
+                        <option value="LINKUSDT" selected>LINKUSDT</option>
+                        <option value="BTCUSDT">BTCUSDT</option>
+                        <option value="ETHUSDT">ETHUSDT</option>
+                        <option value="SOLUSDT">SOLUSDT</option>
+                        <option value="BNBUSDT">BNBUSDT</option>
+                    </select>
+                    <button type="button" class="btn-primary btn-sm" onclick="window.loadBot6Dashboard()">Scan Value Pockets</button>
+                    <button type="button" class="btn-danger btn-sm" id="bot6-toggle-btn" onclick="window.toggleBot6Engine()">Pause BOT-06</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="window.resetBot6PaperUI()">Reset $200</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot5')" title="Jump to Sibling Bot 5 (Confirmed-Close Trend Runner)">← Compare Bot 5</button>
+                </div>
+            </div>
+
+            <!-- 5-Card KPI Row -->
+            <div class="twin-kpi-grid">
+                <div class="twin-kpi-card">
+                    <span class="twin-kpi-lbl">BOT-06 Independent Equity</span>
+                    <span class="twin-kpi-val" style="color:#2dd4bf;" id="bot6-kpi-eq">$200.00</span>
+                    <span class="twin-kpi-sub" id="bot6-kpi-eq-sub">Isolated GTX Maker ledger</span>
+                </div>
+                <div class="twin-kpi-card">
+                    <span class="twin-kpi-lbl">293-Trade Live Maker Re-Rating</span>
+                    <span class="twin-kpi-val text-pos" id="bot6-kpi-live-wr">--</span>
+                    <span class="twin-kpi-sub" id="bot6-kpi-live-sub">Eliminates 77.3% taker fee bleed</span>
+                </div>
+                <div class="twin-kpi-card">
+                    <span class="twin-kpi-lbl">512h Causal GTX Limit-Fill Backtest</span>
+                    <span class="twin-kpi-val text-pos" id="bot6-kpi-bt">--</span>
+                    <span class="twin-kpi-sub" id="bot6-kpi-bt-sub">Strict fill-through queue simulation</span>
+                </div>
+                <div class="twin-kpi-card">
+                    <span class="twin-kpi-lbl">Post-Only Fee Structure</span>
+                    <span class="twin-kpi-val text-cyan" id="bot6-kpi-fee">2.0 bps GTX Maker</span>
+                    <span class="twin-kpi-sub" id="bot6-kpi-fee-sub">4 bps RT vs 10 bps Taker (-60% fee cut)</span>
+                </div>
+                <div class="twin-kpi-card">
+                    <span class="twin-kpi-lbl">Unfilled Limit Order Watchdog</span>
+                    <span class="twin-kpi-val text-amber" id="bot6-kpi-watchdog">45m Auto-Cancel</span>
+                    <span class="twin-kpi-sub" id="bot6-kpi-watchdog-sub">Cancels stale limits at $0 fee</span>
+                </div>
+            </div>
+
+            <!-- Main Charts Row: Left = TradingView Candlestick + Passive GTX Limit Lines | Right = D3 Maker vs Taker-Chase Attribution -->
+            <div class="twin-main-grid">
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">BOT-06 Value-Pocket Candlestick &amp; Resting GTX Post-Only Limit Chart</div>
+                            <div class="twin-panel-sub">EMA-21 Support Pocket (Purple) · Resting GTX Limit (Dashed Teal) · SL / 0.65R BE / 1.55R Maker TP</div>
+                        </div>
+                    </div>
+                    <div id="bot6-candle-chart" class="twin-chart-host"></div>
+                    <div class="twin-bracket-strip">
+                        <div class="twin-bracket-cell"><span>Current Mark</span><strong id="bot6-brk-mark">--</strong></div>
+                        <div class="twin-bracket-cell"><span>GTX Passive Limit</span><strong style="color:#2dd4bf;" id="bot6-brk-limit">--</strong></div>
+                        <div class="twin-bracket-cell"><span>Protective SL</span><strong class="text-neg" id="bot6-brk-sl">--</strong></div>
+                        <div class="twin-bracket-cell"><span>0.65R Fast BE</span><strong class="text-amber" id="bot6-brk-be">--</strong></div>
+                        <div class="twin-bracket-cell"><span>1.55R Maker TP</span><strong class="text-pos" id="bot6-brk-tp">--</strong></div>
+                    </div>
+                </div>
+
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">GTX Post-Only Maker (2bps) vs. Market Taker Chasing (10bps) Curve</div>
+                            <div class="twin-panel-sub">Teal: BOT-06 GTX Limit · Red: Market Taker Chasing · Dashed: Buy &amp; Hold</div>
+                        </div>
+                    </div>
+                    <div id="bot6-d3-curve" class="twin-d3-host"></div>
+                    <div class="twin-config-grid">
+                        <div class="field-group">
+                            <label class="field-label" for="bot6-cfg-risk">Risk / Trade (%)</label>
+                            <input type="number" step="0.2" id="bot6-cfg-risk" class="field-input" value="1.20">
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bot6-cfg-offset">Limit Offset (ATR)</label>
+                            <input type="number" step="0.05" id="bot6-cfg-offset" class="field-input" value="0.25">
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bot6-cfg-watchdog">Watchdog (min)</label>
+                            <input type="number" step="5" id="bot6-cfg-watchdog" class="field-input" value="45">
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bot6-cfg-max-adx">Max ADX Ceiling</label>
+                            <input type="number" step="1" id="bot6-cfg-max-adx" class="field-input" value="34">
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bot6-cfg-tp">Maker TP (R)</label>
+                            <input type="number" step="0.05" id="bot6-cfg-tp" class="field-input" value="1.55">
+                        </div>
+                        <div class="field-group">
+                            <label class="field-label" for="bot6-cfg-hold">Max Hold (h)</label>
+                            <input type="number" step="1" id="bot6-cfg-hold" class="field-input" value="6">
+                        </div>
+                    </div>
+                    <div style="padding: 0 14px 12px; display: flex; justify-content: flex-end;">
+                        <button type="button" class="btn-primary btn-sm" onclick="window.saveBot6ConfigUI()">Save BOT-06 Rules</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 6 Independent BOT-06 Maker Gates -->
+            <div class="twin-panel">
+                <div class="twin-panel-hdr">
+                    <div>
+                        <div class="twin-panel-title">BOT-06 Independent 6-Gate Matrix (GTX Post-Only Value Absorption)</div>
+                        <div class="twin-panel-sub">Bounded ADX [15, 34] prevents stepping in front of runaway ADX &gt; 35 momentum trains</div>
+                    </div>
+                </div>
+                <div id="bot6-gates-grid" class="twin-gates-grid"></div>
+            </div>
+
+            <!-- Tier-1 Maker Queue Scanner -->
+            <div class="twin-panel">
+                <div class="twin-panel-hdr">
+                    <div class="twin-panel-title">BOT-06 Live Tier-1 Post-Only Maker Limit Queue Scanner</div>
+                </div>
+                <div class="table-scroll-wrap" data-pannable="x">
+                    <table class="quant-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Current Mark</th>
+                                <th>Passive GTX Limit</th>
+                                <th>Bias</th>
+                                <th>ADX / RSI</th>
+                                <th>Score</th>
+                                <th>Maker Arbiter Verdict</th>
+                                <th>1.55R Maker Bracket</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bot6-scanner-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="twin-split-2">
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div class="twin-panel-title">BOT-06 Resting GTX Limit Queue &amp; Active Maker Positions</div>
+                    </div>
+                    <div class="table-scroll-wrap" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Symbol</th>
+                                    <th>Queue Status</th>
+                                    <th>Dir</th>
+                                    <th>GTX Limit</th>
+                                    <th>Stop Loss</th>
+                                    <th>Maker TP</th>
+                                    <th>Mark</th>
+                                    <th>Unrealized</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bot6-positions-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">Real-Money Mistakes &amp; Fee Bleed Fixed in BOT-06</div>
+                            <div class="twin-panel-sub">Eliminating the 77.3% taker-fee realization tax from our 293 live trades</div>
+                        </div>
+                    </div>
+                    <div id="bot6-lessons-host" class="twin-lessons-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="status-container"></div>
 
     <script src="/static/js/terminal.js?v=20261226f"></script>
@@ -5009,6 +5400,7 @@
     <script src="/static/js/neon_candlesticks.js"></script>
     <script src="/static/js/neon_strategy.js"></script>
     <script src="/static/js/hvn_absorption.js"></script>
+    <script src="/static/js/bot5_bot6_dash.js"></script>
     <script src="/static/js/workspace_interactions.js"></script>
 </body>
 </html>

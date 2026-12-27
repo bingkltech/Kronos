@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "bots": [
     {
       "canonicalId": "MACRO",
@@ -36,36 +36,36 @@
     },
     {
       "canonicalId": "NEON",
-      "label": "BOT-04 NEON",
+      "label": "BOT-04 NEON-LEGACY",
       "slot": "BOT-04",
       "aliases": ["NEON", "NEON_READONLY", "NEON_LIVE_AUDIT"],
       "icon": "🤖",
       "color": "#f472b6",
       "bg": "rgba(236, 72, 153, 0.16)",
       "border": "rgba(236, 72, 153, 0.50)",
-      "role": "Regime Pullback"
+      "role": "Legacy Foundation"
     },
     {
-      "canonicalId": "CAPITAL_RECYCLER",
-      "label": "BOT-05 RECYCLER",
+      "canonicalId": "NEON_5",
+      "label": "BOT-05 NEON-5",
       "slot": "BOT-05",
-      "aliases": ["CAPITAL_RECYCLER", "RECYCLER"],
-      "icon": "♻️",
-      "color": "#2dd4bf",
-      "bg": "rgba(45, 212, 191, 0.15)",
-      "border": "rgba(45, 212, 191, 0.45)",
-      "role": "Capital Rotation"
+      "aliases": ["NEON_5", "NEON-5", "BOT_05", "BOT-05", "NEON_TREND_HUNTER", "NEON5"],
+      "icon": "💠",
+      "color": "#22d3ee",
+      "bg": "rgba(34, 211, 238, 0.16)",
+      "border": "rgba(34, 211, 238, 0.50)",
+      "role": "Confirmed-Close Trend Runner"
     },
     {
-      "canonicalId": "ALPHA_BRAIN",
-      "label": "BOT-06 ALPHA",
+      "canonicalId": "NEON_6",
+      "label": "BOT-06 NEON-6",
       "slot": "BOT-06",
-      "aliases": ["ALPHA_BRAIN", "ALPHA"],
-      "icon": "🧠",
-      "color": "#34d399",
-      "bg": "rgba(52, 211, 153, 0.16)",
-      "border": "rgba(52, 211, 153, 0.48)",
-      "role": "Meta Governor"
+      "aliases": ["NEON_6", "NEON-6", "BOT_06", "BOT-06", "NEON_MAKER_ARBITER", "NEON6"],
+      "icon": "🛡️",
+      "color": "#2dd4bf",
+      "bg": "rgba(45, 212, 191, 0.16)",
+      "border": "rgba(45, 212, 191, 0.50)",
+      "role": "Post-Only Maker Arbiter"
     },
     {
       "canonicalId": "HVN_ABSORPTION",
@@ -84,10 +84,32 @@
       "slot": "BOT-08",
       "aliases": ["KRONOS_AI", "PURE_KRONOS", "KRONOS"],
       "icon": "🔮",
-      "color": "#22d3ee",
-      "bg": "rgba(34, 211, 238, 0.16)",
-      "border": "rgba(34, 211, 238, 0.50)",
+      "color": "#38bdf8",
+      "bg": "rgba(56, 189, 248, 0.16)",
+      "border": "rgba(56, 189, 248, 0.50)",
       "role": "Pure Neural Cone"
+    },
+    {
+      "canonicalId": "CAPITAL_RECYCLER",
+      "label": "OVERSEER RECYCLER",
+      "slot": "SENTINEL",
+      "aliases": ["CAPITAL_RECYCLER", "RECYCLER"],
+      "icon": "♻️",
+      "color": "#a7f3d0",
+      "bg": "rgba(16, 185, 129, 0.14)",
+      "border": "rgba(16, 185, 129, 0.42)",
+      "role": "Capital Rotation Overseer"
+    },
+    {
+      "canonicalId": "ALPHA_BRAIN",
+      "label": "META ALPHA",
+      "slot": "COMMANDER",
+      "aliases": ["ALPHA_BRAIN", "ALPHA"],
+      "icon": "🧠",
+      "color": "#34d399",
+      "bg": "rgba(52, 211, 153, 0.16)",
+      "border": "rgba(52, 211, 153, 0.48)",
+      "role": "Meta Policy+Value Governor"
     }
   ],
   "swarm_slots": [
@@ -95,8 +117,8 @@
     { "id": "BOT-02", "name": "TIGER", "role": "Prey Radar", "strategyKey": "tiger", "accent": "#38bdf8", "pair": "BTC/USDT" },
     { "id": "BOT-03", "name": "MACRO", "role": "Regime Forecast", "strategyKey": "macro", "accent": "#c084fc", "pair": "ETH/USDT" },
     { "id": "BOT-04", "name": "STORM", "role": "Trend Momentum", "strategyKey": "storm", "accent": "#34d399", "pair": "BNB/USDT" },
-    { "id": "BOT-05", "name": "NEON-5", "role": "Trend Hunter", "strategyKey": "neon-trend", "accent": "#22d3ee", "pair": "BTC/USDT" },
-    { "id": "BOT-06", "name": "NEON-6", "role": "Maker Arbiter", "strategyKey": "neon-maker", "accent": "#2dd4bf", "pair": "LINK/USDT" },
+    { "id": "BOT-05", "name": "NEON-5", "role": "Confirmed-Close Trend Runner", "strategyKey": "neon-trend", "accent": "#22d3ee", "pair": "BTC/USDT" },
+    { "id": "BOT-06", "name": "NEON-6", "role": "Post-Only Maker Arbiter", "strategyKey": "neon-maker", "accent": "#2dd4bf", "pair": "LINK/USDT" },
     { "id": "BOT-07", "name": "HVN-ABS", "role": "Order Flow Reversion", "strategyKey": "hvn-absorption", "accent": "#10b981", "pair": "BTC/USDT" },
     { "id": "BOT-08", "name": "KRONOS-AI", "role": "Pure Neural Cone", "strategyKey": "kronos-ai", "accent": "#38bdf8", "pair": "BTC/USDT" }
   ]

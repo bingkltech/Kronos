@@ -257,6 +257,16 @@ function switchAppView(viewName) {
     } else if (viewName === 'tiger') {
         if (typeof initTigerRadar === 'function') initTigerRadar();
         if (typeof fetchTigerRadarData === 'function') fetchTigerRadarData();
+    } else if (viewName === 'bot5') {
+        if (typeof window.loadBot5Dashboard === 'function') window.loadBot5Dashboard();
+        setTimeout(() => {
+            if (typeof window.resizeNeonCandlestickChart === 'function') window.resizeNeonCandlestickChart();
+        }, 80);
+    } else if (viewName === 'bot6') {
+        if (typeof window.loadBot6Dashboard === 'function') window.loadBot6Dashboard();
+        setTimeout(() => {
+            if (typeof window.resizeNeonCandlestickChart === 'function') window.resizeNeonCandlestickChart();
+        }, 80);
     } else if (viewName === 'neon') {
         if (typeof window.loadNeonStrategy === 'function') window.loadNeonStrategy();
         setTimeout(() => {
@@ -442,6 +452,10 @@ document.addEventListener('DOMContentLoaded', function () {
         setTimeout(() => { switchAppView('scalper'); }, 100);
     } else if (window._INITIAL_VIEW === 'tiger' || window.location.pathname.includes('/tiger') || window.location.hash === '#tiger') {
         setTimeout(() => { switchAppView('tiger'); }, 100);
+    } else if (window._INITIAL_VIEW === 'bot5' || window.location.pathname.includes('/bot-5') || window.location.hash === '#bot5') {
+        setTimeout(() => { switchAppView('bot5'); }, 100);
+    } else if (window._INITIAL_VIEW === 'bot6' || window.location.pathname.includes('/bot-6') || window.location.hash === '#bot6') {
+        setTimeout(() => { switchAppView('bot6'); }, 100);
     }
 
     const fastPoll = () => {
@@ -449,6 +463,10 @@ document.addEventListener('DOMContentLoaded', function () {
             if (typeof loadLiveDashboard === 'function') loadLiveDashboard();
         } else if (currentActiveView === 'bot') {
             if (typeof loadBotDashboard === 'function') loadBotDashboard();
+        } else if (currentActiveView === 'bot5') {
+            if (typeof window.loadBot5Dashboard === 'function') window.loadBot5Dashboard();
+        } else if (currentActiveView === 'bot6') {
+            if (typeof window.loadBot6Dashboard === 'function') window.loadBot6Dashboard();
         } else if (currentActiveView === 'scalper') {
             if (typeof loadScalperTelemetry === 'function') loadScalperTelemetry();
         } else if (currentActiveView === 'tiger') {

@@ -934,196 +934,261 @@ def check_system_antibloat():
 
 def execute_neon_cycle():
     """
-    NEON Strategy v1.0 — The SOLE Authorized Real Capital Live Trading Bot.
-    Evaluates 6-Gate Pullback-Resumption on confirmed 1-hour Binance candles.
-    Strictly capped at 8 live trades before auto-pausing.
+    Separated Twin Execution Loop (BOT-05 NEON-5 Trend Runner & BOT-06 NEON-6 Maker Arbiter).
+    Replaces the former monolithic NEON loop with two independent pipelines sharing the 293-trade foundation:
+      1. Live Overseer Pass:
+         - Sweeps stale unfilled BOT-06 GTX Post-Only limits (> 45m Watchdog).
+         - Sweeps 10h/12h temporal exits (Lesson #17).
+         - Evaluates & dispatches live 2-Stage Exchange Stop-Loss Ratchets (0.85R BE+Fee, 1.30R ATR Trail).
+      2. BOT-05 (NEON-5): Confirmed-Close 1h Trend Runner (Wilder ADX [22,55] + Anti-Knife Veto -> Atomic Bracket).
+      3. BOT-06 (NEON-6): Bounded ADX [15,34] Value Pullback -> Strict GTX Post-Only Limit (2 bps Maker).
     """
     global live_session_trades, live_trading_enabled, live_cap_reached_utc
     if not live_trading_enabled or not _has_trade_quota_remaining():
         return
 
     try:
+        from src.quant.bot5_neon_trend import (
+            evaluate_bot5_position_ratchet,
+            evaluate_bot5_universe,
+            load_bot5_config,
+        )
+        from src.quant.bot6_neon_maker import (
+            evaluate_bot6_universe,
+            load_bot6_config,
+        )
+        from src.quant.kev_risk_arbiter import TradeTicket
+
         live_summary = quant_bot.executor.get_live_account_summary()
         if not live_summary.get("connected"):
-            logger.warning("[NEON] Binance connection unavailable for NEON scan: %s", live_summary.get("error"))
+            logger.warning("[NEON-TWINS] Binance connection unavailable: %s", live_summary.get("error"))
             return
 
         equity = Decimal(str(live_summary.get("total_wallet_balance_usd", 191.89)))
         if equity <= Decimal("0"):
             equity = Decimal("191.89")
 
-        # 1. Fetch live 1h klines for core universe
+        bot5_cfg = load_bot5_config()
+        bot6_cfg = load_bot6_config()
+
+        # 0. Active Live Watchdogs: 45m GTX Unfilled Limit Sweep + Temporal Exit Sweep
+        quant_bot.executor.sweep_unfilled_post_only_orders(
+            timeout_minutes=int(bot6_cfg.get("limit_cancel_timeout_minutes", 45))
+        )
+        quant_bot.executor.sweep_live_temporal_exits(
+            max_duration_hours=int(bot5_cfg.get("max_hold_hours", 10))
+        )
+
+        # 1. Fetch live 1h klines for Tier-1 Core Universe
         live_candles: Dict[str, List[Dict[str, Any]]] = {}
         live_tickers: Dict[str, Any] = {}
         for sym in NEON_CORE_UNIVERSE:
             try:
-                klines = quant_bot.index_engine.fetch_recent_klines(sym, interval="1h", limit=60)
-                if klines and len(klines) >= 30:
+                klines = quant_bot.index_engine.fetch_recent_klines(sym, interval="1h", limit=120)
+                if klines and len(klines) >= 35:
                     live_candles[sym] = klines
                     last_k = klines[-1]
                     ref_k = klines[-24] if len(klines) >= 24 else klines[0]
                     live_tickers[sym] = {
                         "lastPrice": str(last_k["close"]),
-                        "priceChangePercent": str(((last_k["close"] - ref_k["close"]) / ref_k["close"]) * Decimal("100"))
+                        "priceChangePercent": str(
+                            ((last_k["close"] - ref_k["close"]) / ref_k["close"]) * Decimal("100")
+                        ),
                     }
             except Exception as kerr:
-                logger.debug("[NEON] Failed to fetch 1h klines for %s: %s", sym, kerr)
+                logger.debug("[NEON-TWINS] Failed to fetch 1h klines for %s: %s", sym, kerr)
 
         if not live_candles:
             return
 
-        # Count active live positions directly from Binance exchange summary + in-memory positions
+        # 2. Live 2-Stage Exchange Stop-Loss Ratchet Pass on Active Positions
         live_positions = [
-            p for p in live_summary.get("positions", [])
+            p
+            for p in live_summary.get("positions", [])
             if Decimal(str(p.get("position_amount", p.get("position_amt", 0)))) != Decimal("0")
         ]
         active_symbols = {p.get("symbol") for p in live_positions if p.get("symbol")}
-        for p in quant_bot.executor.active_positions.values():
-            if p.state == PositionState.BRACKETS_ACTIVE:
-                active_symbols.add(p.symbol)
+        for pos in list(quant_bot.executor.active_positions.values()):
+            if pos.state != PositionState.BRACKETS_ACTIVE:
+                continue
+            active_symbols.add(pos.symbol)
+            tk = live_tickers.get(pos.symbol)
+            if not tk:
+                continue
+            mark_d = Decimal(str(tk["lastPrice"]))
+            init_sl_d = getattr(pos, "initial_stop_loss", pos.stop_loss)
+            atr_est_d = abs(pos.entry_price - init_sl_d) / Decimal("1.45")
+            ratchet = evaluate_bot5_position_ratchet(
+                side=pos.side,
+                entry_price=pos.entry_price,
+                initial_stop_loss=init_sl_d,
+                current_stop_loss=pos.stop_loss,
+                peak_favorable_price=mark_d,
+                atr_price_units=atr_est_d,
+                config=bot5_cfg,
+            )
+            if ratchet["should_update"]:
+                new_sl = ratchet["recommended_stop_loss"]
+                r_res = quant_bot.executor.replace_live_stop_loss(
+                    symbol=pos.symbol,
+                    position_side=pos.side,
+                    new_stop_loss=new_sl,
+                    bot_source=getattr(pos, "bot_source", "NEON_5"),
+                )
+                if r_res.get("success"):
+                    pos.stop_loss = new_sl
+                    logger.info(
+                        "[LIVE-RATCHET] %s (%s) ratcheted SL -> %s",
+                        pos.symbol,
+                        ratchet["stage"],
+                        new_sl,
+                    )
+
         open_position_count = len(active_symbols)
-
-        neon_cfg = load_neon_config()
-        scan = evaluate_neon_universe(
-            tickers=live_tickers,
-            account_equity=equity,
-            config=neon_cfg,
-            open_position_count=open_position_count,
-            live_candles_map=live_candles
-        )
-
-        is_session_open = scan.get("session_open", False)
-        session_window = scan.get("session_window", "Unknown")
-
-        if not is_session_open:
-            logger.info("[NEON] Session Window '%s' is in capital-preservation standby. No entries permitted until active window.", session_window)
-            return
-
-        approved_candidates = scan.get("approved_signals", [])
-        logger.info(
-            "[NEON-CYCLE] Session: %s | Regime: %s | Evaluated: %d | Approved: %d",
-            session_window,
-            scan.get("macro_regime"),
-            len(scan.get("evaluations", [])),
-            len(approved_candidates)
-        )
-
-        max_concurrent = int(neon_cfg.get("max_concurrent_positions", 4))
         max_portfolio_positions = int(os.getenv("KRONOS_MAX_CONCURRENT_POSITIONS", "9"))
 
-        for cand in approved_candidates:
-            if not live_trading_enabled or not _has_trade_quota_remaining():
-                break
-            if open_position_count >= max_concurrent or open_position_count >= max_portfolio_positions:
-                logger.info(
-                    "[NEON] Max concurrent positions reached (%d held: %s / max %d). Holding for exits.",
-                    open_position_count,
-                    list(active_symbols),
-                    max_concurrent
-                )
-                break
-
-            sym = cand["symbol"]
-            side = "BUY" if cand["side"] == "LONG" else "SELL"
-
-            if sym in active_symbols:
-                continue
-
-            t_info = cand.get("ticket") or {}
-            entry_px = Decimal(str(t_info.get("entry_price", cand.get("price", 60000.0))))
-            sl_px = Decimal(str(t_info.get("stop_loss", entry_px * Decimal("0.985"))))
-            tp_px = Decimal(str(t_info.get("take_profit", entry_px * Decimal("1.03"))))
-            raw_qty = Decimal(str(t_info.get("quantity", Decimal("0.001"))))
-            raw_notional = Decimal(str(t_info.get("notional_usd", entry_px * raw_qty)))
-            sl_dist_pct = abs(entry_px - sl_px) / entry_px if entry_px > Decimal("0") else Decimal("0.015")
-            req_lev = int(Decimal(str(neon_cfg.get("max_leverage", 3.5))))
-            # Institutional Invariant L#25: leveraged SL ROI must not exceed 6.0% (0.06)
-            max_allowed_lev = int(Decimal("0.058") / sl_dist_pct) if sl_dist_pct > Decimal("0") else req_lev
-            lev = max(1, min(req_lev, max_allowed_lev))
-
-            # Resolve exchange symbol precision & lot sizing constraints
-            price_prec, qty_prec = quant_bot.executor._resolve_symbol_precision(sym)
-            fmt_qty = Decimal("10") ** -qty_prec
-
-            # Query risk engine's scale-aware fat-finger cap and single-asset exposure ceiling
-            re_cfg = getattr(quant_bot.executor.risk_engine, "config", None)
-            if re_cfg and hasattr(re_cfg, "effective_fat_finger_notional_usd"):
-                fat_finger_cap = re_cfg.effective_fat_finger_notional_usd(equity)
-            else:
-                fat_finger_cap = max(Decimal("120.00"), equity * Decimal("0.50")) if equity <= Decimal("2500.00") else Decimal("25000.00")
-
-            if equity <= Decimal("2500.00") and sym != "BTCUSDT" and re_cfg is not None:
-                max_asset_cap = equity * getattr(re_cfg, "max_single_asset_exposure_pct", Decimal("0.25"))
-                target_notional = min(raw_notional, fat_finger_cap, max_asset_cap)
-            else:
-                target_notional = min(raw_notional, fat_finger_cap)
-
-            qty = (target_notional / entry_px).quantize(fmt_qty, rounding=ROUND_DOWN)
-            if qty < fmt_qty:
-                qty = fmt_qty
-            notional = qty * entry_px
-
-            conviction_dec = Decimal(str(cand.get("conviction_pct", 100) / 100.0))
-
-            from src.quant.kev_risk_arbiter import TradeTicket
-            ticket = TradeTicket(
-                symbol=sym,
-                side=side,
-                entry_price=entry_px,
-                stop_loss=sl_px,
-                take_profit=tp_px,
-                quantity=qty,
-                notional_usd=notional,
-                effective_leverage=lev,
-                risk_budget_usd=equity * Decimal(str(float(neon_cfg.get("risk_per_trade_pct", 2.5)) / 100.0)),
-                reward_risk_ratio=Decimal("2.0"),
-                net_expected_gain_pct=Decimal("0.02"),
-                is_scalp=False,
-                forecast_confidence=conviction_dec,
-                bot_source="NEON"
+        # 3. Independent BOT-05 (NEON-5 Confirmed-Close Trend Runner) Scan & Dispatch
+        if bool(bot5_cfg.get("enabled", True)):
+            scan5 = evaluate_bot5_universe(
+                tickers=live_tickers,
+                account_equity=equity,
+                live_candles_map=live_candles,
+                config=bot5_cfg,
+                active_symbols=active_symbols,
             )
+            if scan5.get("session_open", False):
+                max5 = int(bot5_cfg.get("max_concurrent_positions", 2))
+                for cand in scan5.get("approved_signals", []):
+                    if not live_trading_enabled or not _has_trade_quota_remaining():
+                        break
+                    if open_position_count >= max_portfolio_positions or open_position_count >= (max5 + 2):
+                        break
+                    sym = cand["symbol"]
+                    if sym in active_symbols:
+                        continue
+                    t_info = cand.get("ticket") or {}
+                    side = str(t_info.get("side", "BUY"))
+                    entry_px = Decimal(str(t_info["entry_price"]))
+                    sl_px = Decimal(str(t_info["stop_loss"]))
+                    tp_px = Decimal(str(t_info["take_profit"]))
+                    raw_notional = Decimal(str(t_info["notional_usd"]))
+                    sl_dist_pct = abs(entry_px - sl_px) / entry_px if entry_px > Decimal("0") else Decimal("0.015")
+                    req_lev = int(Decimal(str(bot5_cfg.get("max_leverage", "3.5"))))
+                    lev = max(1, min(req_lev, int(Decimal("0.058") / sl_dist_pct) if sl_dist_pct > Decimal("0") else req_lev))
 
-            p_state, m_snap = quant_bot.executor.fetch_live_risk_snapshots(
-                symbol=ticket.symbol,
-                fallback_price=ticket.entry_price,
-                live_summary=live_summary,
+                    _, qty_prec = quant_bot.executor._resolve_symbol_precision(sym)
+                    fmt_qty = Decimal("10") ** -qty_prec
+                    re_cfg = getattr(quant_bot.executor.risk_engine, "config", None)
+                    fat_cap = (
+                        re_cfg.effective_fat_finger_notional_usd(equity)
+                        if (re_cfg and hasattr(re_cfg, "effective_fat_finger_notional_usd"))
+                        else max(Decimal("120.00"), equity * Decimal("0.50"))
+                    )
+                    target_notional = min(raw_notional, fat_cap)
+                    if equity <= Decimal("2500.00") and sym != "BTCUSDT" and re_cfg is not None:
+                        target_notional = min(target_notional, equity * getattr(re_cfg, "max_single_asset_exposure_pct", Decimal("0.25")))
+                    qty = max(fmt_qty, (target_notional / entry_px).quantize(fmt_qty, rounding=ROUND_DOWN))
+
+                    ticket = TradeTicket(
+                        symbol=sym,
+                        side=side,
+                        entry_price=entry_px,
+                        stop_loss=sl_px,
+                        take_profit=tp_px,
+                        quantity=qty,
+                        notional_usd=qty * entry_px,
+                        effective_leverage=lev,
+                        risk_budget_usd=Decimal(str(t_info.get("risk_usd", "3.00"))),
+                        reward_risk_ratio=Decimal(str(t_info.get("expected_rr", "2.30"))),
+                        net_expected_gain_pct=Decimal("0.022"),
+                        is_scalp=False,
+                        forecast_confidence=Decimal(str(cand.get("conviction_pct", 100) / 100.0)),
+                        bot_source="NEON_5",
+                    )
+                    p_state, m_snap = quant_bot.executor.fetch_live_risk_snapshots(
+                        symbol=sym, fallback_price=entry_px, live_summary=live_summary
+                    )
+                    live_res = quant_bot.executor.submit_live_bracket_order(
+                        ticket, portfolio_state=p_state, market_snapshot=m_snap
+                    )
+                    if live_res.state != PositionState.REJECTED:
+                        active_symbols.add(sym)
+                        open_position_count += 1
+                        _record_live_trade_dispatch(sym, "NEON_5")
+                        logger.info("[BOT-05 NEON-5 LIVE] Dispatched %s %s @ %s (SL %s | TP %s)", sym, side, entry_px, sl_px, tp_px)
+
+        # 4. Independent BOT-06 (NEON-6 Post-Only GTX Maker Arbiter) Scan & Dispatch
+        if bool(bot6_cfg.get("enabled", True)) and live_trading_enabled and _has_trade_quota_remaining():
+            scan6 = evaluate_bot6_universe(
+                tickers=live_tickers,
+                account_equity=equity,
+                live_candles_map=live_candles,
+                config=bot6_cfg,
+                active_symbols=active_symbols,
             )
+            if scan6.get("session_open", False):
+                for cand in scan6.get("approved_signals", []):
+                    if not live_trading_enabled or not _has_trade_quota_remaining():
+                        break
+                    if open_position_count >= max_portfolio_positions:
+                        break
+                    sym = cand["symbol"]
+                    if sym in active_symbols:
+                        continue
+                    t_info = cand.get("ticket") or {}
+                    side = str(t_info.get("side", "BUY"))
+                    limit_px = Decimal(str(t_info["entry_price"]))
+                    sl_px = Decimal(str(t_info["stop_loss"]))
+                    tp_px = Decimal(str(t_info["take_profit"]))
+                    raw_notional = Decimal(str(t_info["notional_usd"]))
 
-            live_res = quant_bot.executor.submit_live_bracket_order(
-                ticket,
-                portfolio_state=p_state,
-                market_snapshot=m_snap,
-            )
-
-            if live_res.state == PositionState.REJECTED:
-                logger.warning("[NEON-LIVE] Order rejected on Binance: %s", live_res.close_reason)
-                continue
-
-            active_symbols.add(sym)
-            open_position_count += 1
-            _record_live_trade_dispatch(sym, "NEON")
-            dispatched_qty = live_res.quantity if getattr(live_res, "quantity", Decimal("0")) > Decimal("0") else qty
-            logger.info(
-                "[NEON-LIVE] *** DISPATCHED REAL MONEY TRADE *** %s %s @ %s | SL: %s | TP: %s | Qty: %s | Progress: %d/%d",
-                sym, side, entry_px, sl_px, tp_px, dispatched_qty, live_session_trades, live_trade_cap
-            )
-            try:
-                from src.quant.trade_signal_notifier import trade_signal_notifier
-                trade_signal_notifier.notify_trade_signal(
-                    bot_name="NEON",
-                    symbol=sym,
-                    side=side,
-                    entry_price=entry_px,
-                    take_profit=tp_px,
-                    stop_loss=sl_px,
-                    probability=cand.get("conviction_pct", 80),
-                    risk_reward_ratio=Decimal("2.0"),
-                    rationale=f"NEON Live {lev}x | Qty {dispatched_qty}",
-                )
-            except Exception as ne:
-                logger.debug("NEON trade signal email notify skipped: %s", ne)
+                    _, qty_prec = quant_bot.executor._resolve_symbol_precision(sym)
+                    fmt_qty = Decimal("10") ** -qty_prec
+                    qty = max(fmt_qty, (raw_notional / limit_px).quantize(fmt_qty, rounding=ROUND_DOWN))
+                    ticket6 = TradeTicket(
+                        symbol=sym,
+                        side=side,
+                        entry_price=limit_px,
+                        stop_loss=sl_px,
+                        take_profit=tp_px,
+                        quantity=qty,
+                        notional_usd=qty * limit_px,
+                        effective_leverage=int(Decimal(str(bot6_cfg.get("max_leverage", "3.0")))),
+                        risk_budget_usd=Decimal(str(t_info.get("risk_usd", "2.40"))),
+                        reward_risk_ratio=Decimal(str(t_info.get("expected_rr", "1.55"))),
+                        net_expected_gain_pct=Decimal("0.014"),
+                        is_scalp=False,
+                        forecast_confidence=Decimal(str(cand.get("conviction_pct", 100) / 100.0)),
+                        bot_source="NEON_6",
+                    )
+                    p_state, m_snap = quant_bot.executor.fetch_live_risk_snapshots(
+                        symbol=sym, fallback_price=limit_px, live_summary=live_summary
+                    )
+                    gtx_res = quant_bot.executor.submit_live_post_only_limit_order(
+                        ticket6, portfolio_state=p_state, market_snapshot=m_snap
+                    )
+                    if gtx_res.get("success"):
+                        active_symbols.add(sym)
+                        open_position_count += 1
+                        _record_live_trade_dispatch(sym, "NEON_6")
+                        logger.info("[BOT-06 NEON-6 GTX LIVE] Posted 2bps Maker Limit %s %s @ %s", sym, side, limit_px)
+                        try:
+                            from src.quant.trade_signal_notifier import trade_signal_notifier
+                            trade_signal_notifier.notify_trade_signal(
+                                bot_name="NEON_6",
+                                symbol=sym,
+                                side=side,
+                                entry_price=limit_px,
+                                take_profit=tp_px,
+                                stop_loss=sl_px,
+                                probability=cand.get("conviction_pct", 80),
+                                risk_reward_ratio=Decimal(str(t_info.get("expected_rr", "1.55"))),
+                                rationale=f"BOT-06 NEON-6 GTX Maker | Qty {qty}",
+                            )
+                        except Exception as ne:
+                            logger.debug("NEON_6 trade signal email notify skipped: %s", ne)
     except Exception as e:
-        logger.warning("[NEON-CYCLE-ERROR] %s", e)
+        logger.warning("[NEON-TWINS-CYCLE-ERROR] %s", e)
 
 
 def daemon_loop():
