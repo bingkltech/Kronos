@@ -851,6 +851,22 @@ def execute_apex_scalp_step():
                 # Apex Scalper operates in PAPER mode per user authorization (NEON is sole live trader)
                 paper_pos = quant_bot.executor.submit_bracket_order(ticket)
                 logger.info("[APEX-PAPER] Scalp Paper Dispatched: %s (%s) Lev: %dx Notional: $%.2f", apex.symbol, apex.side, new_pos.leverage, float(new_pos.notional_usd))
+                try:
+                    from src.quant.trade_signal_notifier import trade_signal_notifier
+                    trade_signal_notifier.notify_trade_signal(
+                        bot_name="APEX_SCALPER",
+                        symbol=apex.symbol,
+                        side=apex.side,
+                        entry_price=apex.entry_price,
+                        take_profit=apex.take_profit,
+                        stop_loss=apex.stop_loss,
+                        probability=getattr(apex, "confidence", getattr(apex, "probability", Decimal("75"))),
+                        timestamp_utc=now_utc,
+                        risk_reward_ratio=apex.reward_risk_ratio,
+                        rationale=f"Apex Scalper {new_pos.leverage}x | Notional ${new_pos.notional_usd:.2f}",
+                    )
+                except Exception as ne:
+                    logger.debug("Apex trade signal email notify skipped: %s", ne)
     except Exception as e:
         logger.debug("Apex scalper cycle: %s", e)
 
@@ -1045,6 +1061,21 @@ def execute_neon_cycle():
                 "[NEON-LIVE] *** DISPATCHED REAL MONEY TRADE *** %s %s @ %s | SL: %s | TP: %s | Qty: %s | Progress: %d/%d",
                 sym, side, entry_px, sl_px, tp_px, dispatched_qty, live_session_trades, live_trade_cap
             )
+            try:
+                from src.quant.trade_signal_notifier import trade_signal_notifier
+                trade_signal_notifier.notify_trade_signal(
+                    bot_name="NEON",
+                    symbol=sym,
+                    side=side,
+                    entry_price=entry_px,
+                    take_profit=tp_px,
+                    stop_loss=sl_px,
+                    probability=cand.get("conviction_pct", 80),
+                    risk_reward_ratio=Decimal("2.0"),
+                    rationale=f"NEON Live {lev}x | Qty {dispatched_qty}",
+                )
+            except Exception as ne:
+                logger.debug("NEON trade signal email notify skipped: %s", ne)
     except Exception as e:
         logger.warning("[NEON-CYCLE-ERROR] %s", e)
 
