@@ -140,3 +140,9 @@ tr.row-ring { background: rgba(251,191,36,0.06); }
 }
 .champ-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-height: 135px; overflow-y: auto; }
 .champ-item { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 0.68rem; }
+.sh-pill { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
+.sh-pill.clean { background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+.sh-pill.wave { background: rgba(34, 211, 238, 0.16); color: #22d3ee; border: 1px solid rgba(34, 211, 238, 0.45); }
+.sh-pill.caution { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+.sh-pill.block { background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.5); }
+.sym-chip.wave { border-color: rgba(34, 211, 238, 0.55); color: #67e8f9; background: rgba(34, 211, 238, 0.12); }

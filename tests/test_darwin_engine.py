@@ -940,3 +940,82 @@ def test_darwin_sovereign_dispatch_bleeder_quarantine_honest_ev_and_controls(tmp
 
     r_unban = client.post("/api/darwin/control/symbol", json={"symbol": "DOGEUSDT", "action": "UNBAN"})
     assert r_unban.status_code == 200 and daemon.edge_memory.is_quarantined("DOGEUSDT")[0] is False
+
+
+def test_darwin_probabilistic_toxicity_shield_allows_rideable_waves_blocks_rugs_and_delists(tmp_path):
+    """
+    Verifies non-conservative 3-tier Probabilistic Toxicity Shield:
+      - Normal healthy coin -> CLEAN (multiplier = 1.00)
+      - Basis squeeze / flash-wall spoof with healthy depth -> CAUTION_WAVE + rideable_wave=True (STILL IN RING & TRADEABLE!)
+      - Fast 5m rugpull waterfall + bid vacuum OR impending delisting -> HARD_BLOCK (barred from Execution Ring & bots!)
+    """
+    from src.quant.darwin.toxicity_shield import DarwinToxicityShield
+    from src.quant.darwin.live_arena_daemon import DarwinLiveArenaDaemon
+
+    shield = DarwinToxicityShield(enable_exchange_poller=False)
+    base_ms = 1_796_800_000_000
+
+    # 1. Normal volatile BTC tape stays CLEAN (never overly conservative!)
+    for i in range(10):
+        px = Decimal("68000") + Decimal(i) * Decimal("45")
+        a = shield.observe_tick("BTCUSDT", base_ms + i * 2000, px, px + Decimal("1"), Decimal("80000"), Decimal("75000"))
+    assert a.verdict == "CLEAN" and a.hard_block is False and a.toxicity_multiplier == Decimal("1")
+
+    # 2. Rideable squeeze wave: SOLUSDT has 1.7% basis + 0.14% funding & healthy L1 book -> CAUTION_WAVE & rideable_wave=True!
+    shield.ingest_premium_index([
+        {"symbol": "SOLUSDT", "markPrice": "152.55", "indexPrice": "150.00", "lastFundingRate": "0.0014"},
+        {"symbol": "BADBASISUSDT", "markPrice": "104.50", "indexPrice": "100.00", "lastFundingRate": "0.0030"},
+    ])
+    for i in range(6):
+        px = Decimal("150.0") + Decimal(i) * Decimal("0.20")
+        a_wave = shield.observe_tick("SOLUSDT", base_ms + i * 2000, px, px + Decimal("0.02"), Decimal("50000"), Decimal("45000"))
+    assert a_wave.verdict == "CAUTION_WAVE"
+    assert a_wave.hard_block is False
+    assert a_wave.rideable_wave is True
+    assert Decimal("0.72") <= a_wave.toxicity_multiplier <= Decimal("0.95")
+
+    # 3. Hard Basis Rig (>= 3% mark/index decoupling) -> HARD_BLOCK
+    a_rig = shield.observe_tick("BADBASISUSDT", base_ms, Decimal("104.0"), Decimal("104.1"), Decimal("40000"), Decimal("40000"))
+    assert a_rig.verdict == "HARD_BLOCK" and a_rig.hard_block is True and "EXTREME_BASIS_RIG" in a_rig.flags
+
+    # 4. Impending Binance delisting (within 7 days) -> HARD_BLOCK
+    shield.ingest_exchange_info(
+        {"symbols": [{"symbol": "OLDCOINUSDT", "status": "TRADING", "contractType": "PERPETUAL", "deliveryDate": base_ms + 2 * 86_400_000}]},
+        now_ms=base_ms,
+    )
+    a_del = shield.observe_tick("OLDCOINUSDT", base_ms, Decimal("1.0"), Decimal("1.001"), Decimal("30000"), Decimal("30000"))
+    assert a_del.verdict == "HARD_BLOCK" and "DELIST_RISK" in a_del.flags
+
+    # 5. Fast 5m Rugpull Waterfall (-10% in 10s) + Bid Vacuum (bid_usd << ask_usd) -> HARD_BLOCK
+    shield.observe_tick("RUGUSDT", base_ms, Decimal("10.00"), Decimal("10.01"), Decimal("50000"), Decimal("50000"))
+    a_rug = shield.observe_tick("RUGUSDT", base_ms + 10_000, Decimal("8.90"), Decimal("8.96"), Decimal("1000"), Decimal("90000"))
+    assert a_rug.verdict == "HARD_BLOCK" and "RUG_VACUUM" in a_rug.flags
+
+    # 6. End-to-end Darwin Daemon: CAUTION_WAVE stays in Execution Ring, HARD_BLOCK delisted coin is barred!
+    daemon = DarwinLiveArenaDaemon(state_path=str(tmp_path / "tox_state.json"), enforcement_mode="ENFORCE")
+    daemon.toxicity_shield.ingest_premium_index([
+        {"symbol": "SOLUSDT", "markPrice": "152.55", "indexPrice": "150.00", "lastFundingRate": "0.0014"},
+    ])
+    daemon.toxicity_shield.ingest_exchange_info(
+        {"symbols": [{"symbol": "ETCUSDT", "status": "CLOSE", "contractType": "PERPETUAL", "deliveryDate": 0}]},
+        now_ms=base_ms,
+    )
+    for i in range(60):
+        ts = base_ms + i * 20_000
+        sol_p = Decimal("150") + Decimal(i) * Decimal("0.15")
+        etc_p = Decimal("20") + Decimal(i) * Decimal("0.02")
+        daemon.ingest_book_ticker_batch(
+            {
+                "SOLUSDT": {"s": "SOLUSDT", "b": str(sol_p), "B": "400", "a": str(sol_p + Decimal("0.01")), "A": "200", "u": i + 1},
+                "ETCUSDT": {"s": "ETCUSDT", "b": str(etc_p), "B": "1000", "a": str(etc_p + Decimal("0.01")), "A": "500", "u": i + 1},
+            },
+            now_ms=ts,
+        )
+    daemon.advance_bar_now()
+    ring = daemon.router.rotator.execution_ring_symbols()
+    assert "SOLUSDT" in ring          # Rideable CAUTION_WAVE stays in Execution Ring!
+    assert "ETCUSDT" not in ring      # Hard-blocked delisted coin barred from Execution Ring!
+    payload = daemon.build_dashboard_payload()
+    assert payload["toxicity_shield"]["hard_blocked_count"] >= 1
+    assert payload["toxicity_shield"]["caution_wave_count"] >= 1
+

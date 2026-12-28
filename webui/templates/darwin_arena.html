@@ -45,9 +45,9 @@
       <small id="wl-golden-syms">Awaiting golden scans...</small>
     </div>
     <div class="wl-box">
-      <label>Ledgers Audited (Read-Only)</label>
-      <strong id="wl-trades">0</strong>
-      <small id="wl-sources">Loading edge memory...</small>
+      <label>Probabilistic Toxicity Shield</label>
+      <strong id="wl-shield" class="c-amber">0 waves / 0 blocked</strong>
+      <small id="wl-shield-detail">Rideable waves stay active; only hard rugs/delists blocked</small>
     </div>
   </section>
 
@@ -104,6 +104,8 @@
           <button class="fpill active" data-filter="ALL">All</button>
           <button class="fpill" data-filter="RING">Top-36 Ring</button>
           <button class="fpill" data-filter="GOLDEN">&#9733; Golden</button>
+          <button class="fpill" data-filter="WAVE">&#9889; Waves</button>
+          <button class="fpill" data-filter="TOXIC">Toxic Blocked</button>
           <button class="fpill" data-filter="BLEEDERS">Bleeders</button>
         </div>
       </div>
@@ -111,11 +113,11 @@
         <table>
           <thead>
             <tr>
-              <th>Symbol</th><th>Stage</th><th>Cell</th><th>x&#x209C;</th><th>y&#x209C;</th><th>EV_net</th><th>Edge WR</th><th>ALPHA</th><th>Win Score</th><th>Control</th>
+              <th>Symbol</th><th>Stage</th><th>Cell</th><th>x&#x209C;</th><th>y&#x209C;</th><th>EV_net</th><th>Edge WR</th><th>Shield</th><th>ALPHA</th><th>Win Score</th><th>Control</th>
             </tr>
           </thead>
           <tbody id="slots-tbody">
-            <tr><td colspan="10" class="muted-cell">Waiting for zero-weight !bookTicker frames...</td></tr>
+            <tr><td colspan="11" class="muted-cell">Waiting for zero-weight !bookTicker frames...</td></tr>
           </tbody>
         </table>
       </div>

@@ -283,17 +283,31 @@ function renderSlotsTable(slots) {
   let filtered = slots || [];
   if (currentFilter === 'RING') filtered = filtered.filter((s) => s.stage === 'EXECUTION_RING');
   else if (currentFilter === 'GOLDEN') filtered = filtered.filter((s) => s.is_golden);
+  else if (currentFilter === 'WAVE') filtered = filtered.filter((s) => s.toxic_verdict === 'CAUTION_WAVE' || s.rideable_wave);
+  else if (currentFilter === 'TOXIC') filtered = filtered.filter((s) => s.toxic_hard_blocked);
   else if (currentFilter === 'BLEEDERS') filtered = filtered.filter((s) => s.bleeder_quarantined);
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="10" class="muted-cell">No assets match this filter yet.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" class="muted-cell">No assets match this filter yet.</td></tr>';
     return;
   }
 
-  tbody.innerHTML = filtered.slice(0, 35).map((s) => {
-    const rowCls = s.bleeder_quarantined ? 'row-bleeder' : (s.stage === 'EXECUTION_RING' ? 'row-ring' : '');
-    const symLbl = `${s.is_golden ? '<span class="c-amber">&#9733;</span> ' : ''}<strong>${esc(s.symbol)}</strong>`;
+  tbody.innerHTML = filtered.slice(0, 60).map((s) => {
+    const rowCls = (s.bleeder_quarantined || s.toxic_hard_blocked)
+      ? 'row-bleeder'
+      : (s.stage === 'EXECUTION_RING' ? 'row-ring' : '');
+    const symLbl = `${s.is_golden ? '<span class="c-amber">&#9733;</span> ' : ''}${s.rideable_wave ? '<span class="c-cyan">&#9889;</span>' : ''}<strong>${esc(s.symbol)}</strong>`;
     const wrLbl = s.edge_trades > 0 ? `${esc(s.edge_wr_pct)}% <span style="color:#8b9bb8">(${s.edge_trades})</span>` : '—';
+    const pTox = parseFloat(s.p_toxic_pct || '0').toFixed(0);
+    const tFlags = (s.toxic_flags || []).filter((fl) => fl !== 'RIDEABLE_WAVE');
+    let shieldHtml = `<span class="sh-pill clean">CLEAN ${pTox}%</span>`;
+    if (s.toxic_hard_blocked) {
+      shieldHtml = `<span class="sh-pill block">${esc(tFlags[0] || 'TOXIC')} ${pTox}%</span>`;
+    } else if (s.rideable_wave) {
+      shieldHtml = `<span class="sh-pill wave">&#9889; WAVE ${pTox}%</span>`;
+    } else if (s.toxic_verdict === 'CAUTION_WAVE') {
+      shieldHtml = `<span class="sh-pill caution">${esc(tFlags[0] || 'CAUTION')} ${pTox}%</span>`;
+    }
     const alphaLbl = s.alpha_action && s.alpha_action !== 'OFFLINE' && s.alpha_action !== 'NO_VEC'
       ? `${esc(s.alpha_action.replace('ENTER_', ''))} ${(parseFloat(s.alpha_value_pct || 0) * 100).toFixed(1)}%`
       : '—';
@@ -310,6 +324,7 @@ function renderSlotsTable(slots) {
         <td>${esc(s.y_t)}</td>
         <td>${(parseFloat(s.ev_net_pct || '0') * 100).toFixed(2)}%</td>
         <td>${wrLbl}</td>
+        <td>${shieldHtml}</td>
         <td>${alphaLbl}</td>
         <td><strong>${esc(s.win_score ?? s.opportunity_score)}</strong></td>
         <td>${ctrlHtml}</td>
@@ -362,8 +377,16 @@ function renderDarwin(data) {
     : 'No Golden Wave alerts yet';
 
   const em = data.edge_memory || {};
-  document.getElementById('wl-trades').textContent = `${wl.total_trades || 0} trades`;
-  document.getElementById('wl-sources').textContent = (em.sources_loaded || []).join(' · ') || 'No ledgers';
+  const ts = data.toxicity_shield || {};
+  const shEl = document.getElementById('wl-shield');
+  const shDet = document.getElementById('wl-shield-detail');
+  if (shEl) {
+    shEl.textContent = `${ts.caution_wave_count ?? 0} waves / ${ts.hard_blocked_count ?? 0} blocked`;
+    shEl.className = (ts.hard_blocked_count ?? 0) > 0 ? 'c-red' : ((ts.caution_wave_count ?? 0) > 0 ? 'c-amber' : 'c-green');
+  }
+  if (shDet) {
+    shDet.textContent = `Clean: ${ts.clean_count ?? 0} · Rideable: ${ts.rideable_wave_count ?? 0} · Audited: ${wl.total_trades || 0}t`;
+  }
 
   // Funnel counters
   const f = data.funnel || {};
@@ -389,7 +412,7 @@ function renderDarwin(data) {
     const chips = b.air_gapped
       ? `<span class="bot-sub">Read-only NEON telemetry fed to ALPHA; live AWS execution untouched.</span>`
       : ((b.allocated || []).length
-          ? b.allocated.map((a) => `<span class="sym-chip ${a.is_golden ? 'gold' : ''}">${a.is_golden ? '★' : ''}${esc(a.symbol.replace('USDT', ''))}</span>`).join('')
+          ? b.allocated.map((a) => `<span class="sym-chip ${a.is_golden ? 'gold' : (a.rideable_wave ? 'wave' : '')}">${a.is_golden ? '★' : (a.rideable_wave ? '⚡' : '')}${esc(a.symbol.replace('USDT', ''))}</span>`).join('')
           : `<span class="bot-sub">Awaiting ${esc((b.cells || []).map((c) => c.replace('CELL_', '')).join('/'))} survivors</span>`);
     return `
       <div class="bot-row ${b.air_gapped ? 'isolated' : ''}">

@@ -37,6 +37,7 @@ from src.quant.darwin.models import (
     RegimeCell,
     RegimePlane,
 )
+from src.quant.darwin.toxicity_shield import DarwinToxicityShield
 
 
 logger = logging.getLogger("kronos.darwin.live_daemon")
@@ -190,8 +191,13 @@ class DarwinLiveArenaDaemon:
             controls_path=os.path.join(self.data_dir, "darwin_controls.json"),
             refresh_interval_sec=60.0,
         )
-        # Ensure quarantined/banned bleeders NEVER occupy Execution Ring slots (100% clean ring)
-        self.router.rotator.is_blocked_fn = lambda sym: self.edge_memory.is_quarantined(sym)[0]
+        # Probabilistic Anti-Rugpull / Anti-Spoof / Anti-Wick / Basis Shield (3-Tier: CLEAN | CAUTION_WAVE | HARD_BLOCK)
+        self.toxicity_shield = DarwinToxicityShield(enable_exchange_poller=True)
+        # Only HARD_BLOCKED scams/rugs/delistings & quarantined bleeders are barred from Execution Ring;
+        # CAUTION_WAVE symbols remain 100% eligible so impulse/trend bots can ride the wave!
+        self.router.rotator.is_blocked_fn = (
+            lambda sym: self.edge_memory.is_quarantined(sym)[0] or self.toxicity_shield.is_hard_blocked(sym)[0]
+        )
 
         self._price_history: Dict[str, Deque[Tuple[int, Decimal]]] = {}
         self._bars_1m: Dict[str, Deque[Tuple[int, Decimal, Decimal, Decimal, Decimal]]] = {}
@@ -344,6 +350,57 @@ class DarwinLiveArenaDaemon:
             )
 
         enforcing = self.should_enforce(bot_key=bot_species.value)
+        tox_hard, tox_reason = self.toxicity_shield.is_hard_blocked(sym_u)
+        if tox_hard and dec.approved:
+            if enforcing:
+                return HabitatDecision(
+                    symbol=dec.symbol,
+                    bot_species=dec.bot_species,
+                    plane=dec.plane,
+                    cell=dec.cell,
+                    approved=False,
+                    reason=tox_reason,
+                    x_t=dec.x_t,
+                    y_t=dec.y_t,
+                    ev_net_pct=dec.ev_net_pct,
+                    r_drag=dec.r_drag,
+                    kelly_weight=ZERO,
+                    zero_flow_exit_triggered=dec.zero_flow_exit_triggered,
+                )
+            return HabitatDecision(
+                symbol=dec.symbol,
+                bot_species=dec.bot_species,
+                plane=dec.plane,
+                cell=dec.cell,
+                approved=True,
+                reason=f"ADVISORY_TOXIC_WARNING({tox_reason})",
+                x_t=dec.x_t,
+                y_t=dec.y_t,
+                ev_net_pct=dec.ev_net_pct,
+                r_drag=dec.r_drag,
+                kelly_weight=dec.kelly_weight,
+                zero_flow_exit_triggered=dec.zero_flow_exit_triggered,
+            )
+
+        # Probabilistic CAUTION_WAVE: allow the trade with smooth Kelly damping (never over-block rideable waves!)
+        tox_assess = self.toxicity_shield.get_assessment(sym_u)
+        if tox_assess is not None and tox_assess.verdict == "CAUTION_WAVE" and dec.approved:
+            damped_kelly = (dec.kelly_weight * tox_assess.toxicity_multiplier).quantize(Q4, rounding=ROUND_HALF_UP)
+            dec = HabitatDecision(
+                symbol=dec.symbol,
+                bot_species=dec.bot_species,
+                plane=dec.plane,
+                cell=dec.cell,
+                approved=True,
+                reason=f"{dec.reason}|{'RIDEABLE_WAVE' if tox_assess.rideable_wave else 'CAUTION_WAVE'}(p={tox_assess.p_toxic})",
+                x_t=dec.x_t,
+                y_t=dec.y_t,
+                ev_net_pct=dec.ev_net_pct,
+                r_drag=dec.r_drag,
+                kelly_weight=damped_kelly,
+                zero_flow_exit_triggered=dec.zero_flow_exit_triggered,
+            )
+
         is_bleeder, bleeder_reason = self.edge_memory.is_quarantined(sym_u)
         if is_bleeder and dec.approved:
             if enforcing:
@@ -567,6 +624,16 @@ class DarwinLiveArenaDaemon:
                     is_synthetic=False,
                 )
 
+                self.toxicity_shield.observe_tick(
+                    symbol=sym,
+                    now_ms=ts_now,
+                    bid_price=best_bid,
+                    ask_price=best_ask,
+                    bid_usd=max(Decimal("5000"), bid_depth),
+                    ask_usd=max(Decimal("5000"), ask_depth),
+                    bars_1m=self._bars_1m.get(sym),
+                )
+
                 ok, _, _, _ = self.router.ingest_tick(
                     snap,
                     plane=RegimePlane.MICRO,
@@ -777,6 +844,17 @@ class DarwinLiveArenaDaemon:
                     recent_closes=closes[-30:],
                     sequence_id=self._seq_counter[sym],
                     is_synthetic=False,
+                )
+
+                # Update probabilistic Anti-Rugpull / Anti-Spoof / Anti-Wick / Basis Shield (0 REST weight)
+                self.toxicity_shield.observe_tick(
+                    symbol=sym,
+                    now_ms=ts_now,
+                    bid_price=bid_p,
+                    ask_price=ask_p,
+                    bid_usd=bid_usd,
+                    ask_usd=ask_usd,
+                    bars_1m=b1m,
                 )
 
                 ok, _, _, _ = self.router.ingest_tick(
@@ -997,9 +1075,14 @@ class DarwinLiveArenaDaemon:
                     continue
                 if row["stage"] == AssetStage.COOLDOWN_BENCH.value:
                     continue
-                if row.get("bleeder_quarantined"):
+                if row.get("bleeder_quarantined") or row.get("toxic_hard_blocked"):
                     blocked_bleeders += 1
                     continue
+                # Mean-reversion range bots skip falling-knife / wick-hunt waves; impulse/trend bots RIDE them!
+                if bot_id in ("BOT-07_HVN", "BOT-09_SIGMA"):
+                    t_flags = set(row.get("toxic_flags") or [])
+                    if "FAST_DUMP_RISK" in t_flags or "WICK_HUNT" in t_flags:
+                        continue
                 pri = stage_priority.get(row["stage"], 0)
                 if pri == 0 and not row.get("is_golden"):
                     continue
@@ -1033,6 +1116,9 @@ class DarwinLiveArenaDaemon:
                     "alpha_value_pct": row["alpha_value_pct"],
                     "is_golden": row["is_golden"],
                     "basket": bsk,
+                    "toxic_verdict": row.get("toxic_verdict", "CLEAN"),
+                    "p_toxic_pct": row.get("p_toxic_pct", "0.00"),
+                    "rideable_wave": bool(row.get("rideable_wave", False)),
                 })
                 basket_counts[bsk] = basket_counts.get(bsk, 0) + 1
                 global_assign_count[sym] = global_assign_count.get(sym, 0) + 1
@@ -1205,10 +1291,23 @@ class DarwinLiveArenaDaemon:
                 alpha_info = self._query_alpha_score(sym, cell_m.value)
                 alpha_mult = alpha_info["multiplier"]
 
-                # Unified Win-Maximizing Score: Physics S_i * EmpiricalEdge * AlphaValue * GoldenBoost
+                tox = self.toxicity_shield.get_assessment(sym)
+                tox_mult = tox.toxicity_multiplier if tox is not None else ONE
+                tox_hard = bool(tox.hard_block) if tox is not None else False
+                tox_verdict = tox.verdict if tox is not None else "CLEAN"
+                tox_p = str(tox.p_toxic) if tox is not None else "0.0000"
+                tox_p_pct = str((tox.p_toxic * Decimal("100")).quantize(Q2, rounding=ROUND_HALF_UP)) if tox is not None else "0.00"
+                tox_flags = list(tox.flags) if tox is not None else []
+                tox_wave = bool(tox.rideable_wave) if tox is not None else False
+                tox_funding = str(tox.funding_rate_pct) if tox is not None else "0"
+                tox_basis = str(tox.basis_pct) if tox is not None else "0"
+
+                # Unified Win-Maximizing Score: Physics S_i * EmpiricalEdge * AlphaValue * GoldenBoost * ToxicityProbMult
                 base_s = slot.opportunity_score
-                if base_s > ZERO and not bleeder_q:
-                    win_s = (base_s * edge_mult * alpha_mult * golden_boost).quantize(Q4, rounding=ROUND_HALF_UP)
+                if tox_hard:
+                    win_s = Decimal("-1.7500")
+                elif base_s > ZERO and not bleeder_q:
+                    win_s = (base_s * edge_mult * alpha_mult * golden_boost * tox_mult).quantize(Q4, rounding=ROUND_HALF_UP)
                 elif bleeder_q:
                     win_s = Decimal("-1.5000")
                 else:
@@ -1217,7 +1316,7 @@ class DarwinLiveArenaDaemon:
                 assigned = [
                     bot.value
                     for bot, (_pl, cells) in BOT_HABITAT_MAP.items()
-                    if cell_m in cells and slot.stage in (AssetStage.ACTIVE_ARENA, AssetStage.EXECUTION_RING) and not bleeder_q
+                    if cell_m in cells and slot.stage in (AssetStage.ACTIVE_ARENA, AssetStage.EXECUTION_RING) and not bleeder_q and not tox_hard
                 ]
                 slots_list.append({
                     "symbol": sym,
@@ -1238,6 +1337,15 @@ class DarwinLiveArenaDaemon:
                     "bleeder_quarantined": bleeder_q,
                     "quarantine_reason": q_reason,
                     "manual_status": manual_st,
+                    "p_toxic": tox_p,
+                    "p_toxic_pct": tox_p_pct,
+                    "toxic_verdict": tox_verdict,
+                    "toxic_flags": tox_flags,
+                    "rideable_wave": tox_wave,
+                    "toxic_hard_blocked": tox_hard,
+                    "toxicity_multiplier": str(tox_mult),
+                    "funding_rate_pct": tox_funding,
+                    "basis_pct": tox_basis,
                     "is_golden": is_golden,
                     "golden_side": str(g_info.get("side", "")) if g_info else "",
                     "golden_score": str(g_info.get("golden_score", "")) if g_info else "",
@@ -1249,7 +1357,7 @@ class DarwinLiveArenaDaemon:
                     "cooldown_bars": slot.cooldown_remaining_bars,
                     "has_open_position": slot.has_open_position,
                     "assigned_bots": assigned,
-                    "last_eviction_reason": q_reason or slot.last_eviction_reason,
+                    "last_eviction_reason": (",".join(tox_flags) if tox_hard and tox_flags else (q_reason or slot.last_eviction_reason)),
                 })
 
             slots_list.sort(key=lambda r: Decimal(r["win_score"]), reverse=True)
@@ -1291,6 +1399,7 @@ class DarwinLiveArenaDaemon:
                     "scorer_active": self._alpha_scorer is not None,
                 },
                 "win_lift_proof": edge_summary.get("win_lift_proof", {}),
+                "toxicity_shield": self.toxicity_shield.get_summary(),
                 "edge_memory": {
                     "sources_loaded": edge_summary.get("sources_loaded", []),
                     "symbols_tracked": edge_summary.get("symbols_tracked", 0),
@@ -1361,6 +1470,7 @@ class DarwinLiveArenaDaemon:
     def start(self) -> None:
         self._manual_stop = False
         self._stop_event.clear()
+        self.toxicity_shield.start_background_poller()
         if self._thread is None or not self._thread.is_alive():
             self._last_frame_mono = time.monotonic()
             self._thread = threading.Thread(target=self._ws_thread_main, name="DarwinLiveWS", daemon=True)
@@ -1372,6 +1482,7 @@ class DarwinLiveArenaDaemon:
     def stop(self) -> None:
         self._manual_stop = True
         self._stop_event.set()
+        self.toxicity_shield.stop()
 
     def _watchdog_loop(self) -> None:
         """Self-refreshing watchdog: keeps Darwin Arena online 24/7 unless manually stopped."""
