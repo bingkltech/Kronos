@@ -1019,3 +1019,75 @@ def test_darwin_probabilistic_toxicity_shield_allows_rideable_waves_blocks_rugs_
     assert payload["toxicity_shield"]["hard_blocked_count"] >= 1
     assert payload["toxicity_shield"]["caution_wave_count"] >= 1
 
+
+def test_darwin_habitat_strict_bot_push_unpush_and_auto_eject(tmp_path):
+    """
+    Verifies Habitat-Strict Operator Bot Push (`/api/darwin/control/bot-push`):
+      - Each slot exposes exact `compatible_bots` (incompatible bots hidden in UI & rejected on backend).
+      - Compatible push succeeds with `source == "OPERATOR_PUSH"`, `pinned == True`, and TTL.
+      - Incompatible bot push (e.g. pushing a CELL_A_TREND coin to CELL_B_RANGE-only BOT-07_HVN) returns HTTP 400!
+      - HARD_BLOCK (delisting) immediately auto-ejects any existing operator pin (no zombie pins!).
+      - REMOVE action unpins cleanly.
+    """
+    from flask import Flask
+    from src.quant.darwin.live_arena_daemon import DarwinLiveArenaDaemon
+    from webui.darwin_blueprint import create_darwin_blueprint
+
+    snap_file = str(tmp_path / "push_state.json")
+    daemon = DarwinLiveArenaDaemon(state_path=snap_file, enforcement_mode="ADVISORY")
+    base_ms = 1_796_900_000_000
+
+    # Stream strong bull trend ticks on BTCUSDT so it settles in CELL_A_TREND on MICRO & MACRO
+    for i in range(60):
+        ts = base_ms + i * 20_000
+        btc_p = Decimal("68000") + Decimal(i) * Decimal("35")
+        daemon.ingest_book_ticker_batch(
+            {"BTCUSDT": {"s": "BTCUSDT", "b": str(btc_p), "B": "12", "a": str(btc_p + Decimal("0.1")), "A": "2", "u": i + 1}},
+            now_ms=ts,
+        )
+    daemon.advance_bar_now()
+
+    app = Flask(
+        __name__,
+        template_folder=os.path.abspath("webui/templates"),
+        static_folder=os.path.abspath("webui/static"),
+    )
+    app.register_blueprint(create_darwin_blueprint(daemon=daemon, auto_start_ws=False))
+    client = app.test_client()
+
+    state = client.get("/api/darwin/state").get_json()
+    btc_row = next(s for s in state["slots"] if s["symbol"] == "BTCUSDT")
+    compat = btc_row["compatible_bots"]
+    assert "BOT-03_MACRO_V2" in compat
+    # BOT-07_HVN is strictly CELL_B_RANGE-only -> must NOT appear in compatible_bots for a CELL_A_TREND coin!
+    if btc_row["cell_micro"] != "CELL_B_RANGE":
+        assert "BOT-07_HVN" not in compat
+        r_bad = client.post("/api/darwin/control/bot-push", json={"bot_id": "BOT-07_HVN", "symbol": "BTCUSDT", "ttl_hours": 4})
+        assert r_bad.status_code == 400 and "not compatible" in r_bad.get_json()["error"]
+
+    # Compatible push to BOT-03_MACRO_V2 succeeds and tags source == "OPERATOR_PUSH"
+    r_ok = client.post("/api/darwin/control/bot-push", json={"bot_id": "BOT-03_MACRO_V2", "symbol": "BTCUSDT", "ttl_hours": 4})
+    assert r_ok.status_code == 200 and r_ok.get_json()["pin"]["source"] == "OPERATOR_PUSH"
+
+    state2 = client.get("/api/darwin/state").get_json()
+    b3_alloc = state2["fleet_allocations"]["BOT-03_MACRO_V2"]["allocated"]
+    assert b3_alloc[0]["symbol"] == "BTCUSDT"
+    assert b3_alloc[0]["source"] == "OPERATOR_PUSH"
+    assert b3_alloc[0]["pinned"] is True
+
+    # Unpush cleanly removes pin
+    r_rem = client.post("/api/darwin/control/bot-push", json={"bot_id": "BOT-03_MACRO_V2", "symbol": "BTCUSDT", "action": "REMOVE"})
+    assert r_rem.status_code == 200 and r_rem.get_json()["removed"] is True
+
+    # Re-push, then trigger HARD_BLOCK delisting -> must auto-eject pin immediately!
+    assert client.post("/api/darwin/control/bot-push", json={"bot_id": "BOT-03_MACRO_V2", "symbol": "BTCUSDT", "ttl_hours": 4}).status_code == 200
+    daemon.toxicity_shield.ingest_exchange_info(
+        {"symbols": [{"symbol": "BTCUSDT", "status": "CLOSE", "contractType": "PERPETUAL", "deliveryDate": 0}]},
+        now_ms=base_ms + 2_000_000,
+    )
+    daemon.toxicity_shield.observe_tick("BTCUSDT", base_ms + 2_000_000, Decimal("70000"), Decimal("70001"), Decimal("50000"), Decimal("50000"))
+    state3 = client.get("/api/darwin/state").get_json()
+    assert "BTCUSDT" not in state3["fleet_allocations"]["BOT-03_MACRO_V2"]["symbols"]
+    assert "BTCUSDT" not in daemon.edge_memory.get_active_bot_pins("BOT-03_MACRO_V2")
+
+

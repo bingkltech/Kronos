@@ -62,12 +62,18 @@
     <div class="f-box"><label>Cooldown Bench (20b)</label><strong id="f-bench">0</strong></div>
   </section>
 
+  <!-- FOCUSED ASSET INSPECTOR & COMPATIBLE-ONLY SMART DISPATCH BAR -->
+  <section id="asset-focus-bar" class="focus-bar hidden"></section>
+
+  <!-- CUSTOM RIGHT-CLICK SMART BOT DISPATCH CONTEXT MENU -->
+  <div id="darwin-ctx-menu" class="ctx-menu hidden" role="menu"></div>
+
   <main class="dw-grid">
     <!-- QUADRANT 1: Live 2D (x_t, y_t) Regime Radar + Golden Overlay -->
     <section class="card" id="dw-q1-grid">
       <div class="card-head">
         <h2>1. Live 2D (x&#x209C;, y&#x209C;) Regime Radar &amp; Golden Wave Overlay</h2>
-        <span id="dw-frames-tag" class="tag">WS Frames: 0</span>
+        <span id="dw-frames-tag" class="tag">Click: Focus &middot; Right-Click: Push</span>
       </div>
       <canvas id="regime-canvas" width="560" height="300"></canvas>
       <div class="legend">

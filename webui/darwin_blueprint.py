@@ -75,6 +75,25 @@ def create_darwin_blueprint(
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
 
+    @bp.route("/api/darwin/control/bot-push", methods=["POST"])
+    def api_darwin_bot_push():
+        """Habitat-strict operator push/unpush of an asset to a compatible bot (with TTL auto-expiry)."""
+        payload = request.get_json(silent=True) or {}
+        bot_id = str(payload.get("bot_id") or "").strip().upper()
+        symbol = str(payload.get("symbol") or "").strip().upper()
+        action = str(payload.get("action") or "PUSH").strip().upper()
+        ttl_hours = float(payload.get("ttl_hours") or 4.0)
+        if not bot_id or not symbol:
+            return jsonify({"error": "bot_id and symbol are required"}), 400
+        try:
+            if action in ("REMOVE", "UNPUSH", "UNPIN"):
+                res = dm.unpush_symbol_from_bot(bot_id, symbol)
+            else:
+                res = dm.push_symbol_to_bot(bot_id, symbol, ttl_hours=ttl_hours)
+            return jsonify({"ok": True, **res})
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+
     @bp.route("/api/darwin/control/calibrate", methods=["POST"])
     def api_darwin_calibrate():
         try:

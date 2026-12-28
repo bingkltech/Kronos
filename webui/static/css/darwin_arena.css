@@ -146,3 +146,35 @@ tr.row-ring { background: rgba(251,191,36,0.06); }
 .sh-pill.caution { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
 .sh-pill.block { background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.5); }
 .sym-chip.wave { border-color: rgba(34, 211, 238, 0.55); color: #67e8f9; background: rgba(34, 211, 238, 0.12); }
+.sym-chip { cursor: pointer; transition: transform 0.12s ease, border-color 0.15s ease; }
+.sym-chip:hover { transform: translateY(-1px); border-color: #38bdf8; }
+.sym-chip.pinned { border-color: #c084fc; background: rgba(168, 85, 247, 0.20); color: #f3e8ff; }
+.sym-chip .chip-x { margin-left: 4px; color: #f87171; font-weight: 800; cursor: pointer; border: none; background: transparent; padding: 0 2px; font-size: 0.72rem; }
+.sym-chip .chip-x:hover { color: #fecaca; }
+.gold-pill-btn { display: inline-block; margin: 2px 3px 0 0; padding: 1px 6px; border-radius: 4px; font-size: 0.68rem; font-weight: 700; cursor: pointer; background: rgba(245, 158, 11, 0.16); color: #fde047; border: 1px solid rgba(245, 158, 11, 0.45); }
+.gold-pill-btn:hover { background: rgba(245, 158, 11, 0.30); }
+.hidden { display: none !important; }
+#slots-tbody tr { cursor: pointer; }
+#slots-tbody tr.row-selected { background: rgba(56, 189, 248, 0.18) !important; outline: 1px solid rgba(56, 189, 248, 0.65); }
+.focus-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 4px; padding: 10px 14px; border-radius: 10px; background: linear-gradient(90deg, rgba(15, 23, 42, 0.96), rgba(20, 32, 58, 0.94)); border: 1px solid rgba(56, 189, 248, 0.50); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+.focus-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.78rem; }
+.focus-sym { font-size: 0.96rem; font-weight: 800; color: #f8fafc; letter-spacing: 0.02em; }
+.focus-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.focus-ttl { background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 3px 6px; font-size: 0.70rem; }
+.push-btn { padding: 4px 9px; border-radius: 6px; font-size: 0.71rem; font-weight: 700; cursor: pointer; border: 1px solid rgba(16, 185, 129, 0.55); background: rgba(16, 185, 129, 0.16); color: #6ee7b7; transition: background 0.15s ease; }
+.push-btn:hover { background: rgba(16, 185, 129, 0.32); }
+.push-btn.unpin { border-color: rgba(192, 132, 252, 0.65); background: rgba(168, 85, 247, 0.22); color: #f3e8ff; }
+.push-btn.unpin:hover { background: rgba(239, 68, 68, 0.28); border-color: #f87171; color: #fecaca; }
+.focus-none { font-size: 0.74rem; color: #f87171; font-weight: 600; }
+.ctx-menu { position: fixed; z-index: 9999; min-width: 248px; max-width: 310px; background: rgba(10, 16, 30, 0.98); border: 1px solid rgba(56, 189, 248, 0.55); border-radius: 10px; padding: 8px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65); backdrop-filter: blur(8px); }
+.ctx-head { padding: 4px 6px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.18); margin-bottom: 6px; }
+.ctx-title { font-size: 0.86rem; font-weight: 800; color: #f8fafc; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ctx-sub { font-size: 0.68rem; color: #94a3b8; margin-top: 2px; }
+.ctx-sec { font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; padding: 4px 6px 2px; }
+.ctx-item { width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; margin: 2px 0; border-radius: 6px; border: 1px solid transparent; background: transparent; color: #e2e8f0; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+.ctx-item:hover { background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+.ctx-item.pinned-item { background: rgba(168, 85, 247, 0.14); border-color: rgba(192, 132, 252, 0.35); color: #e9d5ff; }
+.ctx-item.pinned-item:hover { background: rgba(239, 68, 68, 0.20); border-color: rgba(248, 113, 113, 0.5); color: #fecaca; }
+.ctx-item .ctx-badge { font-size: 0.64rem; color: #94a3b8; font-weight: 600; }
+.ctx-empty { padding: 8px 6px; font-size: 0.72rem; color: #f87171; line-height: 1.35; }
+.ctx-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; border-top: 1px solid rgba(148, 163, 184, 0.16); margin-top: 6px; padding-top: 6px; }

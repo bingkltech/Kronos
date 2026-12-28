@@ -8,6 +8,7 @@ const radar = {
   slots: [],
   thresholds: { tau_x: '0.35', tau_y: '0.55' },
   pos: new Map(),
+  screenPos: new Map(),
   hover: null,
   w: 640,
   h: 320,
@@ -17,6 +18,8 @@ const radar = {
 
 let currentFilter = 'ALL';
 let latestDarwinData = null;
+let selectedSymbol = null;
+let selectedTtlHours = 4;
 
 const CELL_COLORS = {
   CELL_A_TREND:       { main: '#10b981', glow: 'rgba(16, 185, 129, 0.55)', label: 'TREND' },
@@ -147,7 +150,8 @@ function drawRegimeGrid(now) {
 
   const pulse = (Math.sin(now / 380) + 1) / 2;
   let nearest = null;
-  let nearestDist = 18;
+  let nearestDist = 20;
+  radar.screenPos.clear();
 
   (radar.slots || []).forEach((s) => {
     const txVal = Math.max(-1, Math.min(1, parseFloat(s.x_t || '0')));
@@ -169,8 +173,10 @@ function drawRegimeGrid(now) {
 
     const px = mapX(p.x);
     const py = mapY(p.y);
-    const isBleeder = !!s.bleeder_quarantined;
+    radar.screenPos.set(s.symbol, { px, py, slot: s });
+    const isBleeder = !!s.bleeder_quarantined || !!s.toxic_hard_blocked;
     const isGolden = !!s.is_golden;
+    const isSelected = selectedSymbol === s.symbol;
     const isRing = s.stage === 'EXECUTION_RING' && !isBleeder;
     const palette = isBleeder
       ? { main: '#ef4444', glow: 'rgba(239,68,68,0.35)' }
@@ -189,7 +195,13 @@ function drawRegimeGrid(now) {
       ctx.stroke();
     }
 
-    if (isRing) {
+    if (isSelected) {
+      ctx.beginPath();
+      ctx.arc(px, py, 10 + pulse * 5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    } else if (isRing) {
       ctx.beginPath();
       ctx.arc(px, py, 7 + pulse * 6, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(251, 191, 36, ${(0.55 - pulse * 0.42).toFixed(2)})`;
@@ -199,19 +211,19 @@ function drawRegimeGrid(now) {
 
     ctx.save();
     ctx.globalAlpha = isBleeder ? 0.42 : 1.0;
-    ctx.shadowColor = palette.glow;
-    ctx.shadowBlur = isRing ? 12 : (isGolden ? 9 : 4);
+    ctx.shadowColor = isSelected ? 'rgba(56, 189, 248, 0.9)' : palette.glow;
+    ctx.shadowBlur = isSelected ? 16 : (isRing ? 12 : (isGolden ? 10 : 4));
     ctx.beginPath();
-    ctx.arc(px, py, isRing ? 5.5 : (isGolden ? 4.8 : 3.4), 0, Math.PI * 2);
+    ctx.arc(px, py, isSelected ? 6.5 : (isRing ? 5.5 : (isGolden ? 5.2 : 3.4)), 0, Math.PI * 2);
     ctx.fillStyle = palette.main;
     ctx.fill();
     ctx.restore();
 
-    if (isRing || isGolden) {
+    if (isRing || isGolden || isSelected) {
       ctx.beginPath();
-      ctx.arc(px, py, isRing ? 5.5 : 4.8, 0, Math.PI * 2);
-      ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = isRing ? 1.8 : 1.3;
+      ctx.arc(px, py, isSelected ? 6.5 : (isRing ? 5.5 : 5.2), 0, Math.PI * 2);
+      ctx.strokeStyle = isSelected ? '#38bdf8' : '#fde047';
+      ctx.lineWidth = isSelected ? 2.2 : (isRing ? 1.8 : 1.4);
       ctx.stroke();
 
       const lbl = (isGolden ? '★' : '') + s.symbol.replace('USDT', '');
@@ -220,14 +232,14 @@ function drawRegimeGrid(now) {
       const tw = ctx.measureText(lbl).width;
       const lx = Math.min(w - padR - tw - 8, px + 8);
       const ly = Math.max(padT + 14, py - 4);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+      ctx.fillStyle = isSelected ? 'rgba(14, 116, 144, 0.92)' : 'rgba(15, 23, 42, 0.84)';
       ctx.fillRect(lx - 3, ly - 9, tw + 6, 12);
-      ctx.fillStyle = isGolden ? '#fde047' : '#f8fafc';
+      ctx.fillStyle = isSelected ? '#f8fafc' : (isGolden ? '#fde047' : '#f8fafc');
       ctx.fillText(lbl, lx, ly);
     }
 
     if (radar.hover) {
-      const dist = Math.hypot(radar.hover.mx - px, radar.hover.my - py);
+      const dist = Math.hypot(radar.hover.mx - px, radar.hover.my - py) - (isGolden ? 3 : 0);
       if (dist < nearestDist) {
         nearestDist = dist;
         nearest = { slot: s, px, py, palette };
@@ -247,10 +259,10 @@ function drawRegimeGrid(now) {
 
     const lines = [
       `${slot.is_golden ? '★ ' : ''}${slot.symbol} [${slot.bleeder_quarantined ? 'BLEEDER' : slot.stage}]`,
-      `Cell: ${slot.cell_micro.replace('CELL_', '')} · Basket: ${slot.basket || 'ALT'}`,
+      `Cell: ${slot.cell_micro.replace('CELL_', '')} · Compat Bots: ${(slot.compatible_bots || []).length}`,
       `x_t: ${parseFloat(slot.x_t || 0).toFixed(3)} · y_t: ${parseFloat(slot.y_t || 0).toFixed(3)} · EV: ${(parseFloat(slot.ev_net_pct || 0) * 100).toFixed(2)}%`,
-      `Edge WR: ${slot.edge_wr_pct}% (${slot.edge_trades || 0}t) · Mult: ${slot.edge_multiplier}x`,
-      `ALPHA: ${slot.alpha_action || '—'} (${(parseFloat(slot.alpha_value_pct || 0) * 100).toFixed(2)}%) · WinScore: ${slot.win_score}`,
+      `Shield: ${slot.toxic_verdict || 'CLEAN'} (${slot.p_toxic_pct || '0'}%) · WinScore: ${slot.win_score}`,
+      `Left-click: Focus · Right-click: Push to Bot`,
     ];
     const boxW = 248, boxH = 86;
     const bx = px + 14 + boxW > w - padR ? px - boxW - 14 : px + 14;
@@ -293,10 +305,12 @@ function renderSlotsTable(slots) {
   }
 
   tbody.innerHTML = filtered.slice(0, 60).map((s) => {
-    const rowCls = (s.bleeder_quarantined || s.toxic_hard_blocked)
+    const baseCls = (s.bleeder_quarantined || s.toxic_hard_blocked)
       ? 'row-bleeder'
       : (s.stage === 'EXECUTION_RING' ? 'row-ring' : '');
-    const symLbl = `${s.is_golden ? '<span class="c-amber">&#9733;</span> ' : ''}${s.rideable_wave ? '<span class="c-cyan">&#9889;</span>' : ''}<strong>${esc(s.symbol)}</strong>`;
+    const rowCls = `${baseCls}${selectedSymbol === s.symbol ? ' row-selected' : ''}`.trim();
+    const pinMark = (s.pinned_bots || []).length ? '<span title="Pinned to bot(s)">&#128204;</span> ' : '';
+    const symLbl = `${pinMark}${s.is_golden ? '<span class="c-amber">&#9733;</span> ' : ''}${s.rideable_wave ? '<span class="c-cyan">&#9889;</span>' : ''}<strong>${esc(s.symbol)}</strong>`;
     const wrLbl = s.edge_trades > 0 ? `${esc(s.edge_wr_pct)}% <span style="color:#8b9bb8">(${s.edge_trades})</span>` : '—';
     const pTox = parseFloat(s.p_toxic_pct || '0').toFixed(0);
     const tFlags = (s.toxic_flags || []).filter((fl) => fl !== 'RIDEABLE_WAVE');
@@ -312,11 +326,11 @@ function renderSlotsTable(slots) {
       ? `${esc(s.alpha_action.replace('ENTER_', ''))} ${(parseFloat(s.alpha_value_pct || 0) * 100).toFixed(1)}%`
       : '—';
     const ctrlHtml = s.bleeder_quarantined
-      ? `<button class="act-btn unban" onclick="symbolAction('${esc(s.symbol)}','UNBAN')">Unban</button>`
-      : `<button class="act-btn pin" onclick="symbolAction('${esc(s.symbol)}','PIN')">${s.manual_status === 'PINNED' ? 'Pinned' : 'Pin'}</button>`
-        + `<button class="act-btn ban" onclick="symbolAction('${esc(s.symbol)}','BAN')">Ban</button>`;
+      ? `<button class="act-btn unban" onclick="event.stopPropagation();symbolAction('${esc(s.symbol)}','UNBAN')">Unban</button>`
+      : `<button class="act-btn pin" onclick="event.stopPropagation();symbolAction('${esc(s.symbol)}','PIN')">${s.manual_status === 'PINNED' ? 'Pinned' : 'Pin'}</button>`
+        + `<button class="act-btn ban" onclick="event.stopPropagation();symbolAction('${esc(s.symbol)}','BAN')">Ban</button>`;
     return `
-      <tr class="${rowCls}">
+      <tr class="${rowCls}" data-symbol="${esc(s.symbol)}" title="Click to focus · Right-click to push to compatible bot">
         <td>${symLbl}</td>
         <td>${esc(s.stage)}</td>
         <td>${esc(s.cell_micro.replace('CELL_', ''))}</td>
@@ -332,6 +346,183 @@ function renderSlotsTable(slots) {
     `;
   }).join('');
 }
+
+function getSlotBySymbol(sym) {
+  if (!sym || !latestDarwinData) return null;
+  return (latestDarwinData.slots || []).find((s) => s.symbol === sym) || null;
+}
+
+function getCompatibleBotEntries(slot) {
+  if (!slot || !latestDarwinData) return [];
+  const allocs = latestDarwinData.fleet_allocations || {};
+  const compatIds = slot.compatible_bots || [];
+  const pinnedIds = new Set(slot.pinned_bots || []);
+  return compatIds
+    .map((bid) => allocs[bid])
+    .filter((b) => !!b && !b.air_gapped)
+    .map((b) => ({
+      bot_id: b.bot_id,
+      label: b.label,
+      plane: b.plane,
+      mode: b.mode,
+      isPinned: pinnedIds.has(b.bot_id),
+      alreadyAllocated: (b.symbols || []).includes(slot.symbol),
+    }));
+}
+
+function renderFocusBar() {
+  const bar = document.getElementById('asset-focus-bar');
+  if (!bar) return;
+  if (!selectedSymbol || !latestDarwinData) {
+    bar.classList.add('hidden');
+    return;
+  }
+  const slot = getSlotBySymbol(selectedSymbol);
+  if (!slot) {
+    bar.classList.add('hidden');
+    return;
+  }
+  const compat = getCompatibleBotEntries(slot);
+  const ttlOpts = [2, 4, 8].map((h) => `<option value="${h}" ${selectedTtlHours === h ? 'selected' : ''}>TTL ${h}h</option>`).join('');
+
+  let botBtnsHtml = '';
+  if (compat.length) {
+    botBtnsHtml = compat.map((b) => (
+      b.isPinned
+        ? `<button class="push-btn unpin" onclick="pushToBot('${esc(b.bot_id)}','${esc(slot.symbol)}','REMOVE')" title="Click to remove operator pin">&#128204; ${esc(b.label.split(' ')[0])} &times;</button>`
+        : `<button class="push-btn" onclick="pushToBot('${esc(b.bot_id)}','${esc(slot.symbol)}','PUSH')" title="Push ${esc(slot.symbol)} to ${esc(b.label)} (${esc(b.plane)} · ${esc(b.mode)})">+ ${esc(b.label.split(' ')[0])} ${esc(b.label.split(' ')[1] || '')}</button>`
+    )).join('');
+  } else {
+    const why = slot.toxic_hard_blocked
+      ? `Hard-blocked (${(slot.toxic_flags || []).join(', ')})`
+      : (slot.bleeder_quarantined
+          ? 'Bleeder quarantined (Unban first)'
+          : `No compatible bots (${slot.cell_micro.replace('CELL_', '')})`);
+    botBtnsHtml = `<span class="focus-none">${esc(why)}</span>`;
+  }
+
+  bar.innerHTML = `
+    <div class="focus-meta">
+      <span class="focus-sym">${slot.is_golden ? '<span class="c-amber">&#9733;</span> ' : ''}${slot.rideable_wave ? '<span class="c-cyan">&#9889;</span>' : ''}${esc(slot.symbol)}</span>
+      <span class="tag">${esc(slot.stage)}</span>
+      <span class="tag">Micro: ${esc(slot.cell_micro.replace('CELL_', ''))}</span>
+      <span class="tag">Macro: ${esc(slot.cell_macro.replace('CELL_', ''))}</span>
+      <span class="tag">Win: ${esc(slot.win_score)}</span>
+      <span class="tag">Shield: ${esc(slot.toxic_verdict || 'CLEAN')} ${parseFloat(slot.p_toxic_pct || '0').toFixed(0)}%</span>
+    </div>
+    <div class="focus-actions">
+      <select class="focus-ttl" onchange="setPushTtl(this.value)" title="Auto-expiry TTL for operator push">${ttlOpts}</select>
+      ${botBtnsHtml}
+      <button class="act-btn" onclick="clearFocus()" title="Clear focus">&times;</button>
+    </div>
+  `;
+  bar.classList.remove('hidden');
+}
+
+function hideContextMenu() {
+  const menu = document.getElementById('darwin-ctx-menu');
+  if (menu) menu.classList.add('hidden');
+}
+
+function openBotContextMenu(symbol, clientX, clientY) {
+  const menu = document.getElementById('darwin-ctx-menu');
+  if (!menu) return;
+  selectSymbol(symbol, false);
+  const slot = getSlotBySymbol(symbol);
+  if (!slot) {
+    hideContextMenu();
+    return;
+  }
+
+  const compat = getCompatibleBotEntries(slot);
+  const ttlOpts = [2, 4, 8].map((h) => `<option value="${h}" ${selectedTtlHours === h ? 'selected' : ''}>${h}h TTL</option>`).join('');
+
+  let itemsHtml = '';
+  if (compat.length) {
+    itemsHtml = `<div class="ctx-sec">Compatible Bots Only (${compat.length})</div>` + compat.map((b) => (
+      b.isPinned
+        ? `<button class="ctx-item pinned-item" onclick="pushToBot('${esc(b.bot_id)}','${esc(slot.symbol)}','REMOVE')"><span>&#128204; Unpin ${esc(b.label)}</span><span class="ctx-badge">REMOVE</span></button>`
+        : `<button class="ctx-item" onclick="pushToBot('${esc(b.bot_id)}','${esc(slot.symbol)}','PUSH')"><span>&rarr; Push to ${esc(b.label)}</span><span class="ctx-badge">${esc(b.plane)} &middot; ${esc(b.mode)}</span></button>`
+    )).join('');
+  } else {
+    const why = slot.toxic_hard_blocked
+      ? `Blocked by Toxicity Shield (${(slot.toxic_flags || []).join(', ') || 'HARD_BLOCK'}).`
+      : (slot.bleeder_quarantined
+          ? 'Quarantined bleeder — click Unban below before pushing.'
+          : `No compatible bots right now (Micro: ${slot.cell_micro.replace('CELL_', '')}, Macro: ${slot.cell_macro.replace('CELL_', '')}).`);
+    itemsHtml = `<div class="ctx-empty">${esc(why)}</div>`;
+  }
+
+  const quickCtrl = slot.bleeder_quarantined
+    ? `<button class="act-btn unban" onclick="hideContextMenu();symbolAction('${esc(slot.symbol)}','UNBAN')">Unban</button>`
+    : `<button class="act-btn ban" onclick="hideContextMenu();symbolAction('${esc(slot.symbol)}','BAN')">Ban</button>`;
+
+  menu.innerHTML = `
+    <div class="ctx-head">
+      <div class="ctx-title">
+        <span>${slot.is_golden ? '<span class="c-amber">&#9733;</span> ' : ''}${esc(slot.symbol)}</span>
+        <span class="sh-pill ${slot.toxic_hard_blocked ? 'block' : (slot.rideable_wave ? 'wave' : 'clean')}">${esc(slot.toxic_verdict || 'CLEAN')} ${parseFloat(slot.p_toxic_pct || '0').toFixed(0)}%</span>
+      </div>
+      <div class="ctx-sub">Micro: ${esc(slot.cell_micro.replace('CELL_', ''))} &middot; Macro: ${esc(slot.cell_macro.replace('CELL_', ''))} &middot; Win ${esc(slot.win_score)}</div>
+    </div>
+    ${itemsHtml}
+    <div class="ctx-foot">
+      <select class="focus-ttl" onchange="setPushTtl(this.value)">${ttlOpts}</select>
+      <div>${quickCtrl}</div>
+    </div>
+  `;
+
+  menu.classList.remove('hidden');
+  const mw = menu.offsetWidth || 265;
+  const mh = menu.offsetHeight || 240;
+  const left = Math.max(8, Math.min(window.innerWidth - mw - 10, clientX));
+  const top = Math.max(8, Math.min(window.innerHeight - mh - 10, clientY));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+window.selectSymbol = function (symbol, scrollTable = false) {
+  selectedSymbol = symbol ? String(symbol).toUpperCase() : null;
+  if (latestDarwinData) {
+    renderSlotsTable(latestDarwinData.slots || []);
+    renderFocusBar();
+    if (scrollTable && selectedSymbol) {
+      const tr = document.querySelector(`#slots-tbody tr[data-symbol="${selectedSymbol}"]`);
+      if (tr) tr.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+};
+
+window.clearFocus = function () {
+  selectedSymbol = null;
+  hideContextMenu();
+  renderFocusBar();
+  if (latestDarwinData) renderSlotsTable(latestDarwinData.slots || []);
+};
+
+window.setPushTtl = function (val) {
+  const n = parseFloat(val);
+  if (!Number.isNaN(n) && n >= 0.5 && n <= 24) selectedTtlHours = n;
+};
+
+window.hideContextMenu = hideContextMenu;
+window.openBotContextMenu = openBotContextMenu;
+
+window.pushToBot = async function (botId, symbol, action = 'PUSH') {
+  hideContextMenu();
+  const res = await fetch('/api/darwin/control/bot-push', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bot_id: botId, symbol, action, ttl_hours: selectedTtlHours }),
+  });
+  const d = await res.json();
+  document.getElementById('dw-toast').textContent = res.ok
+    ? (action === 'REMOVE'
+        ? `Removed ${d.symbol} pin from ${d.bot_id}.`
+        : `Pushed ${d.symbol} -> ${d.bot_id} (OPERATOR_PUSH · ${selectedTtlHours}h TTL).`)
+    : `Blocked: ${d.error}`;
+  await fetchDarwin();
+};
 
 function renderDarwin(data) {
   latestDarwinData = data;
@@ -372,9 +563,14 @@ function renderDarwin(data) {
 
   const gold = data.golden_assets || [];
   document.getElementById('wl-golden').textContent = `${gold.length}`;
-  document.getElementById('wl-golden-syms').textContent = gold.length
-    ? gold.slice(0, 5).map((g) => g.symbol.replace('USDT', '')).join(', ')
-    : 'No Golden Wave alerts yet';
+  const goldEl = document.getElementById('wl-golden-syms');
+  if (gold.length) {
+    goldEl.innerHTML = gold.slice(0, 6).map((g) => (
+      `<button class="gold-pill-btn" data-symbol="${esc(g.symbol)}" onclick="selectSymbol('${esc(g.symbol)}', true)" oncontextmenu="event.preventDefault();openBotContextMenu('${esc(g.symbol)}', event.clientX, event.clientY)">&#9733;${esc(g.symbol.replace('USDT', ''))}</button>`
+    )).join('');
+  } else {
+    goldEl.textContent = 'No Golden Wave alerts yet';
+  }
 
   const em = data.edge_memory || {};
   const ts = data.toxicity_shield || {};
@@ -412,7 +608,15 @@ function renderDarwin(data) {
     const chips = b.air_gapped
       ? `<span class="bot-sub">Read-only NEON telemetry fed to ALPHA; live AWS execution untouched.</span>`
       : ((b.allocated || []).length
-          ? b.allocated.map((a) => `<span class="sym-chip ${a.is_golden ? 'gold' : (a.rideable_wave ? 'wave' : '')}">${a.is_golden ? '★' : (a.rideable_wave ? '⚡' : '')}${esc(a.symbol.replace('USDT', ''))}</span>`).join('')
+          ? b.allocated.map((a) => {
+              const cls = a.pinned ? 'pinned' : (a.is_golden ? 'gold' : (a.rideable_wave ? 'wave' : ''));
+              const icon = a.pinned ? '&#128204;' : (a.is_golden ? '&#9733;' : (a.rideable_wave ? '&#9889;' : ''));
+              const ttlTip = a.pinned ? `Pinned (${a.pin_expires_in_min || '?'}m left)` : 'Click to focus · Right-click to push';
+              const xBtn = a.pinned
+                ? `<button class="chip-x" title="Unpin from ${esc(b.bot_id)}" onclick="event.stopPropagation();pushToBot('${esc(b.bot_id)}','${esc(a.symbol)}','REMOVE')">&times;</button>`
+                : '';
+              return `<span class="sym-chip ${cls}" title="${esc(ttlTip)}" onclick="selectSymbol('${esc(a.symbol)}', true)" oncontextmenu="event.preventDefault();openBotContextMenu('${esc(a.symbol)}', event.clientX, event.clientY)">${icon}${esc(a.symbol.replace('USDT', ''))}${xBtn}</span>`;
+            }).join('')
           : `<span class="bot-sub">Awaiting ${esc((b.cells || []).map((c) => c.replace('CELL_', '')).join('/'))} survivors</span>`);
     return `
       <div class="bot-row ${b.air_gapped ? 'isolated' : ''}">
@@ -427,6 +631,7 @@ function renderDarwin(data) {
   }).join('');
 
   renderSlotsTable(data.slots || []);
+  renderFocusBar();
 
   // Stream Guard & Proven Winners / Bleeders / Champions
   const sg = data.stream_guard || {};
@@ -516,13 +721,71 @@ document.getElementById('btn-calibrate-evo').addEventListener('click', async () 
   await fetchDarwin();
 });
 
+function findNearestRadarSymbol(clientX, clientY) {
+  const canvas = document.getElementById('regime-canvas');
+  if (!canvas) return null;
+  const r = canvas.getBoundingClientRect();
+  const mx = clientX - r.left;
+  const my = clientY - r.top;
+  let best = null;
+  let bestDist = 22;
+  radar.screenPos.forEach(({ px, py, slot }, sym) => {
+    const dist = Math.hypot(mx - px, my - py) - (slot.is_golden ? 4 : 0);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = sym;
+    }
+  });
+  return best;
+}
+
+const slotsTbody = document.getElementById('slots-tbody');
+if (slotsTbody) {
+  slotsTbody.addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    const tr = e.target.closest('tr[data-symbol]');
+    if (!tr) return;
+    hideContextMenu();
+    selectSymbol(tr.dataset.symbol, false);
+  });
+  slotsTbody.addEventListener('contextmenu', (e) => {
+    const tr = e.target.closest('tr[data-symbol]');
+    if (!tr) return;
+    e.preventDefault();
+    openBotContextMenu(tr.dataset.symbol, e.clientX, e.clientY);
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('darwin-ctx-menu');
+  if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) {
+    hideContextMenu();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') hideContextMenu();
+});
+
 const radarCanvas = document.getElementById('regime-canvas');
 if (radarCanvas) {
   radarCanvas.addEventListener('mousemove', (e) => {
     const r = radarCanvas.getBoundingClientRect();
     radar.hover = { mx: e.clientX - r.left, my: e.clientY - r.top };
+    const hit = findNearestRadarSymbol(e.clientX, e.clientY);
+    radarCanvas.style.cursor = hit ? 'pointer' : 'default';
   });
   radarCanvas.addEventListener('mouseleave', () => { radar.hover = null; });
+  radarCanvas.addEventListener('click', (e) => {
+    hideContextMenu();
+    const hit = findNearestRadarSymbol(e.clientX, e.clientY);
+    if (hit) selectSymbol(hit, true);
+  });
+  radarCanvas.addEventListener('contextmenu', (e) => {
+    const hit = findNearestRadarSymbol(e.clientX, e.clientY) || selectedSymbol;
+    if (!hit) return;
+    e.preventDefault();
+    openBotContextMenu(hit, e.clientX, e.clientY);
+  });
   new ResizeObserver(resizeRadarCanvas).observe(radarCanvas.parentElement);
   resizeRadarCanvas();
   requestAnimationFrame(animateRadar);

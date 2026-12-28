@@ -1021,17 +1021,85 @@ class DarwinLiveArenaDaemon:
             "ws_frames": [f.to_payload() for f in frames],
         }
 
+    @staticmethod
+    def _is_row_compatible_with_bot(row: Dict[str, Any], spec: Dict[str, Any]) -> Tuple[bool, str]:
+        """Single source of truth for habitat-strict bot compatibility (shared by UI menu & backend push gate)."""
+        if spec.get("air_gapped"):
+            return False, "BOT_AIR_GAPPED"
+        if row.get("toxic_hard_blocked"):
+            flags = ",".join(row.get("toxic_flags") or []) or "TOXIC_HARD_BLOCK"
+            return False, f"TOXIC_HARD_BLOCK:{flags}"
+        if row.get("bleeder_quarantined"):
+            return False, f"BLEEDER_QUARANTINED:{row.get('quarantine_reason') or 'CHRONIC_BLEEDER'}"
+        if row.get("stage") == AssetStage.COOLDOWN_BENCH.value:
+            return False, "ON_COOLDOWN_BENCH"
+        plane = spec["plane"]
+        cell_val = row["cell_macro"] if plane == "MACRO" else row["cell_micro"]
+        if cell_val == RegimeCell.CELL_C_TOXIC_CHOP.value:
+            return False, f"CELL_C_TOXIC_CHOP({plane})"
+        allowed_cells = set(spec["cells"])
+        if cell_val not in allowed_cells:
+            return False, f"HABITAT_MISMATCH:{cell_val}_NOT_IN_{','.join(spec['cells'])}"
+        # Mean-reversion range bots avoid falling-knife / wick-hunt waves; impulse/trend bots ride them
+        if spec["bot_id"] in ("BOT-07_HVN", "BOT-09_SIGMA"):
+            t_flags = set(row.get("toxic_flags") or [])
+            if "FAST_DUMP_RISK" in t_flags or "WICK_HUNT" in t_flags:
+                return False, "RANGE_BOT_VETO:FAST_DUMP_OR_WICK_HUNT"
+        return True, "COMPATIBLE"
+
+    def push_symbol_to_bot(self, bot_id: str, symbol: str, ttl_hours: float = 4.0) -> Dict[str, Any]:
+        """
+        Habitat-strict operator push (`OPERATOR_PUSH`) of an asset into a compatible bot with TTL auto-expiry.
+        Hard-rejects incompatible cells, CELL_C_TOXIC_CHOP, quarantined bleeders, and HARD_BLOCK toxic assets.
+        """
+        bid = str(bot_id or "").strip().upper()
+        sym = str(symbol or "").strip().upper()
+        spec = next((s for s in FLEET_BOT_SPECS if s["bot_id"] == bid), None)
+        if spec is None:
+            raise ValueError(f"Unknown bot_id: {bid}")
+
+        payload = self.build_dashboard_payload()
+        row = next((r for r in payload.get("slots", []) if r.get("symbol") == sym), None)
+        if row is None:
+            raise ValueError(f"Symbol {sym} is not currently tracked in Darwin Arena.")
+
+        ok, reason = self._is_row_compatible_with_bot(row, spec)
+        if not ok:
+            raise ValueError(f"{sym} is not compatible with {bid}: {reason}")
+
+        pin = self.edge_memory.set_bot_pin(bid, sym, ttl_hours=ttl_hours)
+        self.router.audit.emit(
+            "OPERATOR_BOT_PUSH",
+            {"bot_id": bid, "ttl_hours": pin["ttl_hours"], "cell": row["cell_macro"] if spec["plane"] == "MACRO" else row["cell_micro"]},
+            symbol=sym,
+        )
+        self.persist_snapshot()
+        return {"action": "PUSH", "bot_id": bid, "symbol": sym, "pin": pin}
+
+    def unpush_symbol_from_bot(self, bot_id: str, symbol: str) -> Dict[str, Any]:
+        """Removes a manual operator push pin from `(bot_id, symbol)`."""
+        bid = str(bot_id or "").strip().upper()
+        sym = str(symbol or "").strip().upper()
+        removed = self.edge_memory.remove_bot_pin(bid, sym)
+        if removed:
+            self.router.audit.emit("OPERATOR_BOT_UNPUSH", {"bot_id": bid}, symbol=sym)
+        self.persist_snapshot()
+        return {"action": "REMOVE", "bot_id": bid, "symbol": sym, "removed": removed}
+
     def _compute_fleet_allocations(self, slots_list: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
         """
         Sovereign 10-Bot Asset Allocation Engine:
-        - Ranks eligible non-quarantined symbols by `win_score` (Physics * EmpiricalEdge * AlphaValue).
-        - Enforces Zero-Cannibalization across bots sharing the same `exclusive_group`.
-        - Enforces Correlation Basket Cap (max 2 symbols per correlated basket per bot).
-        - Keeps BOT-05 NEON-5 and BOT-06 NEON-6 permanently AIR-GAPPED / READ-ONLY.
+        - Honors active, still-compatible TTL operator pushes (`OPERATOR_PUSH`) first; auto-ejects any pin
+          whose asset flips into HARD_BLOCK, bleeder quarantine, or incompatible habitat cells.
+        - Ranks eligible non-quarantined symbols by `win_score` with cross-bot anti-crowding diversity.
+        - Enforces Zero-Cannibalization across bots sharing the same `exclusive_group` & basket caps.
         """
         claimed_by_group: Dict[str, set] = {}
         global_assign_count: Dict[str, int] = {}
         allocations: Dict[str, Dict[str, Any]] = {}
+        rows_by_sym: Dict[str, Dict[str, Any]] = {r["symbol"]: r for r in slots_list}
+        now_ts = time.time()
+        all_active_pins = self.edge_memory.get_active_bot_pins(now_ts=now_ts)
 
         # Prefer Execution Ring & Active Arena first, then Warming-Up / Golden Watch as fallback preview
         stage_priority = {
@@ -1059,42 +1127,81 @@ class DarwinLiveArenaDaemon:
                 }
                 continue
 
-            allowed_cells = set(spec["cells"])
             plane = spec["plane"]
             max_slots = int(spec["max_slots"])
             excl_group = spec["exclusive_group"]
             group_claimed = claimed_by_group.setdefault(excl_group, set()) if excl_group else set()
             bot_mode = self.edge_memory.get_bot_mode(bot_id, default_mode=self.enforcement_mode)
 
-            # Filter eligible slots matching habitat cells & non-quarantined
+            chosen: List[Dict[str, Any]] = []
+            chosen_syms: set = set()
+            basket_counts: Dict[str, int] = {}
+
+            # 1. Honor active operator pushes (`OPERATOR_PUSH`) first — auto-eject if toxic/incompatible!
+            bot_pins = all_active_pins.get(bot_id) or {}
+            for p_sym, p_meta in list(bot_pins.items()):
+                row = rows_by_sym.get(p_sym)
+                if row is None:
+                    continue
+                ok_compat, eject_reason = self._is_row_compatible_with_bot(row, spec)
+                if not ok_compat:
+                    # Auto-eject dangerous or regime-broken pins immediately (no zombie pins!)
+                    if row.get("toxic_hard_blocked") or row.get("bleeder_quarantined"):
+                        self.edge_memory.remove_bot_pin(bot_id, p_sym)
+                        self.router.audit.emit(
+                            "OPERATOR_PIN_AUTO_EJECT",
+                            {"bot_id": bot_id, "reason": eject_reason},
+                            symbol=p_sym,
+                        )
+                    continue
+                if len(chosen) >= max_slots:
+                    break
+                bsk = row.get("basket", "ALT_TAIL")
+                rem_min = max(1, int((float(p_meta.get("expires_at_ts") or now_ts) - now_ts) / 60.0))
+                chosen.append({
+                    "symbol": p_sym,
+                    "stage": row["stage"],
+                    "cell": row["cell_macro"] if plane == "MACRO" else row["cell_micro"],
+                    "win_score": row["win_score"],
+                    "edge_wr_pct": row["edge_wr_pct"],
+                    "alpha_action": row["alpha_action"],
+                    "alpha_value_pct": row["alpha_value_pct"],
+                    "is_golden": row["is_golden"],
+                    "basket": bsk,
+                    "toxic_verdict": row.get("toxic_verdict", "CLEAN"),
+                    "p_toxic_pct": row.get("p_toxic_pct", "0.00"),
+                    "rideable_wave": bool(row.get("rideable_wave", False)),
+                    "source": "OPERATOR_PUSH",
+                    "pinned": True,
+                    "pin_expires_in_min": rem_min,
+                })
+                chosen_syms.add(p_sym)
+                basket_counts[bsk] = basket_counts.get(bsk, 0) + 1
+                global_assign_count[p_sym] = global_assign_count.get(p_sym, 0) + 1
+                if excl_group:
+                    group_claimed.add(p_sym)
+
+            # 2. Fill remaining slots autonomously via Darwin win_score + anti-crowding diversity
             cands: List[Tuple[int, int, Decimal, Dict[str, Any]]] = []
             blocked_bleeders = 0
             for row in slots_list:
-                cell_val = row["cell_macro"] if plane == "MACRO" else row["cell_micro"]
-                if cell_val not in allowed_cells:
-                    continue
-                if row["stage"] == AssetStage.COOLDOWN_BENCH.value:
+                if row["symbol"] in chosen_syms:
                     continue
                 if row.get("bleeder_quarantined") or row.get("toxic_hard_blocked"):
                     blocked_bleeders += 1
                     continue
-                # Mean-reversion range bots skip falling-knife / wick-hunt waves; impulse/trend bots RIDE them!
-                if bot_id in ("BOT-07_HVN", "BOT-09_SIGMA"):
-                    t_flags = set(row.get("toxic_flags") or [])
-                    if "FAST_DUMP_RISK" in t_flags or "WICK_HUNT" in t_flags:
-                        continue
+                ok_compat, _ = self._is_row_compatible_with_bot(row, spec)
+                if not ok_compat:
+                    continue
                 pri = stage_priority.get(row["stage"], 0)
                 if pri == 0 and not row.get("is_golden"):
                     continue
-                # Anti-crowding diversity rank: prefer symbols not yet assigned to other bots first
                 prior_uses = global_assign_count.get(row["symbol"], 0)
                 freshness_tier = 2 if prior_uses == 0 else (1 if prior_uses == 1 else 0)
                 cands.append((freshness_tier, pri, _safe_dec(row.get("win_score"), "0"), row))
 
             cands.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
 
-            chosen: List[Dict[str, Any]] = []
-            basket_counts: Dict[str, int] = {}
             for _fresh, _pri, _w_score, row in cands:
                 if len(chosen) >= max_slots:
                     break
@@ -1102,7 +1209,6 @@ class DarwinLiveArenaDaemon:
                 if excl_group and sym in group_claimed:
                     continue
                 bsk = row.get("basket", "ALT_TAIL")
-                # Max 2 per correlated thematic basket; up to 4 uncorrelated ALT_TAIL symbols per bot
                 bsk_cap = 4 if bsk == "ALT_TAIL" else 2
                 if basket_counts.get(bsk, 0) >= bsk_cap:
                     continue
@@ -1119,6 +1225,8 @@ class DarwinLiveArenaDaemon:
                     "toxic_verdict": row.get("toxic_verdict", "CLEAN"),
                     "p_toxic_pct": row.get("p_toxic_pct", "0.00"),
                     "rideable_wave": bool(row.get("rideable_wave", False)),
+                    "source": "DARWIN_AUTO",
+                    "pinned": False,
                 })
                 basket_counts[bsk] = basket_counts.get(bsk, 0) + 1
                 global_assign_count[sym] = global_assign_count.get(sym, 0) + 1
@@ -1362,6 +1470,19 @@ class DarwinLiveArenaDaemon:
 
             slots_list.sort(key=lambda r: Decimal(r["win_score"]), reverse=True)
             fleet_allocations = self._compute_fleet_allocations(slots_list)
+
+            # Attach habitat-strict compatible_bots & active operator pinned_bots to every slot
+            active_pins_map = self.edge_memory.get_active_bot_pins()
+            for row in slots_list:
+                sym_r = row["symbol"]
+                row["compatible_bots"] = [
+                    spec["bot_id"]
+                    for spec in FLEET_BOT_SPECS
+                    if self._is_row_compatible_with_bot(row, spec)[0]
+                ]
+                row["pinned_bots"] = [
+                    bid for bid, smap in active_pins_map.items() if sym_r in smap
+                ]
 
             champions = {}
             for (bot, cell), nslot in self.router.archive._slots.items():

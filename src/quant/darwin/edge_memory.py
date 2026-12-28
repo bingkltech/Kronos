@@ -134,6 +134,8 @@ class DarwinEmpiricalEdgeMemory:
         self.banned_symbols: Set[str] = set()
         self.unbanned_symbols: Set[str] = set()
         self.per_bot_modes: Dict[str, str] = {}
+        # Per-bot operator-pushed asset pins with TTL: {bot_id: {symbol: {"pinned_at_utc", "expires_at_ts", "ttl_hours", "source"}}}
+        self.bot_pins: Dict[str, Dict[str, Dict[str, Any]]] = {}
         self._load_controls()
 
     # ------------------------------------------------------------------
@@ -153,6 +155,23 @@ class DarwinEmpiricalEdgeMemory:
                 for k, v in (raw.get("per_bot_modes") or {}).items()
                 if str(v).upper() in ("ENFORCE", "ADVISORY")
             }
+            raw_bp = raw.get("bot_pins") or {}
+            loaded_bp: Dict[str, Dict[str, Dict[str, Any]]] = {}
+            now_ts = time.time()
+            for bid, sym_map in raw_bp.items():
+                if not isinstance(sym_map, dict):
+                    continue
+                b_u = str(bid).upper()
+                kept: Dict[str, Dict[str, Any]] = {}
+                for sym, meta in sym_map.items():
+                    if not isinstance(meta, dict):
+                        continue
+                    exp = float(meta.get("expires_at_ts") or 0.0)
+                    if exp > now_ts:
+                        kept[str(sym).upper()] = dict(meta)
+                if kept:
+                    loaded_bp[b_u] = kept
+            self.bot_pins = loaded_bp
         except Exception as exc:
             logger.debug("Darwin controls load notice: %s", exc)
 
@@ -167,6 +186,7 @@ class DarwinEmpiricalEdgeMemory:
                 "banned_symbols": sorted(self.banned_symbols),
                 "unbanned_symbols": sorted(self.unbanned_symbols),
                 "per_bot_modes": dict(sorted(self.per_bot_modes.items())),
+                "bot_pins": {k: dict(sorted(v.items())) for k, v in sorted(self.bot_pins.items()) if v},
             }
             tmp = f"{self.controls_path}.{os.getpid()}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -212,10 +232,63 @@ class DarwinEmpiricalEdgeMemory:
 
     def get_bot_mode(self, bot_key: str, default_mode: str = "ADVISORY") -> str:
         bk = str(bot_key or "").strip().upper()
-        if "NEON" in bk:
-            return "ADVISORY"
         with self._lock:
             return self.per_bot_modes.get(bk, default_mode.upper())
+
+    def set_bot_pin(self, bot_id: str, symbol: str, ttl_hours: float = 4.0) -> Dict[str, Any]:
+        """Persist a TTL-bounded operator push (`OPERATOR_PUSH`) for one `(bot_id, symbol)` pair."""
+        bid = str(bot_id or "").strip().upper()
+        sym = str(symbol or "").strip().upper()
+        ttl = max(0.5, min(24.0, float(ttl_hours)))
+        if not bid or not sym:
+            raise ValueError("bot_id and symbol are required.")
+        now_ts = time.time()
+        entry = {
+            "symbol": sym,
+            "bot_id": bid,
+            "source": "OPERATOR_PUSH",
+            "ttl_hours": ttl,
+            "pinned_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "expires_at_ts": now_ts + (ttl * 3600.0),
+        }
+        with self._lock:
+            self.bot_pins.setdefault(bid, {})[sym] = entry
+            self._save_controls()
+        return dict(entry)
+
+    def remove_bot_pin(self, bot_id: str, symbol: str) -> bool:
+        """Remove an operator push pin for `(bot_id, symbol)`."""
+        bid = str(bot_id or "").strip().upper()
+        sym = str(symbol or "").strip().upper()
+        removed = False
+        with self._lock:
+            if bid in self.bot_pins and sym in self.bot_pins[bid]:
+                del self.bot_pins[bid][sym]
+                if not self.bot_pins[bid]:
+                    del self.bot_pins[bid]
+                removed = True
+                self._save_controls()
+        return removed
+
+    def get_active_bot_pins(self, bot_id: Optional[str] = None, now_ts: Optional[float] = None) -> Dict[str, Any]:
+        """Returns non-expired operator push pins (pruning any expired TTL pins automatically)."""
+        ts = now_ts if now_ts is not None else time.time()
+        pruned = False
+        with self._lock:
+            for bid in list(self.bot_pins.keys()):
+                sym_map = self.bot_pins[bid]
+                for sym in list(sym_map.keys()):
+                    if float(sym_map[sym].get("expires_at_ts") or 0.0) <= ts:
+                        del sym_map[sym]
+                        pruned = True
+                if not sym_map:
+                    del self.bot_pins[bid]
+                    pruned = True
+            if pruned:
+                self._save_controls()
+            if bot_id is not None:
+                return dict(self.bot_pins.get(str(bot_id).strip().upper(), {}))
+            return {k: dict(v) for k, v in self.bot_pins.items()}
 
     # ------------------------------------------------------------------
     # Read-Only Fleet Ledger Hydration
