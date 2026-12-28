@@ -98,7 +98,24 @@ Accessible at **`/bot03`**, via **AI & Bots → BOT-03 Macro V2**, or clicking *
 
 ---
 
-## 5. Verification Commands
+## 5. File Structure & Module Map
+
+```text
+BOT-03 · MACRO V2
+├── Core Quant Engine      src/quant/macro_v2_regime.py (MacroV2RegimeEvaluator · 8-Gate 1H Squeeze/Carry/ACR)
+├── Consultant & Darwin    src/quant/advisory_consultant.py · src/quant/darwin/live_arena_daemon.py (ingest_golden_assets)
+├── WebUI Blueprint & API  webui/bot03_blueprint.py (/api/bot03/* · 24/7 Bot03MacroV2Runner · Golden → Darwin)
+├── Frontend Dashboard     webui/static/js/bot03_dash.js · webui/templates/index.html (#view-bot03 · /bot03)
+├── Persistent State       data/bot03_macro_v2/bot_state.json · data/unified_trades_ledger.jsonl
+├── Truth-Grade Benchmark  scripts/backtest_bot03_macro.py (180d Multi-Cycle & 60d 27-Alt Walk-Forward)
+└── Verification Tests     tests/test_bot03_macro_v2.py · tests/test_advisory_consultant.py · tests/test_darwin_engine.py
+```
+
+* **Quartet Orthogonality:** `0.0%` trade overlap vs. [BOT-01 LIGHTNING V2](file:///f:/012D_TRADE/Kronos/docs/BOT01_LIGHTNING_V2_BLUEPRINT.md) & [BOT-02 TIGER V3](file:///f:/012D_TRADE/Kronos/docs/BOT02_TIGER_V3_BLUEPRINT.md), and `92.3%` orthogonal vs. [BOT-04 STORM V2](file:///f:/012D_TRADE/Kronos/docs/BOT04_STORM_V2_BLUEPRINT.md).
+
+---
+
+## 6. Verification Commands
 
 ```powershell
 python -m pytest tests/test_smoke.py tests/test_bot03_macro_v2.py tests/test_advisory_consultant.py tests/test_darwin_engine.py -q

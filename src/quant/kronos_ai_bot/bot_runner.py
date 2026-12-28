@@ -531,6 +531,10 @@ class PureKronosBotRunner:
     def _forecast_refresh_seconds(self) -> int:
         return max(300, int(getattr(self.cfg, "forecast_refresh_sec", 900) or 900))
 
+    def _scan_offset_seconds(self) -> int:
+        """Per-bot phase offset (seconds) so independent bots never contend on CPU at the same instant."""
+        return max(0, int(getattr(self, "scan_offset_sec", 0) or 0))
+
     def _hourly_loop(self) -> None:
         last_refresh_bucket = -1
         last_mark_poll = 0.0
@@ -543,8 +547,9 @@ class PureKronosBotRunner:
                     self._poll_live_marks_for_active_positions()
 
                 refresh_sec = self._forecast_refresh_seconds()
-                refresh_bucket = int(now_ts) // refresh_sec
-                sec_into_bucket = int(now_ts) % refresh_sec
+                offset_ts = now_ts - self._scan_offset_seconds()
+                refresh_bucket = int(offset_ts) // refresh_sec
+                sec_into_bucket = int(offset_ts) % refresh_sec
                 # Always-on forecast refresh every 15m (decoupled from auto_trade!):
                 # auto_trade only gates order placement, never blinds the forecaster.
                 if (

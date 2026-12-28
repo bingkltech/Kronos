@@ -1,0 +1,20 @@
+[Unit]
+Description=Kronos Headless AWS Executioner (Zero-Neon, Autonomous Risk & Execution)
+After=network.target
+
+[Service]
+Type=simple
+User=ec2-user
+WorkingDirectory=/home/ec2-user/kronos-bot
+EnvironmentFile=-/home/ec2-user/kronos-bot/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=KRONOS_INSTANCE_TAG=AWS
+Environment=KRONOS_EXECUTIONER_PORT=7070
+ExecStart=/home/ec2-user/kronos-bot/venv/bin/python -m src.quant.aws_executioner
+Restart=always
+RestartSec=3
+StandardOutput=append:/home/ec2-user/kronos-bot/logs/kronos_executioner.log
+StandardError=append:/home/ec2-user/kronos-bot/logs/kronos_executioner.log
+
+[Install]
+WantedBy=multi-user.target

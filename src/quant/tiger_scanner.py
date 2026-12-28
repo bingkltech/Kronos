@@ -256,40 +256,42 @@ class TigerUniverseScanner:
                 elapsed = now - self.slot_entry_ts[sym]
                 cand.elapsed_seconds = elapsed
 
-                # Measure tick velocity and micro-orderflow pulse
-                tick_velocity = 10.0
+                # Measure real tick velocity and micro-orderflow pulse (fixing phantom attribute bug)
+                tick_velocity = 0.0
                 has_setup = False
                 if ws_manager:
                     try:
                         tracker = ws_manager.get_tracker(sym)
                         if tracker:
-                            current_ticks = getattr(tracker, "total_ticks_received", len(getattr(tracker, "trades_window", [])))
+                            current_ticks = getattr(tracker, "total_ticks_received", len(getattr(tracker, "trades", ())))
                             last_t, last_cnt = self.last_tick_snapshot.get(sym, (now - 1.0, current_ticks))
                             dt = max(0.5, now - last_t)
                             tick_velocity = max(0.0, float(current_ticks - last_cnt) / dt)
                             self.last_tick_snapshot[sym] = (now, current_ticks)
 
-                            # Check for active absorption wicks or CVD surge
-                            if getattr(tracker, "last_wick_ratio", Decimal("0")) >= Decimal("0.40"):
+                            # Check for active absorption wicks, rolling OFI, or CVD surge
+                            if getattr(tracker, "last_wick_ratio", Decimal("0")) >= Decimal("0.20"):
                                 has_setup = True
                             _, cvd_z = tracker.compute_cvd_metrics(window_seconds=60)
-                            if abs(cvd_z) >= Decimal("1.5"):
+                            if abs(cvd_z) >= Decimal("1.2"):
+                                has_setup = True
+                            if abs(tracker.compute_rolling_ofi(window_seconds=15)) >= Decimal("0.25"):
                                 has_setup = True
                     except Exception:
                         pass
 
-                # Stagnation Decay Ladder
+                # Hysteretic Stagnation Decay Ladder (prevents destructive WS reconnect storms!)
+                # Gives each isolated prey a full 15m structural window before evicting dead coins.
                 decay_factor = Decimal("1.00")
                 status = "ACTIVE"
-                if elapsed > 180.0 and not has_setup:
-                    # > 3 minutes with zero climax formation -> EVICT
+                if elapsed > 900.0 and tick_velocity < 0.2 and not has_setup:
                     decay_factor = Decimal("0.30")
                     status = "EVICT_EXPIRED"
-                elif elapsed > 120.0 and tick_velocity < 6.0 and not has_setup:
-                    decay_factor = Decimal("0.55")
+                elif elapsed > 600.0 and tick_velocity < 0.5 and not has_setup:
+                    decay_factor = Decimal("0.65")
                     status = "STAGNANT_DECAY"
-                elif elapsed > 60.0 and tick_velocity < 4.0:
-                    decay_factor = Decimal("0.80")
+                elif elapsed > 300.0 and tick_velocity < 0.5 and not has_setup:
+                    decay_factor = Decimal("0.85")
                     status = "MOMENTUM_STALL"
 
                 cand.dynamic_strength = (cand.volatility_score * decay_factor).quantize(Decimal("0.0001"))
@@ -297,12 +299,11 @@ class TigerUniverseScanner:
                 peak = self.peak_strength.get(sym, cand.volatility_score)
                 cand.retention_ratio = (cand.dynamic_strength / peak).quantize(Decimal("0.01")) if peak > Decimal("0") else Decimal("1.00")
 
-                # If status is EVICT_EXPIRED or severe decay with dead velocity, evict immediately
-                if status == "EVICT_EXPIRED" or (decay_factor <= Decimal("0.55") and tick_velocity < 5.0):
+                if status == "EVICT_EXPIRED":
                     evicted_incumbents.add(sym)
                     self.stagnant_cooldowns[sym] = now + 300.0  # 5-minute timeout
                     logger.info(
-                        "[TIGER EVICTION] %s evicted for lowering strength (Elapsed: %.0fs, Ticks: %.1f/s, Decay: %s). 5m timeout armed.",
+                        "[TIGER EVICTION] %s evicted for sustained dead flow (Elapsed: %.0fs, Ticks: %.1f/s, Decay: %s). 5m timeout armed.",
                         sym, elapsed, tick_velocity, decay_factor
                     )
             else:

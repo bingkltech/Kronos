@@ -118,10 +118,13 @@ class SymbolOrderflowTracker:
         self.last_depth: Optional[DepthSnapshot] = None
         self.prev_depth: Optional[DepthSnapshot] = None
         self.last_ofi: Decimal = Decimal("0")
+        self.ofi_history: Deque[Tuple[int, Decimal]] = deque(maxlen=300)
         self.oi_history: Deque[OpenInterestSnapshot] = deque(maxlen=100)
         self.top_bids: List[Tuple[Decimal, Decimal]] = []
         self.top_asks: List[Tuple[Decimal, Decimal]] = []
         self.last_depth_ms: int = 0
+        self.total_ticks_received: int = 0
+        self.last_wick_ratio: Decimal = Decimal("0")
 
     def process_open_interest(self, open_interest: Decimal, timestamp_ms: int) -> None:
         """Ingest Open Interest data point from Binance Futures REST API."""
@@ -175,6 +178,7 @@ class SymbolOrderflowTracker:
             timestamp_ms=timestamp_ms
         )
         self.trades.append(event)
+        self.total_ticks_received += 1
 
     def process_depth_update(
         self,
@@ -234,9 +238,24 @@ class SymbolOrderflowTracker:
                 normalized_ofi = raw_ofi / total_depth
                 # Clamp OFI to [-1.0, 1.0]
                 self.last_ofi = max(Decimal("-1.0"), min(Decimal("1.0"), normalized_ofi))
+                self.ofi_history.append((timestamp_ms, self.last_ofi))
 
         self.last_depth = new_depth
         return self.last_ofi
+
+    def compute_rolling_ofi(self, window_seconds: int = 15) -> Decimal:
+        """
+        Computes exponentially-smoothed / mean Cont-Kukanov-Stoikov OFI over a rolling
+        multi-second window, eliminating single-100ms depth cancel flicker.
+        """
+        if not self.ofi_history:
+            return self.last_ofi
+        latest_ms = self.ofi_history[-1][0]
+        cutoff_ms = latest_ms - (window_seconds * 1000)
+        vals = [val for ts, val in self.ofi_history if ts >= cutoff_ms]
+        if not vals:
+            return self.last_ofi
+        return (sum(vals) / Decimal(str(len(vals)))).quantize(Decimal("0.0001"))
 
     def get_order_book_microstructure(self) -> Optional[OrderBookMicrostructure]:
         """

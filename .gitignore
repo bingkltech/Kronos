@@ -106,3 +106,6 @@ node_modules/
 *.tsbuildinfo
 .aistudio/
 
+
+notebooklm_export/
+.agent/HANDOFF.md

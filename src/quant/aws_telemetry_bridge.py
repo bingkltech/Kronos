@@ -194,22 +194,41 @@ class AWSTelemetryBridge:
                         reg_file = os.path.join(project_root, "data", "bot_positions_registry.json")
                         _atomic_json_dump(reg_file, {"positions": pos_map, "orders": {}})
 
-                    # 2. Fetch tiger radar
+                    # 2. Fetch tiger radar (freshness-guarded: NEVER clobber fresher local PC paper radar with stale AWS data!)
                     radar_data = self.fetch_remote_json("/api/tiger/radar")
                     if radar_data and radar_data.get("success"):
-                        self._cached_tiger_radar = radar_data.get("radar", {})
-                        # Also sync to local data/tiger_radar.json for offline resilience
+                        remote_radar = radar_data.get("radar", {})
+                        self._cached_tiger_radar = remote_radar
                         project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
                         local_rf = os.path.join(project_root, "data", "tiger_radar.json")
-                        _atomic_json_dump(local_rf, self._cached_tiger_radar)
+                        should_sync_radar = False
+                        try:
+                            rem_ts_s = remote_radar.get("updated_at_utc")
+                            rem_dt = datetime.datetime.fromisoformat(rem_ts_s.replace("Z", "+00:00")) if rem_ts_s else None
+                            if rem_dt is not None:
+                                if rem_dt.tzinfo is None:
+                                    rem_dt = rem_dt.replace(tzinfo=datetime.timezone.utc)
+                                age_sec = (datetime.datetime.now(datetime.timezone.utc) - rem_dt).total_seconds()
+                                if age_sec <= 900:
+                                    local_dt = None
+                                    if os.path.exists(local_rf):
+                                        with open(local_rf, "r", encoding="utf-8") as lf:
+                                            loc_s = json.load(lf).get("updated_at_utc")
+                                            if loc_s:
+                                                local_dt = datetime.datetime.fromisoformat(loc_s.replace("Z", "+00:00"))
+                                                if local_dt.tzinfo is None:
+                                                    local_dt = local_dt.replace(tzinfo=datetime.timezone.utc)
+                                    if local_dt is None or rem_dt > local_dt:
+                                        should_sync_radar = True
+                        except Exception:
+                            should_sync_radar = False
+                        if should_sync_radar:
+                            _atomic_json_dump(local_rf, remote_radar)
 
-                    # 3. Fetch tiger state and sync to local data/tiger_state.json
+                    # 3. Fetch tiger state (only cache in memory; NEVER overwrite active local PC paper tiger_state.json!)
                     state_data = self.fetch_remote_json("/api/tiger/state")
                     if state_data and state_data.get("success"):
                         self._cached_tiger_state = state_data.get("state", {})
-                        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-                        local_sf = os.path.join(project_root, "data", "tiger_state.json")
-                        _atomic_json_dump(local_sf, self._cached_tiger_state)
 
                     # 4. Fetch live trades for local cache
                     trades_data = self.fetch_remote_json("/api/live/trades?limit=50")

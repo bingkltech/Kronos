@@ -38,6 +38,7 @@ from src.quant.tiger_orderflow import (
     DepthSnapshot,
     AbsorptionSignal,
 )
+from src.quant.tiger_v3_sweep import TigerV3SweepEvaluator, TigerV3Candidate
 from src.quant.tiger_scalper import (
     TigerExecutionEngine,
     PendingTigerSignal,
@@ -58,6 +59,7 @@ from src.quant.capital_recycler import (
 from src.quant.execution_realism import (
     DEFAULT_FRICTION_CONFIG,
     TickQuote,
+    compute_dynamic_slippage_pct,
     evaluate_causal_breakout_entry,
     evaluate_pessimistic_bracket_exit,
     evaluate_market_flatten_exit,
@@ -91,6 +93,67 @@ def fetch_live_binance_tickers() -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
 
 
 _KLINE_CACHE: Dict[str, Tuple[float, List[List[Any]]]] = {}
+_KLINE_15M_CACHE: Dict[str, Tuple[float, List[List[Any]]]] = {}
+
+
+def fetch_symbol_15m_klines(symbol: str, limit: int = 220, max_age_seconds: float = 90.0) -> List[List[Any]]:
+    """Fetches confirmed 15m klines (with taker_buy_volume k[9]) via shared fleet cache."""
+    now = time.time()
+    if symbol in _KLINE_15M_CACHE:
+        cached_ts, cached_data = _KLINE_15M_CACHE[symbol]
+        if (now - cached_ts) < max_age_seconds and len(cached_data) >= limit:
+            return cached_data
+    try:
+        from src.quant.shared_market_cache import get_shared_klines
+        data = get_shared_klines(symbol, interval="15m", limit=limit, ttl_seconds=int(max_age_seconds), timeout=8)
+        if data:
+            _KLINE_15M_CACHE[symbol] = (now, data)
+            return data
+        return _KLINE_15M_CACHE[symbol][1] if symbol in _KLINE_15M_CACHE else []
+    except Exception as e:
+        logger.warning(f"[15M KLINES ERROR] Failed to fetch 15m klines for {symbol}: {e}")
+        return _KLINE_15M_CACHE[symbol][1] if symbol in _KLINE_15M_CACHE else []
+
+
+def _record_unified_ledger_trade(
+    trade_id: str,
+    symbol: str,
+    side: str,
+    entry_price: Decimal,
+    exit_price: Decimal,
+    notional_usd: Decimal,
+    net_pnl_usd: Decimal,
+    net_pnl_pct: Decimal,
+    is_win: bool,
+    exit_reason: str,
+    created_at_utc: str,
+    closed_at_utc: str,
+    is_paper: bool,
+) -> None:
+    """Emit closed BOT-02 TIGER V3 trades to unified_trades_ledger.jsonl for Swarm Deck & APHA visibility."""
+    try:
+        jsonl_path = os.path.join(PROJECT_ROOT, "data", "unified_trades_ledger.jsonl")
+        rec = {
+            "trade_id": trade_id,
+            "bot_id": "STALKING_TIGER",
+            "strategy": "BOT-02 TIGER V3",
+            "symbol": symbol,
+            "side": side,
+            "mode": "PAPER" if is_paper else "LIVE",
+            "entry_price": str(entry_price),
+            "exit_price": str(exit_price),
+            "notional_usd": str(notional_usd),
+            "net_pnl_usd": str(net_pnl_usd.quantize(Decimal("0.01"))),
+            "net_pnl_pct": str((net_pnl_pct * Decimal("100")).quantize(Decimal("0.01"))),
+            "is_win": bool(is_win),
+            "exit_reason": exit_reason,
+            "opened_at_utc": created_at_utc,
+            "closed_at_utc": closed_at_utc,
+        }
+        with open(jsonl_path, "a", encoding="utf-8") as uf:
+            uf.write(json.dumps(rec) + "\n")
+    except Exception as e:
+        logger.debug(f"[UNIFIED LEDGER NOTICE] {e}")
 
 
 def fetch_symbol_recent_klines(symbol: str, limit: int = 30, max_age_seconds: float = 25.0) -> List[List[Any]]:
@@ -235,6 +298,7 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
         darwin_router=darwin_snapshot_router,
     )
     engine = TigerExecutionEngine(config=cfg)
+    v3_evaluator = TigerV3SweepEvaluator(config=cfg.v3_sweep)
     learning = TigerLearningEngine()
     capital_recycler = CapitalRecycler()
     vp_cache = DailyVolumeProfileCache()
@@ -293,9 +357,7 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
         f"({_t_align.mapped_count}/{_t_align.total_lessons_in_db} lessons)"
     )
     tiger_risk_engine = RiskEngine(config=tiger_risk_cfg)
-    tiger_equity_usd = Decimal("200.00")
-    tiger_peak_equity_usd = tiger_equity_usd
-    tiger_intraday_start_usd = tiger_equity_usd
+    # Preserve real live wallet equity loaded above (fixing V2 overwrite-to-$200 bug!)
     tiger_equity_day = datetime.datetime.now(datetime.timezone.utc).date()
 
     iteration = 0
@@ -303,6 +365,8 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
     last_hygiene_ts = time.time()
     last_oi_poll_ts = 0.0
     pos_last_tick_ts_ms: Dict[str, int] = {}
+    pos_last_ratchet_bar_ms: Dict[str, int] = {}
+    v3_last_evaluated_bar_ms: Dict[str, int] = {}
     symbol_adv_map: Dict[str, Decimal] = {}
 
     try:
@@ -321,13 +385,16 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                 except Exception as he:
                     logger.warning(f"[AUTONOMOUS HYGIENE FAILED] {he}")
 
-            # 1. Dynamic Adaptation & Exclusion Registry
+            # 1. Dynamic Adaptation & Exclusion Registry (with Lesson #10 Deadlock Floor!)
             active_rules = learning.load_distilled_rules()
             quarantined_symbols = (set(active_rules.quarantined_symbols) if active_rules else set()) | capital_recycler.get_active_quarantined_symbols(now_utc)
             active_min_wick = active_rules.calibrated_min_wick_ratio if active_rules else cfg.orderflow.absorption_wick_min_ratio
             active_min_cvd_z = active_rules.calibrated_min_cvd_zscore if active_rules else cfg.orderflow.cvd_divergence_sigma
-            active_slow_tp = active_rules.calibrated_slow_tp_pct if active_rules else cfg.brackets.slow_vol_tp_price_pct
-            active_slow_sl = active_rules.calibrated_slow_sl_pct if active_rules else cfg.brackets.slow_vol_sl_price_pct
+            raw_slow_tp = active_rules.calibrated_slow_tp_pct if active_rules else cfg.brackets.slow_vol_tp_price_pct
+            raw_slow_sl = active_rules.calibrated_slow_sl_pct if active_rules else cfg.brackets.slow_vol_sl_price_pct
+            # Algebraic Lesson #10 floor: never let stale distilled rules shrink brackets into OMS_NET_RR_BELOW_MIN_L10 deadlock!
+            active_slow_sl = max(raw_slow_sl, cfg.v3_sweep.min_sl_pct)
+            active_slow_tp = max(raw_slow_tp, active_slow_sl * Decimal("1.80"))
 
             # Exclude symbols that already have active positions, pending orders, cooldowns, or are quarantined
             engine.cleanup_expired_cooldowns(now_utc)
@@ -464,7 +531,43 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                 })
 
                 # 3.3 Dynamic Breakeven Ratchet Reflex (only if bracket wasn't already hit)
-                if not bracket_res.triggered and eval_res.should_ratchet and not pos.is_breakeven_ratcheted:
+                is_v3_pos = (getattr(pos, "strategy_mode", "V2_LEGACY") == "V3_CVD_SWEEP")
+                if is_v3_pos:
+                    # V3 Causal End-of-15m-Bar +1.1R Profit Cushion & 1.6x ATR Runner Ratchet
+                    if not bracket_res.triggered:
+                        k15_pos = fetch_symbol_15m_klines(pos.symbol, limit=30, max_age_seconds=45.0)
+                        if len(k15_pos) >= 16:
+                            closed_15m = k15_pos[-2]
+                            closed_ot = int(closed_15m[0])
+                            if closed_ot > pos_last_ratchet_bar_ms.get(pos_id, 0):
+                                pos_last_ratchet_bar_ms[pos_id] = closed_ot
+                                c15 = Decimal(str(closed_15m[4]))
+                                # Compute 15m ATR14 on closed bars [-16:-1]
+                                trs15 = []
+                                for j in range(len(k15_pos) - 15, len(k15_pos) - 1):
+                                    hi_j = Decimal(str(k15_pos[j][2]))
+                                    lo_j = Decimal(str(k15_pos[j][3]))
+                                    pc_j = Decimal(str(k15_pos[j - 1][4]))
+                                    trs15.append(max(hi_j - lo_j, abs(hi_j - pc_j), abs(lo_j - pc_j)))
+                                atr15 = (sum(trs15, Decimal("0")) / Decimal("14")) if len(trs15) == 14 else Decimal("0")
+                                init_dist = pos.initial_stop_dist if pos.initial_stop_dist > Decimal("0") else abs(pos.entry_price - pos.stop_loss)
+                                peak_fav = pos.highest_favorable_price or c15
+                                new_v3_sl = v3_evaluator.evaluate_ratchet(
+                                    side=pos.side,
+                                    entry_price=pos.entry_price,
+                                    current_sl=pos.stop_loss,
+                                    initial_stop_dist=init_dist,
+                                    peak_favorable=peak_fav,
+                                    closed_price=c15,
+                                    atr_14=atr15,
+                                )
+                                if new_v3_sl is not None:
+                                    engine.ratchet_to_breakeven(pos_id, new_sl=new_v3_sl)
+                                    logger.info(
+                                        f"[TIGER V3 RATCHET] {pos.symbol} SL ratcheted -> {new_v3_sl:.6f} "
+                                        f"(+1.1R BE + 1.6x ATR15m trail)"
+                                    )
+                elif not bracket_res.triggered and eval_res.should_ratchet and not pos.is_breakeven_ratcheted:
                     capital_recycler.execute_ratchet(pos, eval_res)
                     engine.ratchet_to_breakeven(pos_id, new_sl=eval_res.recommended_new_sl)
                     logger.info(
@@ -477,6 +580,11 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                 reason = None
                 actual_exit_price = current_price
                 exit_fee_pct = DEFAULT_FRICTION_CONFIG.taker_fee_pct
+                recycler_forces_exit = (
+                    (eval_res.decision == RecyclerDecision.EMERGENCY_KILL)
+                    if is_v3_pos
+                    else eval_res.should_exit
+                )
 
                 if bracket_res.triggered:
                     action = bracket_res.action
@@ -490,7 +598,7 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                         current_time_utc=now_utc,
                         fee_friction_pct=FEE_FRICTION_PCT
                     )
-                    if eval_res.should_exit:
+                    if recycler_forces_exit:
                         action = eval_res.decision.value
                         reason = f"CAPITAL_RECYCLER: {eval_res.action_reason}"
 
@@ -513,7 +621,7 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                             )
                             actual_exit_price = sl_res.exit_price if sl_res.triggered else current_price
                             exit_fee_pct = DEFAULT_FRICTION_CONFIG.taker_fee_pct
-                    elif action in ("STALL_SCRATCH", "HARD_KILL", "ZERO_MFE_ABORT") or eval_res.should_exit:
+                    elif action in ("STALL_SCRATCH", "HARD_KILL", "ZERO_MFE_ABORT") or recycler_forces_exit:
                         flat_res = evaluate_market_flatten_exit(
                             side=pos.side,
                             current_price=current_price,
@@ -531,7 +639,8 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                         exit_fee_pct = flat_res.exit_fee_pct
                         reason = flat_res.reason
 
-                if action in ("TAKE_PROFIT", "STOP_LOSS", "STALL_SCRATCH", "HARD_KILL") or eval_res.should_exit:
+                # Fixed V2 dead-code bug: include ZERO_MFE_ABORT in actual position closure!
+                if action in ("TAKE_PROFIT", "STOP_LOSS", "STALL_SCRATCH", "HARD_KILL", "ZERO_MFE_ABORT") or recycler_forces_exit:
                     # Execute Move-On via Capital Recycler (Zero-Orphan Contract + Quarantine + Autopsy)
                     capital_recycler.execute_move_on(
                         pos,
@@ -564,6 +673,7 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                         fee_friction_pct=total_fee_pct
                     )
                     pos_last_tick_ts_ms.pop(pos_id, None)
+                    pos_last_ratchet_bar_ms.pop(pos_id, None)
 
                     # Real Capital Execution: Flatten position on Binance Futures
                     if not is_paper and executor:
@@ -624,7 +734,9 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                     )
                     exec_mode = "PAPER" if is_paper else "LIVE"
 
-                    # Record full forensic telemetry
+                    # Record full REAL forensic telemetry (fixing V2 hardcoded 0.45 / 2.2 bug!)
+                    real_wick = pos.entry_wick_ratio if getattr(pos, "entry_wick_ratio", Decimal("0")) > Decimal("0") else Decimal("0")
+                    real_cvd = getattr(pos, "entry_cvd_zscore", Decimal("0"))
                     forensics = TigerTradeForensics(
                         trade_id=pos_id,
                         symbol=pos.symbol,
@@ -639,8 +751,8 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                         is_win=net_is_win,
                         mfe_pct=mfe_pct.quantize(Decimal("0.0001")),
                         mae_pct=mae_pct.quantize(Decimal("0.0001")),
-                        wick_ratio=Decimal("0.45"),
-                        cvd_zscore=Decimal("2.2"),
+                        wick_ratio=real_wick,
+                        cvd_zscore=real_cvd,
                         is_slow_regime=pos.is_slow_regime,
                         created_at_utc=pos.entry_time_utc.isoformat(),
                         closed_at_utc=now_utc.isoformat(),
@@ -648,6 +760,21 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                         autopsy_code=auto_code
                     )
                     learning.record_trade(forensics)
+                    _record_unified_ledger_trade(
+                        trade_id=pos_id,
+                        symbol=pos.symbol,
+                        side=pos.side,
+                        entry_price=pos.entry_price,
+                        exit_price=actual_exit_price,
+                        notional_usd=notional_traded,
+                        net_pnl_usd=net_usd,
+                        net_pnl_pct=net_ret,
+                        is_win=net_is_win,
+                        exit_reason=close_info["reason"],
+                        created_at_utc=pos.entry_time_utc.isoformat(),
+                        closed_at_utc=now_utc.isoformat(),
+                        is_paper=is_paper,
+                    )
                     tiger_equity_usd += net_usd
                     if tiger_equity_usd > tiger_peak_equity_usd:
                         tiger_peak_equity_usd = tiger_equity_usd
@@ -702,34 +829,87 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                     if cfg.brackets.volatility_parity_enabled:
                         est_notional, _ = engine.calculate_volatility_parity_sizing(sig.entry_trigger_price, sig.stop_loss_price)
 
-                    entry_res = evaluate_causal_breakout_entry(
-                        side=sig.action,
-                        trigger_price=sig.entry_trigger_price,
-                        signal_created_ts_ms=sig_created_ms,
-                        symbol=sig.symbol,
-                        ticks_after_signal=ticks_after,
-                        fallback_bar_open_ts_ms=latest_bar_open_ms,
-                        fallback_bar_high=latest_high,
-                        fallback_bar_low=latest_low,
-                        best_bid=best_bid,
-                        best_ask=best_ask,
-                        live_spread_pct=live_spread_pct,
-                        notional_usd=est_notional,
-                        adv_24h_usd=adv_usd,
-                        cfg=DEFAULT_FRICTION_CONFIG,
-                    )
+                    if getattr(sig, "strategy_mode", "V2_LEGACY") == "V3_CVD_SWEEP":
+                        # V3 Predatory Sweep enters causally at market right after confirmed 15m close
+                        live_ref = None
+                        fill_src = "V3_NEXT_TICK"
+                        if ticks_after:
+                            live_ref = ticks_after[-1].price
+                            fill_src = "V3_WS_TICK"
+                        elif sig.action == "BUY" and best_ask and best_ask > Decimal("0"):
+                            live_ref = best_ask
+                            fill_src = "V3_L2_ASK"
+                        elif sig.action == "SELL" and best_bid and best_bid > Decimal("0"):
+                            live_ref = best_bid
+                            fill_src = "V3_L2_BID"
+                        elif latest_bar_open_ms >= sig_created_ms - 60000:
+                            live_ref = Decimal(str(klines[-1][4]))
+                            fill_src = "V3_KLINE_CLOSE"
+                        if live_ref is not None and live_ref > Decimal("0"):
+                            slip_p = compute_dynamic_slippage_pct(
+                                symbol=sig.symbol,
+                                notional_usd=est_notional,
+                                adv_24h_usd=adv_usd,
+                                live_spread_pct=live_spread_pct,
+                                is_stop_exit=False,
+                                cfg=DEFAULT_FRICTION_CONFIG,
+                            )
+                            slipped_px = (
+                                live_ref * (Decimal("1") + slip_p)
+                                if sig.action == "BUY"
+                                else live_ref * (Decimal("1") - slip_p)
+                            )
+                            from src.quant.execution_realism import EntryFillResult
+                            entry_res = EntryFillResult(
+                                filled=True,
+                                fill_price=slipped_px,
+                                slippage_pct=slip_p,
+                                entry_fee_pct=DEFAULT_FRICTION_CONFIG.taker_fee_pct,
+                                fill_source=fill_src,
+                                reason="V3 confirmed-bar causal market entry",
+                            )
+                        else:
+                            from src.quant.execution_realism import EntryFillResult
+                            entry_res = EntryFillResult(filled=False, reason="Waiting for causal post-close tick")
+                    else:
+                        entry_res = evaluate_causal_breakout_entry(
+                            side=sig.action,
+                            trigger_price=sig.entry_trigger_price,
+                            signal_created_ts_ms=sig_created_ms,
+                            symbol=sig.symbol,
+                            ticks_after_signal=ticks_after,
+                            fallback_bar_open_ts_ms=latest_bar_open_ms,
+                            fallback_bar_high=latest_high,
+                            fallback_bar_low=latest_low,
+                            best_bid=best_bid,
+                            best_ask=best_ask,
+                            live_spread_pct=live_spread_pct,
+                            notional_usd=est_notional,
+                            adv_24h_usd=adv_usd,
+                            cfg=DEFAULT_FRICTION_CONFIG,
+                        )
 
                     if entry_res.filled:
                         fill_price = entry_res.fill_price
+                        # Proportionally re-anchor TP/SL to actual slipped fill_price BEFORE RiskEngine evaluation
+                        eff_sl_eval = sig.stop_loss_price
+                        eff_tp_eval = sig.take_profit_price
+                        if sig.tp_pct > Decimal("0") and sig.sl_pct > Decimal("0"):
+                            if sig.action == "BUY":
+                                eff_sl_eval = fill_price * (Decimal("1") - sig.sl_pct)
+                                eff_tp_eval = fill_price * (Decimal("1") + sig.tp_pct)
+                            else:
+                                eff_sl_eval = fill_price * (Decimal("1") + sig.sl_pct)
+                                eff_tp_eval = fill_price * (Decimal("1") - sig.tp_pct)
                         # Guard against inverted bracket if extreme gap slipped past SL/TP
                         invalid_gap = (
-                            (sig.action == "BUY" and (fill_price <= sig.stop_loss_price or fill_price >= sig.take_profit_price))
-                            or (sig.action == "SELL" and (fill_price >= sig.stop_loss_price or fill_price <= sig.take_profit_price))
+                            (sig.action == "BUY" and (fill_price <= eff_sl_eval or fill_price >= eff_tp_eval))
+                            or (sig.action == "SELL" and (fill_price >= eff_sl_eval or fill_price <= eff_tp_eval))
                         )
                         if invalid_gap:
                             logger.warning(
                                 f"[TIGER GAP VETO] {sig.symbol} {sig.action} slipped fill {fill_price} breached bracket "
-                                f"(TP:{sig.take_profit_price}, SL:{sig.stop_loss_price}). Signal cancelled."
+                                f"(TP:{eff_tp_eval}, SL:{eff_sl_eval}). Signal cancelled."
                             )
                             sig.status = "EXPIRED"
                             del engine.pending_signals[sig_id]
@@ -737,7 +917,7 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                             continue
 
                         if cfg.brackets.volatility_parity_enabled:
-                            notional_usd, qty = engine.calculate_volatility_parity_sizing(fill_price, sig.stop_loss_price)
+                            notional_usd, qty = engine.calculate_volatility_parity_sizing(fill_price, eff_sl_eval, symbol=sig.symbol)
                         else:
                             notional_usd = NOTIONAL_PER_TRADE
                             qty = (notional_usd / fill_price).quantize(Decimal("0.001"))
@@ -798,10 +978,10 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                             order_type=OrderType.MARKET,
                             quantity=qty,
                             price=fill_price,
-                            stop_loss=sig.stop_loss_price,
-                            take_profit=sig.take_profit_price,
+                            stop_loss=eff_sl_eval,
+                            take_profit=eff_tp_eval,
                             conviction=Decimal("0.80"),
-                            leverage=Decimal("5"),
+                            leverage=Decimal(str(sig.leverage)),
                             is_scalp=True,
                             client_order_id=sig_id,
                             timestamp_ms=now_ms_eval,
@@ -833,13 +1013,13 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                                 symbol=sig.symbol,
                                 side="BUY" if sig.action == "BUY" else "SELL",
                                 entry_price=fill_price,
-                                stop_loss=sig.stop_loss_price,
-                                take_profit=sig.take_profit_price,
+                                stop_loss=eff_sl_eval,
+                                take_profit=eff_tp_eval,
                                 quantity=qty,
                                 notional_usd=notional_usd,
-                                leverage=5,
-                                reward_risk_ratio=Decimal("2.0"),
-                                net_expected_gain_pct=Decimal("0.010"),
+                                leverage=sig.leverage,
+                                reward_risk_ratio=Decimal("1.8"),
+                                net_expected_gain_pct=sig.tp_pct if sig.tp_pct > Decimal("0") else Decimal("0.016"),
                                 is_scalp=True
                             )
                             if os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper() != "AWS":
@@ -860,13 +1040,18 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                             live_pos_id = str(live_pos.entry_order_id)
                             logger.info(
                                 f"[TIGER LIVE POUNCE DISPATCHED] Order ID {live_pos.entry_order_id} on Binance Futures "
-                                f"for {sig.symbol} {sig.action} | Qty: {qty} | Notional: ${notional_usd:.2f} | Leverage: 5x"
+                                f"for {sig.symbol} {sig.action} | Qty: {qty} | Notional: ${notional_usd:.2f} | Leverage: {sig.leverage}x"
                             )
 
-                        pos_obj = engine.fill_signal(sig_id, fill_price=fill_price, quantity=qty, fill_time_utc=now_utc, notional_usd=notional_usd)
+                        pos_obj = engine.fill_signal(
+                            sig_id,
+                            fill_price=fill_price,
+                            quantity=qty,
+                            fill_time_utc=now_utc,
+                            notional_usd=notional_usd,
+                            external_position_id=live_pos_id,
+                        )
                         if pos_obj:
-                            if live_pos_id:
-                                pos_obj.position_id = live_pos_id
                             pos_last_tick_ts_ms[pos_obj.position_id] = int(now_utc.timestamp() * 1000)
                             try:
                                 alpha_recorder.capture_entry_state(
@@ -899,193 +1084,172 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                         except Exception as ne:
                             logger.debug("Tiger trade signal email notify skipped: %s", ne)
 
-            # 5. Scan Active Targets for New Trapped Trader Absorption Setups
+            # 5. Scan Active Targets — BOT-02 TIGER V3 Predatory 15m CVD-Sweep Engine (Zero Lookahead)
+            v3_max_slots = cfg.v3_sweep.max_concurrent_positions if cfg.v3_sweep.enabled else cfg.brackets.max_concurrent_positions
             total_committed = len(engine.active_positions) + len(engine.pending_signals)
-            if not engine.is_paused(now_utc) and not engine.is_fleet_in_cooldown(now_utc) and total_committed < cfg.brackets.max_concurrent_positions:
+            cycle_qualified_signals: List[Tuple[PreyCandidate, AbsorptionSignal, Decimal, Decimal, Decimal]] = []
+            cycle_v3_candidates: List[Tuple[PreyCandidate, TigerV3Candidate]] = []
+            if not engine.is_paused(now_utc) and not engine.is_fleet_in_cooldown(now_utc) and total_committed < v3_max_slots:
                 btc_1m_ret, btc_cvd_z = ws_manager.get_btc_macro_pulse()
-                cycle_qualified_signals: List[Tuple[PreyCandidate, AbsorptionSignal, Decimal, Decimal, Decimal]] = []
 
-                for cand in top_5_prey:
-                    # Dynamic Quarantine Veto: Skip symbols with negative expectancy
-                    if cand.symbol in quarantined_symbols:
-                        continue
-
-                    # Post-Exit Cooldown: Skip symbols in 15m cooling period
-                    if engine.is_symbol_in_cooldown(cand.symbol, now_utc):
-                        continue
-
-                    # Don't open if symbol already has active position or pending signal
-                    if any(p.symbol == cand.symbol for p in engine.active_positions.values()):
-                        continue
-                    if any(s.symbol == cand.symbol for s in engine.pending_signals.values()):
-                        continue
-
-                    klines = fetch_symbol_recent_klines(cand.symbol, limit=60)
-                    if len(klines) < 20:
-                        continue
-
-                    opens = [Decimal(str(k[1])) for k in klines]
-                    highs = [Decimal(str(k[2])) for k in klines]
-                    lows = [Decimal(str(k[3])) for k in klines]
-                    closes = [Decimal(str(k[4])) for k in klines]
-                    volumes = [Decimal(str(k[5])) for k in klines]
-
-                    bar_open = opens[-1]
-                    bar_high = highs[-1]
-                    bar_low = lows[-1]
-                    bar_close = closes[-1]
-                    bar_vol = volumes[-1]
-                    bar_range = bar_high - bar_low
-                    avg_vol_20 = sum(volumes[-21:-1]) / Decimal("20")
-
-                    # Compute rolling ATR % for regime classification
-                    tr_list = [max(highs[j] - lows[j], abs(highs[j] - closes[j-1]), abs(lows[j] - closes[j-1])) for j in range(len(closes)-14, len(closes))]
-                    atr_15 = sum(tr_list) / Decimal("14")
-                    atr_pct = atr_15 / bar_close if bar_close > Decimal("0") else Decimal("0")
-
-                    is_slow_cand = atr_pct < cfg.brackets.slow_vol_atr_threshold_pct
-                    target_tp = active_slow_tp if is_slow_cand else cfg.brackets.calibrated_tp_price_pct
-                    target_sl = active_slow_sl if is_slow_cand else cfg.brackets.fast_vol_sl_price_pct
-
-                    if bar_range > Decimal("0") and avg_vol_20 > Decimal("0"):
-                        vol_multiple = bar_vol / avg_vol_20
-                        prev_swing_high = max(highs[-16:-1])
-                        prev_swing_low = min(lows[-16:-1])
-
-                        # 1h Macro Trend Anchor: returns over 60m
-                        ret_1h = (closes[-1] - opens[0]) / opens[0] if opens[0] > Decimal("0") else Decimal("0")
-                        is_bull_1h = ret_1h >= Decimal("0.020")
-                        is_bear_1h = ret_1h <= Decimal("-0.020")
-
-                        # Upper / lower wick ratios
-                        u_wick = (bar_high - max(bar_open, bar_close)) / bar_range
-                        l_wick = (min(bar_open, bar_close) - bar_low) / bar_range
-
-                        # Micro Confirmation: Candle close location within total range (0.0=low, 1.0=high)
-                        close_loc = (bar_close - bar_low) / bar_range
-                        close_bottom_35 = close_loc <= cfg.orderflow.max_candle_close_loc_pct
-                        close_top_35 = close_loc >= (Decimal("1.0") - cfg.orderflow.max_candle_close_loc_pct)
-
-                        tracker = ws_manager.get_tracker(cand.symbol)
-                        macro_trend_1h = "BULLISH" if is_bull_1h else ("BEARISH" if is_bear_1h else "NEUTRAL")
-
-                        # 1. Attempt Sub-Second Orderflow Detection if WebSocket Tracker has sufficient ticks
-                        evaluated_sig: Optional[AbsorptionSignal] = None
-                        if tracker and len(tracker.trades) >= 5:
-                            evaluated_sig = tracker.detect_trapped_trader_climax(
-                                bar_open=bar_open, bar_high=bar_high, bar_low=bar_low, bar_close=bar_close,
-                                bar_volume=bar_vol, avg_volume_20=avg_vol_20,
-                                macro_trend_1h=macro_trend_1h,
-                                btc_1m_return=btc_1m_ret,
-                                btc_cvd_zscore=btc_cvd_z
-                            )
-
-                        # 2. Setup Short Evaluation (Trapped Bulls Sweep at Resistance)
-                        if bar_high >= prev_swing_high:
-                            trigger_short = False
-                            sig_reason = ""
-                            if evaluated_sig and evaluated_sig.is_valid and evaluated_sig.action == "SELL":
-                                trigger_short = True
-                                sig_reason = f"Live WS OFI/CVD Climax ({evaluated_sig.reason})"
-                            elif not tracker or len(tracker.trades) < 5:
-                                # Cold-start fallback: Rejection wick + Wyckoff outer close + BTC Gate + ΔOI Gate
-                                _, fallback_doi_pct = tracker.compute_delta_oi() if tracker else (Decimal("0"), Decimal("0"))
-                                oi_veto_fallback = False
-                                if cfg.orderflow.delta_oi_filter_enabled:
-                                    if not tracker or len(tracker.oi_history) < 2:
-                                        oi_veto_fallback = True  # Strict Negative Affirmation: Never pounce blind!
-                                    elif fallback_doi_pct < cfg.orderflow.min_delta_oi_pct:
-                                        oi_veto_fallback = True
-                                btc_veto_short = cfg.orderflow.btc_tide_gate_enabled and (btc_1m_ret >= abs(cfg.orderflow.btc_1m_dump_threshold_pct))
-                                if u_wick >= active_min_wick and close_bottom_35 and vol_multiple >= Decimal("2.0") and not (cfg.orderflow.macro_trend_filter_enabled and is_bull_1h) and not btc_veto_short and not oi_veto_fallback:
-                                    trigger_short = True
-                                    sig_reason = f"Cold-Start Wick/Volume Sweep with {u_wick*100:.1f}% wick, close_loc {close_loc*100:.1f}%, ΔOI {fallback_doi_pct*100:+.2f}%"
-
-                            if trigger_short:
-                                sig_short = AbsorptionSignal(
-                                    symbol=cand.symbol, action="SELL", entry_trigger_price=bar_low,
-                                    invalidation_stop_price=bar_high, cvd_zscore=Decimal("2.2"),
-                                    micro_price_skew_bps=Decimal("-0.25"), ofi_score=Decimal("-0.50"),
-                                    wick_ratio=u_wick, absorption_density=Decimal("0.85"),
-                                    is_steamroller_vetoed=False, is_valid=True,
-                                    reason=sig_reason
-                                )
-                                cycle_qualified_signals.append((cand, sig_short, atr_pct, target_tp, target_sl))
-
-                        # 3. Setup Long Evaluation (Trapped Bears Sweep at Support)
-                        elif bar_low <= prev_swing_low:
-                            trigger_long = False
-                            sig_reason = ""
-
-                            # Severe 24h Freefall Veto (Falling Knife Guard - Lesson #43)
-                            max_drop = getattr(cfg.orderflow, "buy_max_24h_drop_abs_pct", Decimal("10.0"))
-                            if cand.price_change_pct <= -max_drop:
-                                logger.debug(f"[FALLING KNIFE VETO] {cand.symbol} 24h change is {cand.price_change_pct}% <= -{max_drop}%. Long setup vetoed.")
+                if cfg.v3_sweep.enabled:
+                    btc_15m = fetch_symbol_15m_klines("BTCUSDT", limit=220, max_age_seconds=90.0)
+                    if len(btc_15m) >= 210:
+                        for cand in top_5_prey:
+                            if cand.symbol == "BTCUSDT" or cand.symbol in quarantined_symbols:
+                                continue
+                            if engine.is_symbol_in_cooldown(cand.symbol, now_utc):
+                                continue
+                            if any(p.symbol == cand.symbol for p in engine.active_positions.values()):
+                                continue
+                            if any(s.symbol == cand.symbol for s in engine.pending_signals.values()):
                                 continue
 
-                            if evaluated_sig and evaluated_sig.is_valid and evaluated_sig.action == "BUY":
-                                trigger_long = True
-                                sig_reason = f"Live WS OFI/CVD Climax ({evaluated_sig.reason})"
-                            elif not tracker or len(tracker.trades) < 5:
-                                # Cold-start fallback: Rejection wick + Wyckoff outer close + BTC Gate + ΔOI Gate
-                                _, fallback_doi_pct = tracker.compute_delta_oi() if tracker else (Decimal("0"), Decimal("0"))
-                                oi_veto_fallback = False
-                                if cfg.orderflow.delta_oi_filter_enabled:
-                                    if not tracker or len(tracker.oi_history) < 2:
-                                        oi_veto_fallback = True  # Strict Negative Affirmation: Never pounce blind!
-                                    elif fallback_doi_pct < cfg.orderflow.min_delta_oi_pct:
-                                        oi_veto_fallback = True
-                                btc_veto_long = cfg.orderflow.btc_tide_gate_enabled and (btc_1m_ret <= cfg.orderflow.btc_1m_dump_threshold_pct)
-                                active_min_buy_wick = max(active_min_wick, getattr(cfg.orderflow, "buy_absorption_wick_min_ratio", Decimal("0.50")))
-                                if l_wick >= active_min_buy_wick and close_top_35 and vol_multiple >= Decimal("2.0") and not (cfg.orderflow.macro_trend_filter_enabled and is_bear_1h) and not btc_veto_long and not oi_veto_fallback:
-                                    trigger_long = True
-                                    sig_reason = f"Cold-Start Wick/Volume Sweep with {l_wick*100:.1f}% wick, close_loc {close_loc*100:.1f}%, ΔOI {fallback_doi_pct*100:+.2f}%"
+                            alt_15m = fetch_symbol_15m_klines(cand.symbol, limit=220, max_age_seconds=90.0)
+                            if len(alt_15m) < 210:
+                                continue
+                            closed_ot = int(alt_15m[-2][0])
+                            if v3_last_evaluated_bar_ms.get(cand.symbol, 0) >= closed_ot:
+                                continue
 
-                            if trigger_long:
-                                sig_long = AbsorptionSignal(
-                                    symbol=cand.symbol, action="BUY", entry_trigger_price=bar_high,
-                                    invalidation_stop_price=bar_low, cvd_zscore=Decimal("-2.2"),
-                                    micro_price_skew_bps=Decimal("0.25"), ofi_score=Decimal("0.50"),
-                                    wick_ratio=l_wick, absorption_density=Decimal("0.85"),
-                                    is_steamroller_vetoed=False, is_valid=True,
-                                    reason=sig_reason
+                            # Extract live Darwin cell (hard-blocking CELL_C_TOXIC_CHOP even in ADVISORY mode)
+                            darwin_cell = "UNKNOWN"
+                            try:
+                                from src.quant.darwin.models import BotSpecies
+                                dw = darwin_snapshot_router.evaluate_habitat(cand.symbol, BotSpecies.STALKING_TIGER)
+                                darwin_cell = dw.cell.value if hasattr(dw.cell, "value") else str(dw.cell)
+                            except Exception:
+                                pass
+
+                            # Extract live sub-second WS confluence (rolling 15s OFI + ΔOI + spread)
+                            tracker = ws_manager.get_tracker(cand.symbol)
+                            ws_ofi_15s = None
+                            ws_doi_pct = None
+                            ws_spread_bps = None
+                            if tracker:
+                                if tracker.ofi_history:
+                                    ws_ofi_15s = tracker.compute_rolling_ofi(window_seconds=15)
+                                if len(tracker.oi_history) >= 2:
+                                    _, ws_doi_pct = tracker.compute_delta_oi()
+                                if tracker.last_depth and tracker.last_depth.mid_price > Decimal("0"):
+                                    ws_spread_bps = tracker.last_depth.spread_pct * Decimal("10000")
+
+                            vp_snapshot = vp_cache.get_previous_day_profile(cand.symbol, now_utc)
+                            v3_res = v3_evaluator.evaluate_candidate(
+                                symbol=cand.symbol,
+                                bars_15m=alt_15m,
+                                btc_bars_15m=btc_15m,
+                                include_live_bar=True,
+                                darwin_cell=darwin_cell,
+                                turnover_24h_usd=cand.turnover_24h_usd,
+                                ws_ofi_15s=ws_ofi_15s,
+                                ws_delta_oi_pct=ws_doi_pct,
+                                ws_spread_bps=ws_spread_bps,
+                                volume_profile=vp_snapshot,
+                                min_24h_turnover_usd=cfg.sieve.min_24h_turnover_usd,
+                            )
+                            if tracker and v3_res.wick_ratio > Decimal("0"):
+                                tracker.last_wick_ratio = v3_res.wick_ratio
+                            v3_last_evaluated_bar_ms[cand.symbol] = closed_ot
+
+                            if v3_res.approved:
+                                cycle_v3_candidates.append((cand, v3_res))
+
+                    # Rank #1 Champion Prey Selection using REAL conviction_score (zero hardcoded constants!)
+                    if cycle_v3_candidates:
+                        cycle_v3_candidates.sort(key=lambda item: item[1].conviction_score, reverse=True)
+                        champ_cand, champ_v3 = cycle_v3_candidates[0]
+                        if len(cycle_v3_candidates) > 1:
+                            logger.info(
+                                f"[TIGER V3 CHAMPION] {len(cycle_v3_candidates)} prey qualified "
+                                f"({[c[0].symbol for c in cycle_v3_candidates]}). Selected Rank #1: "
+                                f"{champ_cand.symbol} ({champ_v3.setup_type}, Score={champ_v3.conviction_score})"
+                            )
+                        abs_sig = AbsorptionSignal(
+                            symbol=champ_v3.symbol,
+                            action=champ_v3.side,
+                            entry_trigger_price=champ_v3.entry_ref_price,
+                            invalidation_stop_price=champ_v3.stop_loss_price,
+                            cvd_zscore=champ_v3.cvd_r4 * Decimal("100"),
+                            micro_price_skew_bps=Decimal("0"),
+                            ofi_score=champ_v3.ws_ofi_15s,
+                            wick_ratio=champ_v3.wick_ratio,
+                            absorption_density=champ_v3.conviction_score,
+                            is_steamroller_vetoed=False,
+                            is_valid=True,
+                            reason=f"TIGER_V3 {champ_v3.setup_type}: cvd1h={champ_v3.cvd_r4*100:+.2f}%, barD={champ_v3.bar_delta_ratio*100:+.2f}%, wick={champ_v3.wick_ratio*100:.1f}%",
+                            delta_oi_pct=champ_v3.ws_delta_oi_pct,
+                        )
+                        cycle_qualified_signals.append((champ_cand, abs_sig, champ_v3.atr_pct, champ_v3.tp_pct, champ_v3.sl_pct))
+                        created = engine.create_signal_from_absorption(
+                            abs_sig,
+                            atr_pct=champ_v3.atr_pct,
+                            current_time_utc=now_utc,
+                            custom_tp_pct=champ_v3.tp_pct,
+                            custom_sl_pct=champ_v3.sl_pct,
+                            volume_profile=None,  # Already cleared Gate 7 VP Spatial Veto
+                            strategy_mode="V3_CVD_SWEEP",
+                            leverage_override=champ_v3.leverage,
+                            setup_type=champ_v3.setup_type,
+                            bar_open_time_ms=champ_v3.bar_open_time_ms,
+                        )
+                        if created:
+                            logger.info(
+                                f"[TIGER V3 POUNCE ARMED] {champ_v3.symbol} {champ_v3.side} ({champ_v3.setup_type}) | "
+                                f"Ref={champ_v3.entry_ref_price:.6f} SL={champ_v3.sl_pct*100:.2f}% TP={champ_v3.tp_pct*100:.2f}% "
+                                f"NetRR={champ_v3.net_reward_risk_ratio} {champ_v3.leverage}x | Score={champ_v3.conviction_score}"
+                            )
+                else:
+                    # Legacy V2 fallback path (preserved strictly on confirmed closed bar [-2] when v3_sweep.enabled=False)
+                    for cand in top_5_prey:
+                        if cand.symbol in quarantined_symbols or engine.is_symbol_in_cooldown(cand.symbol, now_utc):
+                            continue
+                        if any(p.symbol == cand.symbol for p in engine.active_positions.values()):
+                            continue
+                        if any(s.symbol == cand.symbol for s in engine.pending_signals.values()):
+                            continue
+                        klines = fetch_symbol_recent_klines(cand.symbol, limit=61)
+                        if len(klines) < 22:
+                            continue
+                        # Confirmed closed 1m bar [-2] (eliminates V2 unclosed bar repainting bug!)
+                        opens = [Decimal(str(k[1])) for k in klines[:-1]]
+                        highs = [Decimal(str(k[2])) for k in klines[:-1]]
+                        lows = [Decimal(str(k[3])) for k in klines[:-1]]
+                        closes = [Decimal(str(k[4])) for k in klines[:-1]]
+                        volumes = [Decimal(str(k[5])) for k in klines[:-1]]
+                        bar_open, bar_high, bar_low, bar_close, bar_vol = opens[-1], highs[-1], lows[-1], closes[-1], volumes[-1]
+                        bar_range = bar_high - bar_low
+                        avg_vol_20 = sum(volumes[-21:-1]) / Decimal("20")
+                        tr_list = [max(highs[j] - lows[j], abs(highs[j] - closes[j-1]), abs(lows[j] - closes[j-1])) for j in range(len(closes)-14, len(closes))]
+                        atr_pct = (sum(tr_list) / Decimal("14")) / bar_close if bar_close > Decimal("0") else Decimal("0")
+                        is_slow_cand = atr_pct < cfg.brackets.slow_vol_atr_threshold_pct
+                        target_tp = active_slow_tp if is_slow_cand else cfg.brackets.fast_vol_tp_price_pct
+                        target_sl = active_slow_sl if is_slow_cand else cfg.brackets.fast_vol_sl_price_pct
+                        if bar_range > Decimal("0") and avg_vol_20 > Decimal("0"):
+                            ret_1h = (closes[-1] - opens[0]) / opens[0] if opens[0] > Decimal("0") else Decimal("0")
+                            macro_trend_1h = "BULLISH" if ret_1h >= Decimal("0.020") else ("BEARISH" if ret_1h <= Decimal("-0.020") else "NEUTRAL")
+                            tracker = ws_manager.get_tracker(cand.symbol)
+                            if tracker and len(tracker.trades) >= 5:
+                                evaluated_sig = tracker.detect_trapped_trader_climax(
+                                    bar_open=bar_open, bar_high=bar_high, bar_low=bar_low, bar_close=bar_close,
+                                    bar_volume=bar_vol, avg_volume_20=avg_vol_20,
+                                    macro_trend_1h=macro_trend_1h, btc_1m_return=btc_1m_ret, btc_cvd_zscore=btc_cvd_z
                                 )
-                                cycle_qualified_signals.append((cand, sig_long, atr_pct, target_tp, target_sl))
-
-                # Correlated Basket Tremor Defense & Champion Prey Selection:
-                # If multiple symbols trigger in the same scan cycle, never open multiple positions simultaneously
-                # (which causes basket burst risk). Instead, select the single highest-conviction "Champion Prey"
-                # based on Orderflow Imbalance (OFI), Wick Ratio, and Absorption Density.
-                if len(cycle_qualified_signals) > 1:
-                    def _score_prey(item):
-                        _cand, _sig, _atr, _tp, _sl = item
-                        _ofi = abs(_sig.ofi_score) if _sig.ofi_score else Decimal("0")
-                        _wick = _sig.wick_ratio if _sig.wick_ratio else Decimal("0")
-                        _dens = _sig.absorption_density if _sig.absorption_density else Decimal("0")
-                        return _ofi * Decimal("2.0") + _wick + _dens
-
-                    cycle_qualified_signals.sort(key=_score_prey, reverse=True)
-                    champion = cycle_qualified_signals[0]
-                    logger.info(
-                        f"[CHAMPION PREY SELECTED] {len(cycle_qualified_signals)} symbols triggered simultaneously "
-                        f"({[s[0].symbol for s in cycle_qualified_signals]}). Filtered basket down to Rank #1 alpha leader: "
-                        f"{champion[0].symbol} (Score: {_score_prey(champion):.2f})."
-                    )
-                    cycle_qualified_signals = [champion]
-
-                if len(cycle_qualified_signals) == 1:
-                    cand, sig, atr_pct, target_tp, target_sl = cycle_qualified_signals[0]
-                    vp_snapshot = vp_cache.get_previous_day_profile(sig.symbol, now_utc)
-                    created = engine.create_signal_from_absorption(
-                        sig, atr_pct=atr_pct, current_time_utc=now_utc,
-                        custom_tp_pct=target_tp, custom_sl_pct=target_sl,
-                        volume_profile=vp_snapshot
-                    )
-                    if created:
-                        action_noun = "Trapped Bulls" if sig.action == "SELL" else "Trapped Bears"
-                        logger.info(
-                            f"[TIGER STALK ALERT] {cand.symbol} {action_noun} detected! Trigger: {sig.entry_trigger_price} "
-                            f"(90s TTL | Target TP:{target_tp*100:.2f}% | BTC 1m:{btc_1m_ret*100:+.2f}%)"
+                                if evaluated_sig.is_valid:
+                                    # Preserve REAL evaluated_sig metrics (fixing V2 fake hardcoded constants!)
+                                    cycle_qualified_signals.append((cand, evaluated_sig, atr_pct, target_tp, target_sl))
+                    if len(cycle_qualified_signals) > 1:
+                        cycle_qualified_signals.sort(
+                            key=lambda item: (abs(item[1].ofi_score) * Decimal("2.0") + item[1].wick_ratio + item[1].absorption_density),
+                            reverse=True,
+                        )
+                        cycle_qualified_signals = [cycle_qualified_signals[0]]
+                    if len(cycle_qualified_signals) == 1:
+                        cand, sig, atr_pct, target_tp, target_sl = cycle_qualified_signals[0]
+                        vp_snapshot = vp_cache.get_previous_day_profile(sig.symbol, now_utc)
+                        engine.create_signal_from_absorption(
+                            sig, atr_pct=atr_pct, current_time_utc=now_utc,
+                            custom_tp_pct=target_tp, custom_sl_pct=target_sl, volume_profile=vp_snapshot
                         )
 
             # 6. Render Terminal Heartbeat Status with Adaptive Telemetry
@@ -1122,7 +1286,7 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                         pass
 
                     try:
-                        ofi = getattr(tracker, "last_ofi", Decimal("0.0")).quantize(Decimal("0.01"))
+                        ofi = tracker.compute_rolling_ofi(window_seconds=15).quantize(Decimal("0.01"))
                     except Exception:
                         pass
 
@@ -1164,33 +1328,29 @@ def run_realtime_paper_trading(cfg: TigerMasterConfig, is_paper: bool = True, qu
                     "absorption_signal": abs_signal,
                 })
 
-            # Dump live radar snapshot for WebUI visualization
+            # Dump live radar snapshot atomically for WebUI visualization
             radar_dict = {
                 "updated_at_utc": now_utc.isoformat(),
+                "strategy_version": "V3_CVD_SWEEP" if cfg.v3_sweep.enabled else "V2_LEGACY",
                 "ws_ticks": ws_ticks,
                 "used_weight": used_weight,
                 "btc_1m_return_pct": str((btc_1m_ret * Decimal("100")).quantize(Decimal("0.01"))) if "btc_1m_ret" in locals() else "0.00",
                 "btc_cvd_zscore": str(btc_cvd_z.quantize(Decimal("0.1"))) if "btc_cvd_z" in locals() else "0.0",
                 "quarantined_count": q_count,
-                "quarantined_symbols": sorted(list(quarantined_symbols)) if "quarantined_symbols" in locals() else ["ETHUSDT", "SOLUSDT"],
+                "quarantined_symbols": sorted(list(quarantined_symbols)) if "quarantined_symbols" in locals() else [],
                 "recycler_evaluations": recycler_evaluations if "recycler_evaluations" in locals() else [],
                 "active_prey": active_prey_list
             }
             try:
-                for radar_out_path in [
-                    os.path.join(PROJECT_ROOT, "data", "tiger_radar.json"),
-                    "data/tiger_radar.json",
-                    "/home/ec2-user/data/tiger_radar.json"
-                ]:
-                    try:
-                        p_dir = os.path.dirname(radar_out_path)
-                        if p_dir and os.path.exists(p_dir):
-                            with open(radar_out_path, "w", encoding="utf-8") as rf:
-                                json.dump(radar_dict, rf, indent=2)
-                    except Exception:
-                        pass
-            except Exception:
-                pass
+                radar_out_path = os.path.join(PROJECT_ROOT, "data", "tiger_radar.json")
+                p_dir = os.path.dirname(radar_out_path)
+                if p_dir and os.path.exists(p_dir):
+                    tmp_radar = f"{radar_out_path}.tmp.{os.getpid()}"
+                    with open(tmp_radar, "w", encoding="utf-8") as rf:
+                        json.dump(radar_dict, rf, indent=2)
+                    os.replace(tmp_radar, radar_out_path)
+            except Exception as re_err:
+                logger.debug(f"[RADAR WRITE NOTICE] {re_err}")
 
             # Run periodic AWS hygiene check every 30s (GC + log truncation)
             if iteration % 3 == 0:

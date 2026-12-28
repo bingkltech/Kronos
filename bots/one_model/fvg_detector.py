@@ -88,6 +88,11 @@ class FairValueGap:
     def size(self) -> Decimal:
         return self.top - self.bottom
 
+    @property
+    def ce_midpoint(self) -> Decimal:
+        """Consequent Encroachment (50% midpoint of the Fair Value Gap)."""
+        return (self.top + self.bottom) / Decimal("2")
+
     def is_mitigated_by(self, candle: Candle) -> bool:
         """True if candle taps into the FVG without closing beyond its far edge."""
         if self.bias is Bias.BULLISH:
@@ -291,3 +296,84 @@ def find_nearest_erl(
     if below:
         return max(below)
     return min(lows) if lows else None
+
+
+def compute_atr_series(df: pd.DataFrame, period: int = 14) -> List[Decimal]:
+    """Causal ATR series in pure Decimal (zero float financial math)."""
+    norm = _normalize_df(df)
+    n = len(norm)
+    if n == 0:
+        return []
+    highs = [to_decimal(x) for x in norm["high"].tolist()]
+    lows = [to_decimal(x) for x in norm["low"].tolist()]
+    closes = [to_decimal(x) for x in norm["close"].tolist()]
+    trs: List[Decimal] = []
+    atrs: List[Decimal] = []
+    for i in range(n):
+        if i == 0:
+            tr = highs[i] - lows[i]
+        else:
+            tr = max(
+                highs[i] - lows[i],
+                abs(highs[i] - closes[i - 1]),
+                abs(lows[i] - closes[i - 1]),
+            )
+        trs.append(tr)
+        window = trs[max(0, i - period + 1) : i + 1]
+        atrs.append(sum(window, ZERO) / Decimal(len(window)))
+    return atrs
+
+
+def compute_ema_series(closes: Sequence[Decimal], span: int = 50) -> List[Decimal]:
+    """Causal Exponential Moving Average in pure Decimal."""
+    if not closes:
+        return []
+    k = Decimal("2") / Decimal(span + 1)
+    one_minus_k = Decimal("1") - k
+    out: List[Decimal] = []
+    ema: Optional[Decimal] = None
+    for c in closes:
+        ema = c if ema is None else (c * k + ema * one_minus_k)
+        out.append(ema)
+    return out
+
+
+def compute_efficiency_ratio_series(closes: Sequence[Decimal], period: int = 14) -> List[Decimal]:
+    """Causal Kaufman Efficiency Ratio (ER = |net move| / sum(|bar moves|)) in pure Decimal."""
+    n = len(closes)
+    out: List[Decimal] = []
+    for i in range(n):
+        if i < period:
+            out.append(ZERO)
+            continue
+        net_move = abs(closes[i] - closes[i - period])
+        path = sum((abs(closes[j] - closes[j - 1]) for j in range(i - period + 1, i + 1)), ZERO)
+        out.append((net_move / path) if path > ZERO else ZERO)
+    return out
+
+
+def evaluate_1d_macro_regime(df_1d: pd.DataFrame) -> dict[str, Any]:
+    """Evaluate causal 1D structural trend (Close vs EMA50) and 14-day Efficiency Ratio."""
+    if df_1d is None or len(df_1d) == 0:
+        return {
+            "close": ZERO,
+            "ema50": ZERO,
+            "er14": ZERO,
+            "trend_bias": "NEUTRAL",
+            "is_trending": False,
+        }
+    norm = _normalize_df(df_1d)
+    closes = [to_decimal(x) for x in norm["close"].tolist()]
+    e50 = compute_ema_series(closes, span=50)
+    er14 = compute_efficiency_ratio_series(closes, period=14)
+    c_last = closes[-1]
+    e_last = e50[-1]
+    er_last = er14[-1]
+    bias = "BULLISH" if c_last > e_last else ("BEARISH" if c_last < e_last else "NEUTRAL")
+    return {
+        "close": c_last,
+        "ema50": e_last,
+        "er14": er_last,
+        "trend_bias": bias,
+        "is_trending": er_last >= Decimal("0.25"),
+    }

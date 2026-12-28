@@ -86,9 +86,9 @@ class StormProtocolManager:
         default_storm_minutes: int = 60,
         default_pause_minutes: int = 15,
         elevated_confidence_pct: float = 75.0,
-        normal_macro_cap: int = 6,
+        normal_macro_cap: int = 2,
         storm_macro_cap: int = 1,
-        normal_scalp_cap: int = 3,
+        normal_scalp_cap: int = 1,
         storm_scalp_cap: int = 1,
         consecutive_stopouts_threshold: int = 5
     ):
@@ -199,14 +199,14 @@ class StormProtocolManager:
         # Check for auto-recovery expiration
         if self.is_storm_active and self.expires_at_utc:
             if now >= self.expires_at_utc:
-                # 60m expired: auto-recover
+                # 60m expired: auto-recover (preserve deterministic clock `now`)
                 self.is_storm_active = False
                 self.reason = "NORMAL_CONDITIONS"
                 self.triggered_at_utc = None
                 self.expires_at_utc = None
                 self.pause_until_utc = None
                 self.high_wave_metric = "Nominal"
-                self._save_state()
+                self._save_state(now)
 
         if not self.is_storm_active:
             return StormStatus(
@@ -255,14 +255,17 @@ class StormProtocolManager:
         recent_stopouts: int = 0,
         is_news_blackout: bool = False,
         news_event_name: str = "",
-        current_time_utc: Optional[datetime.datetime] = None
+        current_time_utc: Optional[datetime.datetime] = None,
+        include_live_bar: bool = True,
     ) -> Tuple[bool, Optional[StormStatus]]:
         """
         Monitors for high ocean waves and unforeseen shock catalysts:
         1. High-impact news event (CPI/FOMC).
-        2. BTC 5m violent velocity spike (>2.0%).
+        2. BTC 5m violent velocity spike (>2.0% single bar) or multi-bar cascade (>=3.5% across 3 bars).
         3. Market Breadth systemic collapse (<15% or >85%).
-        4. Clustering stop-outs (>= 2 in 30 mins).
+        4. Clustering stop-outs (>= consecutive_stopouts_threshold).
+        When `include_live_bar=False` (production live/paper streams with >=3 bars), evaluates strictly
+        on the confirmed closed bar `[-2]` to eliminate intrabar wick repainting.
         """
         now = current_time_utc or datetime.datetime.now(datetime.timezone.utc)
 
@@ -278,21 +281,37 @@ class StormProtocolManager:
             status = self.trigger_storm(reason=reason, high_wave_metric=metric, current_time_utc=now)
             return True, status
 
-        # Condition 2: BTC violent 5-minute velocity shock (> 2.0% single candle or burst)
+        # Condition 2: BTC violent 5-minute velocity shock (> 2.0% single candle OR >= 3.5% 3-bar waterfall cascade)
         if btc_klines and len(btc_klines) >= 2:
-            last = btc_klines[-1]
-            c = Decimal(str(last["close"]))
-            o = Decimal(str(last["open"]))
-            h = Decimal(str(last["high"]))
-            l = Decimal(str(last["low"]))
-            candle_range_pct = ((h - l) / o) * Decimal("100")
-            velocity_pct = abs((c - o) / o) * Decimal("100")
+            eval_bars = btc_klines[:-1] if (not include_live_bar and len(btc_klines) >= 3) else btc_klines
+            last = eval_bars[-1]
+            c = Decimal(str(last.get("close") if isinstance(last, dict) else last[4]))
+            o = Decimal(str(last.get("open") if isinstance(last, dict) else last[1]))
+            h = Decimal(str(last.get("high") if isinstance(last, dict) else last[2]))
+            l = Decimal(str(last.get("low") if isinstance(last, dict) else last[3]))
+            if o > Decimal("0"):
+                candle_range_pct = ((h - l) / o) * Decimal("100")
+                velocity_pct = abs((c - o) / o) * Decimal("100")
 
-            if velocity_pct >= Decimal("2.00") or candle_range_pct >= Decimal("3.00"):
-                reason = "Violent BTC Volatility Spike (Ocean Wave Out of Control)"
-                metric = f"BTC 5m Velocity: {float(velocity_pct):.2f}% | 5m Range: {float(candle_range_pct):.2f}%"
-                status = self.trigger_storm(reason=reason, high_wave_metric=metric, current_time_utc=now)
-                return True, status
+                if velocity_pct >= Decimal("2.00") or candle_range_pct >= Decimal("3.00"):
+                    reason = "Violent BTC Volatility Spike (Ocean Wave Out of Control)"
+                    metric = f"BTC 5m Velocity: {float(velocity_pct):.2f}% | 5m Range: {float(candle_range_pct):.2f}%"
+                    status = self.trigger_storm(reason=reason, high_wave_metric=metric, current_time_utc=now)
+                    return True, status
+
+            if len(eval_bars) >= 3:
+                b3 = eval_bars[-3:]
+                o0 = Decimal(str(b3[0].get("open") if isinstance(b3[0], dict) else b3[0][1]))
+                if o0 > Decimal("0"):
+                    h3 = max(Decimal(str(b.get("high") if isinstance(b, dict) else b[2])) for b in b3)
+                    l3 = min(Decimal(str(b.get("low") if isinstance(b, dict) else b[3])) for b in b3)
+                    cascade_vel_pct = abs((c - o0) / o0) * Decimal("100")
+                    cascade_rng_pct = ((h3 - l3) / o0) * Decimal("100")
+                    if cascade_vel_pct >= Decimal("3.50") or cascade_rng_pct >= Decimal("4.50"):
+                        reason = "Multi-Bar BTC Waterfall Cascade (Tsunami Wave Surge)"
+                        metric = f"BTC 15m Cascade: {float(cascade_vel_pct):.2f}% | 15m Range: {float(cascade_rng_pct):.2f}%"
+                        status = self.trigger_storm(reason=reason, high_wave_metric=metric, current_time_utc=now)
+                        return True, status
 
         # Condition 3: Systemic market breadth shock
         if macro_breadth_pct is not None:
@@ -362,3 +381,30 @@ class StormProtocolManager:
             if current_macro_count >= status.max_macro_positions:
                 return False, f"VETO: Storm Mode clamps Macro to strictly 1 position ({current_macro_count}/{status.max_macro_positions} occupied)"
             return True, "Permitted (Storm Mode Focused Caution: 1 Macro)"
+
+    def is_storm_bot_entry_permitted(
+        self,
+        current_storm_positions: int,
+        conviction_pct: float,
+        normal_max_positions: int = 2,
+        current_time_utc: Optional[datetime.datetime] = None,
+    ) -> Tuple[bool, str]:
+        """
+        Dedicated Tsunami Wave Governor for BOT-04 STORM V2:
+          - Phase 1 (Shock Pause): Freezes all new entries (0 slots) while acute waterfall knives fall.
+          - Phase 2 (Focused Caution): Clamps BOT-04 to 1 elite-conviction Trend-Momentum slot (>=75% conviction).
+          - Normal Waters: Permits up to `normal_max_positions` slots.
+        """
+        now = current_time_utc or datetime.datetime.now(datetime.timezone.utc)
+        status = self.get_status(now)
+        if not status.is_storm_active:
+            if current_storm_positions >= normal_max_positions:
+                return False, f"Normal Storm V2 capacity full ({current_storm_positions}/{normal_max_positions})"
+            return True, "Permitted (Normal Waters)"
+        if status.phase == StormPhase.PHASE_1_SHOCK_PAUSE:
+            return False, f"VETO: Storm Protocol Phase 1 Shock Pause ({status.pause_seconds_remaining}s remaining)"
+        if conviction_pct < status.min_confidence_hurdle_pct:
+            return False, f"VETO: Storm Phase 2 requires >={status.min_confidence_hurdle_pct}% conviction (got {conviction_pct:.1f}%)"
+        if current_storm_positions >= 1:
+            return False, f"VETO: Storm Phase 2 clamps BOT-04 to 1 slot ({current_storm_positions}/1)"
+        return True, "Permitted (Storm Phase 2 Focused Caution: 1 Elite Wave Slot)"

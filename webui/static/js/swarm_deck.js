@@ -61,12 +61,12 @@
       { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite Decimal Ledger' }
     ],
     'storm': [
-      { id: 'SCAN', label: 'SHOCK', color: '#f43f5e', name: 'BTC 5m Shock Detector' },
-      { id: 'FLOW', label: 'PHASE', color: '#fb7185', name: '3-Phase Storm State Machine' },
-      { id: 'DARWIN', label: 'DARWN', color: '#22d3ee', name: 'Darwin Router (ADVISORY)' },
-      { id: 'RISK', label: 'CLAMP', color: '#2dd4bf', name: '1M / 1S Fleet Clamp' },
-      { id: 'EXEC', label: 'MARK', color: '#a855f7', name: 'MARK_PRICE Anti-Wick Stop' },
-      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'SQLite Decimal Ledger' }
+      { id: 'SCAN', label: 'ST4H', color: '#34d399', name: '4H SuperTrend(10, 2.5) + EMA10/20/50' },
+      { id: 'FLOW', label: 'CHOP', color: '#38bdf8', name: 'Dreiss CHOP(14) ≤ 52 + ER10 ≥ 0.25' },
+      { id: 'DARWIN', label: 'DARWN', color: '#22d3ee', name: 'Hard CELL_C Shield + ★ Golden Feed' },
+      { id: 'RISK', label: 'ADX·VI', color: '#f5c869', name: 'Wilder ADX≥20 + Vortex≥1.06 + Tsunami' },
+      { id: 'EXEC', label: 'EXEC', color: '#a855f7', name: '72h Runner + 1.10R Chandelier Trail' },
+      { id: 'LEDGER', label: 'LDGR', color: '#34d399', name: 'Dual Paper & AWS Live Decimal Ledger' }
     ],
     'neon-trend': NEON_INTERNAL_GATES,
     'neon-maker': NEON_INTERNAL_GATES,
@@ -140,7 +140,7 @@
     'lightning': 'HARD CELL_C SHIELD (V2 15m RS Breakout)',
     'tiger': 'HARD CELL_C SHIELD (V3 15m CVD Sweep Reclaim)',
     'macro': 'ADVISORY (darwin_router)',
-    'storm': 'ADVISORY (via quant_bot)',
+    'storm': 'HARD CELL_C SHIELD + ★ GOLDEN FEED (V2 4H Trend Momentum)',
     'neon-trend': 'AIR-GAPPED (read-only snapshot)',
     'neon-maker': 'AIR-GAPPED (read-only snapshot)',
     'kronos-ai': 'FIRST-DEFENSE SHIELD (live Darwin healthy selection + toxic/bench block)',
@@ -153,7 +153,7 @@
     { id: 'BOT-01', name: 'LIGHTNING', role: 'Scalp Velocity', strategyKey: 'lightning', accent: '#f5c869', pair: 'SOL/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
     { id: 'BOT-02', name: 'TIGER', role: '15m CVD Sweep V3', strategyKey: 'tiger', accent: '#38bdf8', pair: 'SOL/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'V3 PAPER' },
     { id: 'BOT-03', name: 'MACRO', role: '1H Squeeze · Carry V2', strategyKey: 'macro', accent: '#c084fc', pair: 'ETH/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'V2 PAPER' },
-    { id: 'BOT-04', name: 'STORM', role: 'Trend Momentum', strategyKey: 'storm', accent: '#34d399', pair: 'BNB/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
+    { id: 'BOT-04', name: 'STORM', role: '4H Trend Momentum V2', strategyKey: 'storm', accent: '#34d399', pair: 'BNB/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'V2 PAPER' },
     { id: 'BOT-05', name: 'NEON-5', role: 'Trend Hunter v2', strategyKey: 'neon-trend', accent: '#22d3ee', pair: 'AVAX/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
     { id: 'BOT-06', name: 'NEON-6', role: 'Maker Arbiter v2', strategyKey: 'neon-maker', accent: '#2dd4bf', pair: 'LINK/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: 'PAPER' },
     { id: 'BOT-07', name: 'HVN-ABS', role: 'L2 Reversion', strategyKey: 'hvn-absorption', accent: '#10b981', pair: 'SUI/USDT', pnlText: 'SYNC...', pnlPositive: true, winRateText: '3-Gate' },
@@ -2721,6 +2721,12 @@
             const sym = String(bot.pair).replace('/', '').toUpperCase();
             if (sym.endsWith('USDT')) window.selectBot03Symbol(sym);
           }
+        } else if (idUpper.includes('BOT-04') || idUpper.includes('STORM') || nameUpper.includes('STORM')) {
+          window.switchAppView('bot04');
+          if (bot && bot.pair && typeof window.selectBot04Symbol === 'function') {
+            const sym = String(bot.pair).replace('/', '').toUpperCase();
+            if (sym.endsWith('USDT')) window.selectBot04Symbol(sym);
+          }
         } else {
           window.switchAppView('live');
         }
@@ -3140,6 +3146,68 @@
             w.activePulse = (!bot03.paused && bot03.gates[idx] && bot03.gates[idx].passed) ? 0.85 : 0;
           });
           if (selectedBotId === bot03.id) renderInspector();
+        }
+      }
+    } catch (_) { /* silent */ }
+
+    try {
+      const resB04 = await fetch('/api/bot04/state', { cache: 'no-store' });
+      if (resB04.ok) {
+        const p04 = await resB04.json();
+        const st04 = p04.state || p04;
+        const bot04 = bots.find(b => b.id === 'BOT-04');
+        if (bot04 && st04) {
+          const active = Array.isArray(st04.open_positions) ? st04.open_positions : [];
+          const wl = Array.isArray(st04.watchlist) ? st04.watchlist : [];
+          const eq = parseFloat(st04.paper_equity_usd || '200') || 200;
+          const initEq = parseFloat(st04.initial_equity_usd || '200') || 200;
+          const pnl = eq - initEq;
+          const wins = Number(st04.win_count || 0);
+          const losses = Number(st04.loss_count || 0);
+          const trades = wins + losses;
+          const wlTxt = `${wins}W-${losses}L`;
+          const wr = st04.win_rate_pct !== undefined ? `${Number(st04.win_rate_pct).toFixed(0)}%` : '--';
+          const dw = st04.darwin_summary || {};
+          const goCnt = Number(st04.go_count || 0);
+          const gCnt = Number(st04.golden_count || 0);
+          const lamCnt = Number(st04.laminar_count || 0);
+          const fReg = (st04.forest && st04.forest.macro_regime) || 'SCAN';
+          const topSym = active.length
+            ? String(active[0].symbol)
+            : (st04.top_go_symbol || st04.top_golden_symbol || (wl.length && wl[0].symbol ? String(wl[0].symbol) : 'BNBUSDT'));
+
+          bot04.paused = !st04.auto_trade && active.length === 0;
+          bot04.pair = `${topSym.replace('USDT', '')}/USDT`;
+          bot04.pnlText = `${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`;
+          bot04.pnlPositive = pnl >= 0;
+          bot04.winRateText = active.length
+            ? `V2 · ${active.length} OPEN`
+            : (st04.auto_trade
+              ? (trades > 0 ? `PAPER · ${wlTxt} · ${wr}` : `PAPER · ${gCnt}★ / ${lamCnt} LAM`)
+              : (trades > 0 ? `STDBY · ${wlTxt}` : `V2 · ${gCnt} GOLDEN`));
+
+          bot04.gates = [
+            { key: 'ST4H', label: 'Worker 1 · 4H SuperTrend(10, 2.5) + EMA10/20/50', passed: wl.length > 0, detail: `${fReg} (${(st04.forest && st04.forest.breadth_pct) || '50'}% > 4H EMA20)` },
+            { key: 'CHOP', label: 'Worker 2 · Dreiss CHOP(14) ≤ 52 & Kaufman ER10', passed: lamCnt > 0 || goCnt > 0, detail: `${lamCnt} laminar waves · ${goCnt} V2 GO` },
+            { key: 'DARWIN', label: 'Worker 3 · ★ Storm-Surge Golden → Darwin Feed', passed: gCnt > 0 || Number(dw.non_chop || 0) > 0, detail: `${gCnt} Golden promoted · ${dw.non_chop || 0} Darwin healthy` },
+            { key: 'ADX_VI', label: 'Worker 4 · Wilder ADX≥20 + Vortex + Tsunami Gov', passed: true, detail: `Phase: ${(st04.storm_protocol && st04.storm_protocol.phase) || 'NORMAL_WATERS'} · SL 1.8× / TP 3.8×` },
+            { key: 'EXEC', label: 'Worker 5 · BOT-04 V2 24/7 Realistic Paper Broker', passed: Boolean(st04.auto_trade) || active.length > 0, detail: `${st04.auto_trade ? '24/7 AUTO-PAPER' : 'PAUSED'} · ${active.length} open · $${eq.toFixed(2)}` },
+            { key: 'LEDGER', label: 'Worker 6 · Dual Paper & AWS Live Decimal Ledger', passed: true, detail: `${wlTxt} · WR ${wr} · PF ${st04.profit_factor || '0.00'}×` }
+          ];
+
+          const wSigs04 = [
+            `${(st04.forest && st04.forest.breadth_pct) || '50'}%`,
+            `${lamCnt} LAM`,
+            `${gCnt} ★`,
+            `${goCnt} GO`,
+            st04.auto_trade ? (active.length ? `${active.length} OPEN` : '24/7 ON') : 'STDBY',
+            wlTxt
+          ];
+          bot04.workers.forEach((w, idx) => {
+            w.signal = wSigs04[idx] || '';
+            w.activePulse = (!bot04.paused && bot04.gates[idx] && bot04.gates[idx].passed) ? 0.85 : 0;
+          });
+          if (selectedBotId === bot04.id) renderInspector();
         }
       }
     } catch (_) { /* silent */ }

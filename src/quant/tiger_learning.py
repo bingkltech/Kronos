@@ -492,12 +492,13 @@ class TigerLearningEngine:
         if effective_win_rate < Decimal("50.0") and total_trades >= 2:
             calibrated_cvd_z = Decimal("2.4")
 
-        # Dynamic TP/SL Adaptation based on MFE
-        calibrated_slow_tp = Decimal("0.0101")
-        calibrated_slow_sl = Decimal("0.0066")
-        if avg_mfe > Decimal("0") and avg_mfe < Decimal("0.0080") and total_trades >= 3:
-            calibrated_slow_tp = Decimal("0.0080")
-            calibrated_slow_sl = Decimal("0.0055")
+        # Dynamic TP/SL Adaptation with Algebraic Lesson #10 Deadlock Floor:
+        # Never shrink TP/SL below Net R:R >= 1.40 (prevents permanent OMS_NET_RR_BELOW_MIN_L10 deadlock!)
+        calibrated_slow_tp = Decimal("0.0162")
+        calibrated_slow_sl = Decimal("0.0090")
+        if avg_mfe > Decimal("0.0180") and total_trades >= 5:
+            calibrated_slow_tp = Decimal("0.0220")
+            calibrated_slow_sl = Decimal("0.0110")
 
         audit_id = f"TIGER_AUDIT_{int(now.timestamp())}"
 

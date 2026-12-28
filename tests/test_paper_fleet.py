@@ -88,12 +88,11 @@ def test_fleet_auto_restart_and_persistent_manual_pause(tmp_path: Path) -> None:
         mgr2.stop_all()
 
 
-def test_default_paper_fleet_registers_all_five_pc_paper_bots() -> None:
+def test_default_paper_fleet_registers_all_external_pc_paper_bots() -> None:
     specs = build_default_paper_fleet()
     bot_ids = [s.bot_id for s in specs]
     assert bot_ids == [
         "bot_tiger_paper",
-        "bot_kronos_challengers",
         "bot_neon_paper",
         "bot_one_model_paper",
         "bot_orderflow_trap_paper",

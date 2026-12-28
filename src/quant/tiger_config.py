@@ -117,6 +117,44 @@ class TigerBracketConfig:
 
 
 @dataclass(frozen=True)
+class TigerV3SweepConfig:
+    """
+    BOT-02 TIGER V3 — Predatory 15m CVD-Absorption Liquidity Sweep Reclaim parameters.
+    Validated across 27 Binance USD-M Futures symbols (155,520 real 15m candles) with
+    0% overlap vs BOT-01 LIGHTNING V2 and positive Net EV under 2.0x hostile friction.
+    """
+    enabled: bool = True
+    bar_interval: str = "15m"
+    swing_lookback_bars: int = 16                           # 4-hour structural swing high/low (16 x 15m)
+    min_cvd_r4_ratio: Decimal = Decimal("0.03")             # 1h net executed taker delta >= 3% in reclaim direction
+    min_bar_delta_ratio: Decimal = Decimal("0.05")          # Confirmed reclaim bar executed taker delta >= 5%
+    min_wick_ratio: Decimal = Decimal("0.20")               # Minimum rejection wick >= 20% of bar range
+    outer_close_threshold: Decimal = Decimal("0.60")        # Close in outer 40% (>=0.60 BUY, <=0.40 SELL)
+    max_24h_abs_return: Decimal = Decimal("0.30")           # Outlier Shield: |24h| <= 30%
+    buy_min_24h_return: Decimal = Decimal("-0.05")          # Anti-Falling-Knife Guard for BUYs
+    buy_min_rs24_vs_btc: Decimal = Decimal("0.00")          # BUY altcoin must not underperform BTC over 24h
+    sell_max_rs24_vs_btc: Decimal = Decimal("0.06")         # SELL veto on runaway parabolic leaders
+    sell_max_24h_return: Decimal = Decimal("0.15")          # SELL veto on >+15% 24h freight trains
+    sl_atr_mult: Decimal = Decimal("2.00")                  # 2.0x 15m ATR14 stop-loss (clears Lesson #39 noise floor)
+    tp_atr_mult: Decimal = Decimal("3.60")                  # 3.6x 15m ATR14 take-profit (1.80:1 raw R:R -> Net R:R >= 1.50)
+    min_sl_pct: Decimal = Decimal("0.0090")                 # 0.90% floor (immune to OMS_NET_RR_BELOW_MIN_L10 deadlock)
+    max_sl_pct: Decimal = Decimal("0.0250")                 # 2.50% ceiling
+    min_tp_pct: Decimal = Decimal("0.0162")                 # 1.62% floor (guarantees >= 1.80x SL)
+    max_tp_pct: Decimal = Decimal("0.0500")                 # 5.00% ceiling
+    be_ratchet_r: Decimal = Decimal("1.10")                 # Causal +1.1R profit cushion breakeven lock
+    trail_atr_mult: Decimal = Decimal("1.60")               # Causal 1.6x ATR14 runner trail after +1.1R
+    be_fee_buffer_pct: Decimal = Decimal("0.0020")          # +0.20% breakeven fee buffer
+    max_hold_hours: int = 9                                 # 9h horizon (36 x 15m bars, Lesson #39 sweet spot)
+    max_r_drag: Decimal = Decimal("0.15")                   # Hard R_drag <= 15% friction ceiling (Lesson #47)
+    max_spread_bps: Decimal = Decimal("5.0")                # 5.0 bps max spread hygiene
+    win_cooldown_minutes: int = 15                          # Asymmetric cooldown (Lesson #50): 15m after win
+    loss_cooldown_minutes: int = 30                         # Asymmetric cooldown (Lesson #50): 30m after loss
+    max_concurrent_positions: int = 3                       # Portfolio concurrency cap (Champion Prey discipline)
+    high_wr_partial_tp_enabled: bool = False                # Optional 50% partial-TP at +1.0R mode (60-64% WR)
+    partial_tp_r: Decimal = Decimal("1.00")
+
+
+@dataclass(frozen=True)
 class TigerMasterConfig:
     """Root configuration container for Strategy #3 (Stalking Tiger)."""
     rate_limit: TigerApiRateLimitConfig = field(default_factory=TigerApiRateLimitConfig)
@@ -124,6 +162,7 @@ class TigerMasterConfig:
     temporal: TigerTemporalConfig = field(default_factory=TigerTemporalConfig)
     orderflow: TigerOrderflowConfig = field(default_factory=TigerOrderflowConfig)
     brackets: TigerBracketConfig = field(default_factory=TigerBracketConfig)
+    v3_sweep: TigerV3SweepConfig = field(default_factory=TigerV3SweepConfig)
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize configuration to a JSON-compatible dictionary."""
@@ -157,6 +196,7 @@ class TigerMasterConfig:
         p_temp = data.get("temporal", {})
         p_of = data.get("orderflow", {})
         p_brk = data.get("brackets", {})
+        p_v3 = data.get("v3_sweep", {})
 
         return cls(
             rate_limit=TigerApiRateLimitConfig(
@@ -169,7 +209,7 @@ class TigerMasterConfig:
                 ws_ping_interval_seconds=int(p_rate.get("ws_ping_interval_seconds", 60)),
             ),
             sieve=TigerUniverseSieveConfig(
-                min_24h_turnover_usd=Decimal(str(p_sieve.get("min_24h_turnover_usd", "30000000.00"))),
+                min_24h_turnover_usd=Decimal(str(p_sieve.get("min_24h_turnover_usd", "50000000.00"))),
                 max_universe_size=int(p_sieve.get("max_universe_size", 150)),
                 active_sniper_slots=int(p_sieve.get("active_sniper_slots", 5)),
                 min_volatility_score=Decimal(str(p_sieve.get("min_volatility_score", "0.020"))),
@@ -179,6 +219,9 @@ class TigerMasterConfig:
             temporal=TigerTemporalConfig(
                 signal_ttl_seconds=int(p_temp.get("signal_ttl_seconds", 90)),
                 max_analysis_window_minutes=int(p_temp.get("max_analysis_window_minutes", 15)),
+                zero_mfe_abort_seconds=int(p_temp.get("zero_mfe_abort_seconds", 30)),
+                zero_mfe_max_loss_pct=Decimal(str(p_temp.get("zero_mfe_max_loss_pct", "-0.0025"))),
+                zero_mfe_max_favorable_pct=Decimal(str(p_temp.get("zero_mfe_max_favorable_pct", "0.0005"))),
                 velocity_check_minutes=int(p_temp.get("velocity_check_minutes", 8)),
                 velocity_min_gain_pct=Decimal(str(p_temp.get("velocity_min_gain_pct", "0.0050"))),
                 stall_scratch_minutes=int(p_temp.get("stall_scratch_minutes", 12)),
@@ -187,12 +230,16 @@ class TigerMasterConfig:
                 hard_temporal_expiry_minutes=int(p_temp.get("hard_temporal_expiry_minutes", 15)),
                 fleet_inter_trade_cooldown_seconds=int(p_temp.get("fleet_inter_trade_cooldown_seconds", 60)),
                 max_correlated_signals_per_scan=int(p_temp.get("max_correlated_signals_per_scan", 1)),
+                plateau_ratchet_enabled=bool(p_temp.get("plateau_ratchet_enabled", True)),
+                plateau_ratchet_minutes=int(p_temp.get("plateau_ratchet_minutes", 5)),
+                plateau_min_mfe_pct=Decimal(str(p_temp.get("plateau_min_mfe_pct", "0.0020"))),
+                plateau_be_buffer_pct=Decimal(str(p_temp.get("plateau_be_buffer_pct", "-0.0010"))),
             ),
             orderflow=TigerOrderflowConfig(
                 ofi_threshold=Decimal(str(p_of.get("ofi_threshold", "0.45"))),
                 micro_price_skew_bps=Decimal(str(p_of.get("micro_price_skew_bps", "0.20"))),
                 cvd_divergence_sigma=Decimal(str(p_of.get("cvd_divergence_sigma", "1.4"))),
-                absorption_wick_min_ratio=Decimal(str(p_of.get("absorption_wick_min_ratio", "0.30"))),
+                absorption_wick_min_ratio=Decimal(str(p_of.get("absorption_wick_min_ratio", "0.45"))),
                 steamroller_vol_multiplier=Decimal(str(p_of.get("steamroller_vol_multiplier", "4.5"))),
                 max_spread_pct=Decimal(str(p_of.get("max_spread_pct", "0.0005"))),
                 min_trapped_trader_density=Decimal(str(p_of.get("min_trapped_trader_density", "0.65"))),
@@ -204,7 +251,9 @@ class TigerMasterConfig:
                 delta_oi_filter_enabled=bool(p_of.get("delta_oi_filter_enabled", True)),
                 min_delta_oi_pct=Decimal(str(p_of.get("min_delta_oi_pct", "0.0001"))),
                 oi_lookback_seconds=int(p_of.get("oi_lookback_seconds", 180)),
-                buy_absorption_wick_min_ratio=Decimal(str(p_of.get("buy_absorption_wick_min_ratio", "0.35"))),
+                falling_knife_guard_enabled=bool(p_of.get("falling_knife_guard_enabled", True)),
+                buy_absorption_wick_min_ratio=Decimal(str(p_of.get("buy_absorption_wick_min_ratio", "0.60"))),
+                buy_max_24h_drop_abs_pct=Decimal(str(p_of.get("buy_max_24h_drop_abs_pct", "10.0"))),
             ),
             brackets=TigerBracketConfig(
                 slow_vol_atr_threshold_pct=Decimal(str(p_brk.get("slow_vol_atr_threshold_pct", "0.0100"))),
@@ -226,6 +275,37 @@ class TigerMasterConfig:
                 consecutive_loss_pause_count=int(p_brk.get("consecutive_loss_pause_count", 5)),
                 consecutive_loss_cooldown_minutes=int(p_brk.get("consecutive_loss_cooldown_minutes", 60)),
                 daily_drawdown_limit_ratio=Decimal(str(p_brk.get("daily_drawdown_limit_ratio", "0.030"))),
+            ),
+            v3_sweep=TigerV3SweepConfig(
+                enabled=bool(p_v3.get("enabled", True)),
+                bar_interval=str(p_v3.get("bar_interval", "15m")),
+                swing_lookback_bars=int(p_v3.get("swing_lookback_bars", 16)),
+                min_cvd_r4_ratio=Decimal(str(p_v3.get("min_cvd_r4_ratio", "0.03"))),
+                min_bar_delta_ratio=Decimal(str(p_v3.get("min_bar_delta_ratio", "0.05"))),
+                min_wick_ratio=Decimal(str(p_v3.get("min_wick_ratio", "0.20"))),
+                outer_close_threshold=Decimal(str(p_v3.get("outer_close_threshold", "0.60"))),
+                max_24h_abs_return=Decimal(str(p_v3.get("max_24h_abs_return", "0.30"))),
+                buy_min_24h_return=Decimal(str(p_v3.get("buy_min_24h_return", "-0.05"))),
+                buy_min_rs24_vs_btc=Decimal(str(p_v3.get("buy_min_rs24_vs_btc", "0.00"))),
+                sell_max_rs24_vs_btc=Decimal(str(p_v3.get("sell_max_rs24_vs_btc", "0.06"))),
+                sell_max_24h_return=Decimal(str(p_v3.get("sell_max_24h_return", "0.15"))),
+                sl_atr_mult=Decimal(str(p_v3.get("sl_atr_mult", "2.00"))),
+                tp_atr_mult=Decimal(str(p_v3.get("tp_atr_mult", "3.60"))),
+                min_sl_pct=Decimal(str(p_v3.get("min_sl_pct", "0.0090"))),
+                max_sl_pct=Decimal(str(p_v3.get("max_sl_pct", "0.0250"))),
+                min_tp_pct=Decimal(str(p_v3.get("min_tp_pct", "0.0162"))),
+                max_tp_pct=Decimal(str(p_v3.get("max_tp_pct", "0.0500"))),
+                be_ratchet_r=Decimal(str(p_v3.get("be_ratchet_r", "1.10"))),
+                trail_atr_mult=Decimal(str(p_v3.get("trail_atr_mult", "1.60"))),
+                be_fee_buffer_pct=Decimal(str(p_v3.get("be_fee_buffer_pct", "0.0020"))),
+                max_hold_hours=int(p_v3.get("max_hold_hours", 9)),
+                max_r_drag=Decimal(str(p_v3.get("max_r_drag", "0.15"))),
+                max_spread_bps=Decimal(str(p_v3.get("max_spread_bps", "5.0"))),
+                win_cooldown_minutes=int(p_v3.get("win_cooldown_minutes", 15)),
+                loss_cooldown_minutes=int(p_v3.get("loss_cooldown_minutes", 30)),
+                max_concurrent_positions=int(p_v3.get("max_concurrent_positions", 3)),
+                high_wr_partial_tp_enabled=bool(p_v3.get("high_wr_partial_tp_enabled", False)),
+                partial_tp_r=Decimal(str(p_v3.get("partial_tp_r", "1.00"))),
             ),
         )
 

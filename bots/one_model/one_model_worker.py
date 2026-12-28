@@ -22,17 +22,21 @@ import pandas as pd
 
 from bots.kronos_signal_worker import AphaPolicyGate
 from bots.one_model.fvg_detector import (
+    Bias,
     Candle,
     FairValueGap,
     ZERO,
+    compute_atr_series,
     detect_fvgs,
     detect_swings,
     df_to_candles,
+    evaluate_1d_macro_regime,
     find_nearest_erl,
     to_decimal,
 )
 from bots.one_model.mtf_chain_fsm import (
     ActiveSetup,
+    ContextState,
     MTFChainFSM,
     SetupStatus,
     StateEvent,
@@ -43,7 +47,10 @@ from src.quant.darwin.live_arena_daemon import DarwinFileSnapshotRouter
 from src.quant.darwin.models import AssetStage, BotSpecies
 
 logger = logging.getLogger("kronos.bots.one_model_worker")
-DEFAULT_FALLBACK_ASSETS = ("BTCUSDT", "ETHUSDT", "SOLUSDT")
+DEFAULT_FALLBACK_ASSETS = (
+    "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "AVAXUSDT",
+    "LINKUSDT", "SUIUSDT", "NEARUSDT", "ENAUSDT", "AAVEUSDT", "RENDERUSDT",
+)
 
 ATTRIBUTION_TAGS = frozenset(
     {
@@ -100,20 +107,76 @@ class OneModelWorker:
         self._fsms: Dict[str, MTFChainFSM] = {}
         self._last_seen_ts: Dict[tuple[str, str], str] = {}
         self._emitted_trade_keys: set[str] = set()
+        self._macro_1d_cache: Dict[str, Dict[str, Any]] = {}
         self.event_log: List[StateEvent] = []
 
-    def get_darwin_assets(self, fallback_symbols: Sequence[str] = DEFAULT_FALLBACK_ASSETS) -> List[str]:
-        """Pull active EXECUTION_RING symbols from Darwin snapshot; fall back safely if offline."""
+    def get_darwin_assets(
+        self,
+        fallback_symbols: Sequence[str] = DEFAULT_FALLBACK_ASSETS,
+        include_fallbacks: bool = False,
+    ) -> List[str]:
+        """Pull active EXECUTION_RING symbols from Darwin (+ active FSM symbols); merge fallbacks when requested or offline."""
+        ordered: List[str] = []
+        seen: set[str] = set()
+
+        def _add(sym: str) -> None:
+            u = str(sym).upper()
+            if u and u not in seen:
+                seen.add(u)
+                ordered.append(u)
+
+        # 1. Never drop a symbol with an active setup or CONTEXT_ACTIVE
+        for sym, fsm in self._fsms.items():
+            if fsm.has_active_setup or fsm.context_state is ContextState.CONTEXT_ACTIVE:
+                _add(sym)
+
+        # 2. Darwin EXECUTION_RING symbols + (in V2 include_fallbacks mode) all non-chop Darwin perpetuals ranked by opportunity_score
+        ring_found = False
         snap = self.darwin_router._load() if self.darwin_router is not None else None
         if snap and isinstance(snap.get("slots"), list):
-            ring = [
-                str(r["symbol"]).upper()
-                for r in snap["slots"]
-                if r.get("symbol") and r.get("stage") == AssetStage.EXECUTION_RING.value
-            ]
-            if ring:
-                return ring
-        return [s.upper() for s in fallback_symbols]
+            for r in snap["slots"]:
+                if r.get("symbol") and r.get("stage") == AssetStage.EXECUTION_RING.value:
+                    _add(r["symbol"])
+                    ring_found = True
+            if include_fallbacks:
+                non_chop = sorted(
+                    [
+                        (float(r.get("opportunity_score") or 0.0), str(r["symbol"]).upper())
+                        for r in snap["slots"]
+                        if r.get("symbol")
+                        and str(r.get("symbol")).upper() != "DOGEUSDT"
+                        and str(r.get("cell_micro", "")).upper() != "CELL_C_TOXIC_CHOP"
+                    ],
+                    key=lambda item: item[0],
+                    reverse=True,
+                )
+                for _, sym in non_chop[:12]:
+                    _add(sym)
+
+        # 3. Persistent structural liquid perpetuals (when Darwin offline or include_fallbacks=True)
+        if not ring_found or include_fallbacks:
+            for s in fallback_symbols:
+                _add(s)
+
+        return ordered[:16]
+
+    def _macro_1d_allows(self, symbol: str, bias: Bias) -> tuple[bool, str]:
+        """Check causal 1D EMA50 trend alignment & ER14 non-chop gate when configured."""
+        if not self.config.require_1d_trend_alignment and self.config.min_1d_efficiency_ratio <= ZERO:
+            return (True, "Macro 1D gate disabled")
+        info = self._macro_1d_cache.get(symbol.upper())
+        if not info:
+            return (True, "Macro 1D frame not supplied (fail-open)")
+        er14 = to_decimal(info.get("er14", ZERO))
+        if self.config.min_1d_efficiency_ratio > ZERO and er14 < self.config.min_1d_efficiency_ratio:
+            return (False, f"1D ER14 {er14:.3f} < {self.config.min_1d_efficiency_ratio:.2f} (chop veto)")
+        if self.config.require_1d_trend_alignment:
+            tb = str(info.get("trend_bias", "NEUTRAL")).upper()
+            if bias is Bias.BULLISH and tb != "BULLISH":
+                return (False, f"1D trend {tb} opposes BULLISH setup")
+            if bias is Bias.BEARISH and tb != "BEARISH":
+                return (False, f"1D trend {tb} opposes BEARISH setup")
+        return (True, "1D EMA50 + ER14 aligned")
 
     def _darwin_habitat_ok(self, symbol: str, proposed_side: Optional[str] = None) -> bool:
         """Check Darwin habitat gate (fails open when Darwin snapshot is offline/advisory)."""
@@ -128,6 +191,77 @@ class OneModelWorker:
         if sym not in self._fsms:
             self._fsms[sym] = MTFChainFSM(sym, self.config, self.sizer)
         return self._fsms[sym]
+
+    def save_fsm_state(self, path: str) -> None:
+        """Atomically persist all per-symbol FSM states and account equity to disk."""
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+            payload = {
+                "bot_id": self.bot_id,
+                "account_equity": str(self.account_equity),
+                "saved_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "fsms": {sym: fsm.to_dict() for sym, fsm in self._fsms.items()},
+            }
+            tmp = f"{path}.{os.getpid()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+            for attempt in range(4):
+                try:
+                    os.replace(tmp, path)
+                    return
+                except PermissionError:
+                    if attempt < 3:
+                        import time as _t
+                        _t.sleep(0.05 * (attempt + 1))
+                    else:
+                        with open(path, "w", encoding="utf-8") as f:
+                            json.dump(payload, f, indent=2)
+                        try:
+                            os.remove(tmp)
+                        except OSError:
+                            pass
+        except Exception as exc:
+            logger.debug("OneModel FSM state save notice: %s", exc)
+
+    def load_fsm_state(self, path: str) -> int:
+        """Restore persisted per-symbol FSM states & paper equity. Returns count loaded."""
+        if not path or not os.path.exists(path):
+            return 0
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                raw = json.load(f) or {}
+            if raw.get("account_equity") is not None:
+                self.account_equity = to_decimal(raw["account_equity"], "10000")
+            loaded = 0
+            for sym, fdict in (raw.get("fsms") or {}).items():
+                fsm = self.get_fsm(sym)
+                fsm.load_from_dict(fdict)
+                loaded += 1
+            return loaded
+        except Exception as exc:
+            logger.debug("OneModel FSM state load notice: %s", exc)
+            return 0
+
+    def flatten_all_paper(self, price_lookup: Optional[Dict[str, Decimal]] = None) -> int:
+        """Flatten all PENDING/OPEN paper setups cleanly (strictly PAPER mode)."""
+        if self.mode != "PAPER":
+            raise PermissionError("flatten_all_paper is strictly restricted to PAPER mode.")
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        closed_n = 0
+        for sym, fsm in self._fsms.items():
+            setup = fsm.active_setup
+            if setup is None:
+                continue
+            if setup.status is SetupStatus.PENDING:
+                ev = fsm._cancel_pending("CANCELLED_MANUAL_FLATTEN", now_iso, "Manual paper flatten")
+                self._record_events(fsm, [ev], regime="MANUAL")
+                closed_n += 1
+            elif setup.status is SetupStatus.OPEN:
+                px = (price_lookup or {}).get(sym) or setup.plan.entry_price
+                fsm._finish_setup(setup, SetupStatus.CLOSED_SL, now_iso, to_decimal(px))
+                self._emit_closed_trade(setup, "MANUAL_FLATTEN", regime="MANUAL")
+                closed_n += 1
+        return closed_n
 
     def _apha_check(self, symbol: str, strategy_tag: str, regime: str) -> tuple[bool, Decimal, str]:
         allowed, weight_mult, _, reason = self.policy_gate.evaluate(
@@ -384,14 +518,21 @@ class OneModelWorker:
         candle: Candle,
         new_mtf_fvg: Optional[FairValueGap] = None,
         regime: str = "TRENDING",
+        sl_buffer_override: Optional[Decimal] = None,
     ) -> List[StateEvent]:
-        """Advance the symbol FSM on a new MTF bar (APHA & Darwin gated for Path A)."""
+        """Advance the symbol FSM on a new MTF bar (APHA, 1D Macro & Darwin gated for Path A)."""
         fsm = self.get_fsm(symbol)
         if not fsm.has_active_setup:
-            allowed, weight_mult, reason = self._apha_check(symbol, "ENTRY_PATH_A_DAILY", regime)
+            apha_tag = "ENTRY_PATH_A_DAILY" if self.config.strict_video_mode else "V2_SWING_PATH_A"
+            allowed, weight_mult, reason = self._apha_check(symbol, apha_tag, regime)
             if not allowed:
                 logger.info("APHA vetoed Path A on %s: %s", symbol, reason)
                 return []
+            if new_mtf_fvg is not None:
+                ok_1d, r_1d = self._macro_1d_allows(symbol, new_mtf_fvg.bias)
+                if not ok_1d:
+                    logger.debug("1D Macro vetoed Path A on %s: %s", symbol, r_1d)
+                    new_mtf_fvg = None
             if new_mtf_fvg is not None and not self._darwin_habitat_ok(symbol, new_mtf_fvg.bias.side):
                 logger.info("Darwin habitat vetoed Path A on %s", symbol)
                 return []
@@ -403,6 +544,7 @@ class OneModelWorker:
             new_mtf_fvg=new_mtf_fvg,
             account_equity=self.account_equity,
             weight_multiplier=weight_mult,
+            sl_buffer_override=sl_buffer_override,
         )
         return self._record_events(fsm, events, regime=regime)
 
@@ -412,14 +554,21 @@ class OneModelWorker:
         candle: Candle,
         new_ltf_fvg: Optional[FairValueGap] = None,
         regime: str = "TRENDING",
+        sl_buffer_override: Optional[Decimal] = None,
     ) -> List[StateEvent]:
-        """Advance the symbol FSM on a new LTF bar (APHA & Darwin gated for Path B)."""
+        """Advance the symbol FSM on a new LTF bar (APHA, 1D Macro & Darwin gated for Path B)."""
         fsm = self.get_fsm(symbol)
         if not fsm.has_active_setup:
-            allowed, weight_mult, reason = self._apha_check(symbol, "ENTRY_PATH_B_4H_CHAIN", regime)
+            apha_tag = "ENTRY_PATH_B_4H_CHAIN" if self.config.strict_video_mode else "V2_SWING_PATH_B"
+            allowed, weight_mult, reason = self._apha_check(symbol, apha_tag, regime)
             if not allowed:
                 logger.info("APHA vetoed Path B on %s: %s", symbol, reason)
                 return []
+            if new_ltf_fvg is not None and fsm.displacement_broken:
+                ok_1d, r_1d = self._macro_1d_allows(symbol, new_ltf_fvg.bias)
+                if not ok_1d:
+                    logger.debug("1D Macro vetoed Path B on %s: %s", symbol, r_1d)
+                    new_ltf_fvg = None
             if new_ltf_fvg is not None and not self._darwin_habitat_ok(symbol, new_ltf_fvg.bias.side):
                 logger.info("Darwin habitat vetoed Path B on %s", symbol)
                 return []
@@ -430,6 +579,7 @@ class OneModelWorker:
             new_ltf_fvg=new_ltf_fvg,
             account_equity=self.account_equity,
             weight_multiplier=weight_mult,
+            sl_buffer_override=sl_buffer_override,
         )
         return self._record_events(fsm, events, regime=regime)
 
@@ -440,16 +590,23 @@ class OneModelWorker:
         mtf_df: pd.DataFrame,
         ltf_df: pd.DataFrame,
         regime: str = "TRENDING",
+        macro_1d_df: Optional[pd.DataFrame] = None,
     ) -> List[StateEvent]:
         """
         Zero-lookahead chronological batch runner across HTF/MTF/LTF DataFrames.
         Interleaves bars strictly by `(timestamp, priority)` so future HTF/MTF bars
         never leak ahead of LTF execution.
         """
+        sym = symbol.upper()
+        if macro_1d_df is not None and len(macro_1d_df) > 0:
+            self._macro_1d_cache[sym] = evaluate_1d_macro_regime(macro_1d_df)
+
         htf_fvgs = detect_fvgs(htf_df, self.config.htf)
-        htf_swings = detect_swings(htf_df, left=1, right=1)
+        htf_swings = detect_swings(htf_df, left=2, right=2)
         mtf_fvgs = {f.formed_index: f for f in detect_fvgs(mtf_df, self.config.mtf)}
         ltf_fvgs = {f.formed_index: f for f in detect_fvgs(ltf_df, self.config.ltf)}
+        mtf_atrs = compute_atr_series(mtf_df, period=14) if self.config.sl_atr_buffer_mult > ZERO else []
+        ltf_atrs = compute_atr_series(ltf_df, period=14) if self.config.sl_atr_buffer_mult > ZERO else []
 
         timeline: List[tuple[str, int, str, Candle]] = []
         for c in df_to_candles(htf_df):
@@ -460,7 +617,7 @@ class OneModelWorker:
             timeline.append((c.timestamp, 2, "LTF", c))
         timeline.sort(key=lambda item: (item[0], item[1]))
 
-        sym = symbol.upper()
+        age_cap = self.config.max_htf_fvg_age_bars
         all_events: List[StateEvent] = []
         for _, _, tf_kind, c in timeline:
             ts_key = (sym, tf_kind)
@@ -469,12 +626,31 @@ class OneModelWorker:
                 continue
             self._last_seen_ts[ts_key] = c.timestamp
             if tf_kind == "HTF":
-                cand_fvg = next((f for f in reversed(htf_fvgs) if f.formed_index < c.index), None)
-                past_swings = [s for s in htf_swings if s.index < c.index]
+                cand_fvg = next(
+                    (
+                        f
+                        for f in reversed(htf_fvgs)
+                        if f.formed_index < c.index
+                        and (age_cap <= 0 or (c.index - f.formed_index) <= age_cap)
+                        and f.is_mitigated_by(c)
+                    ),
+                    None,
+                )
+                past_swings = [s for s in htf_swings if s.index + 2 <= c.index]
                 erl = find_nearest_erl(past_swings, cand_fvg.bias, c.close) if cand_fvg else None
                 all_events.extend(self.step_htf(sym, c, cand_fvg, erl, regime=regime))
             elif tf_kind == "MTF":
-                all_events.extend(self.step_mtf(sym, c, mtf_fvgs.get(c.index), regime=regime))
+                buf = (
+                    (mtf_atrs[c.index] * self.config.sl_atr_buffer_mult).quantize(Decimal("0.000001"))
+                    if mtf_atrs and c.index < len(mtf_atrs)
+                    else None
+                )
+                all_events.extend(self.step_mtf(sym, c, mtf_fvgs.get(c.index), regime=regime, sl_buffer_override=buf))
             else:
-                all_events.extend(self.step_ltf(sym, c, ltf_fvgs.get(c.index), regime=regime))
+                buf = (
+                    (ltf_atrs[c.index] * self.config.sl_atr_buffer_mult).quantize(Decimal("0.000001"))
+                    if ltf_atrs and c.index < len(ltf_atrs)
+                    else None
+                )
+                all_events.extend(self.step_ltf(sym, c, ltf_fvgs.get(c.index), regime=regime, sl_buffer_override=buf))
         return all_events

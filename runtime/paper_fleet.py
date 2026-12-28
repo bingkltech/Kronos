@@ -51,7 +51,10 @@ class _BotRuntime:
 
 
 def build_default_paper_fleet() -> List[PaperBotSpec]:
-    """Declarative registry of all 24/7 PC paper-trading bots managed by the app (PAPER only)."""
+    """Declarative registry of external 24/7 PC paper-trading workers managed by the app (PAPER only).
+    Note: BOT-08, BOT-09 (SIGMA-STAT AI), and BOT-10 (WHALE-FLOW AI) run natively in-process
+    inside webui/app.py via independent 24/7 Watchdog threads (zero duplicate OS subprocesses).
+    """
     py = sys.executable
     return [
         PaperBotSpec(
@@ -66,25 +69,20 @@ def build_default_paper_fleet() -> List[PaperBotSpec]:
             ],
         ),
         PaperBotSpec(
-            bot_id="bot_kronos_challengers",
-            display_name="BOT-09 (15m) & BOT-10 (5m) Pure Kronos-AI Challengers",
-            command=[py, str(REPO_ROOT / "scripts" / "run_kronos_ai_challengers.py")],
-        ),
-        PaperBotSpec(
             bot_id="bot_neon_paper",
             display_name="BOT-05/06 NEON v2.0 (24/7 Paper Daemon)",
             command=[py, str(REPO_ROOT / "scripts" / "neon_paper_daemon.py"), "--poll-sec", "120"],
         ),
         PaperBotSpec(
             bot_id="bot_one_model_paper",
-            display_name="BOT-11 ONE-MODEL MTF FVG (24/7 Paper Daemon)",
+            display_name="BOT-11 ONE-MODEL V2 (24/7 Paper Daemon · 1W/4H/1H)",
             command=[
                 py,
                 str(REPO_ROOT / "scripts" / "one_model_worker_daemon.py"),
                 "--preset",
-                "VIDEO_DEFAULT",
+                "SWING_FRACTAL",
                 "--poll-sec",
-                "60",
+                "180",
             ],
         ),
         PaperBotSpec(

@@ -45,6 +45,45 @@ WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath
 ALERT_LOG_PATH = os.path.join(WORKSPACE_ROOT, "data", "trade_signal_alerts.json")
 DEFAULT_RECIPIENT = "benjohncarino@gmail.com"
 
+BOT_DISPLAY_NAMES: Dict[str, str] = {
+    "BOT-01": "BOT-01 - LIGHTNING",
+    "BOT01": "BOT-01 - LIGHTNING",
+    "LIGHTNING": "BOT-01 - LIGHTNING",
+    "APEX_SCALPER": "BOT-01 - LIGHTNING (APEX_SCALPER)",
+    "BOT-02": "BOT-02 - STALKING_TIGER",
+    "BOT02": "BOT-02 - STALKING_TIGER",
+    "STALKING_TIGER": "BOT-02 - STALKING_TIGER",
+    "TIGER": "BOT-02 - STALKING_TIGER",
+    "BOT-03": "BOT-03 - MACRO (NEON)",
+    "BOT03": "BOT-03 - MACRO (NEON)",
+    "MACRO": "BOT-03 - MACRO",
+    "NEON": "BOT-03 - MACRO (NEON)",
+    "BOT-04": "BOT-04 - STORM",
+    "BOT04": "BOT-04 - STORM",
+    "STORM": "BOT-04 - STORM",
+    "BOT-07": "BOT-07 - HVN-ABS",
+    "BOT07": "BOT-07 - HVN-ABS",
+    "HVN_ABSORPTION": "BOT-07 - HVN-ABS",
+    "BOT-08": "BOT-08 - KRONOS_AI",
+    "BOT08": "BOT-08 - KRONOS_AI",
+    "BINANCE_FUTURES_KRONOS": "BOT-08 - KRONOS_AI (BINANCE_FUTURES_KRONOS)",
+    "BOT-09": "BOT-09 - SIGMA_STAT",
+    "BOT09": "BOT-09 - SIGMA_STAT",
+    "BOT09_SIGMA": "BOT-09 - SIGMA_STAT",
+    "BOT-10": "BOT-10 - WHALE_FLOW",
+    "BOT10": "BOT-10 - WHALE_FLOW",
+    "BOT10_WHALE": "BOT-10 - WHALE_FLOW",
+    "BOT-11": "BOT-11 - ONE-MODEL_V2",
+    "BOT11": "BOT-11 - ONE-MODEL_V2",
+    "ONE_MODEL_MTF_FVG": "BOT-11 - ONE-MODEL_V2",
+}
+
+
+def format_bot_display_name(raw_name: str) -> str:
+    """Normalizes bot identifiers so every email bears the official BOT-XX # and name."""
+    cleaned = (raw_name or "UNKNOWN_BOT").strip()
+    return BOT_DISPLAY_NAMES.get(cleaned.upper(), cleaned)
+
 
 def _to_decimal(val: Union[Decimal, int, float, str, None], default: Decimal = Decimal("0")) -> Decimal:
     """Safely converts numeric values to Decimal via string casting (Zero Float Financial Math)."""
@@ -212,15 +251,16 @@ class TradeSignalNotifier:
         ts_str = alert.timestamp_utc.strftime("%Y-%m-%d %H:%M:%S UTC")
         side_color = "#00E676" if alert.side in ("BUY", "LONG") else "#FF5252"
 
+        bot_label = format_bot_display_name(alert.bot_name)
         subject = (
-            f"[Kronos Trade Signal] {alert.bot_name} | {alert.symbol} {alert.side} "
-            f"({alert.probability_pct}% Prob) — TP {alert.take_profit} / SL {alert.stop_loss}"
+            f"[Kronos Trade Signal] {bot_label} | {alert.symbol} {alert.side} "
+            f"({alert.probability_pct}% High Prob) - TP {alert.take_profit} / SL {alert.stop_loss}"
         )
 
         text_body = (
             f"Kronos High-Probability Trade Signal\n"
             f"====================================\n"
-            f"Bot             : {alert.bot_name}\n"
+            f"Bot             : {bot_label}\n"
             f"Symbol          : {alert.symbol}\n"
             f"Direction       : {alert.side}\n"
             f"Probability     : {alert.probability_pct}%\n"
@@ -247,7 +287,7 @@ class TradeSignalNotifier:
         <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:#0d1117;color:#c9d1d9;padding:24px;">
           <div style="max-width:600px;margin:0 auto;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:24px;">
             <h2 style="color:#58a6ff;margin-top:0;border-bottom:1px solid #30363d;padding-bottom:12px;">
-              Kronos Trade Signal &mdash; {alert.bot_name}
+              Kronos Trade Signal &mdash; {bot_label}
             </h2>
             <div style="background:rgba(56,139,253,0.1);border-left:4px solid {side_color};padding:12px 16px;margin:16px 0;border-radius:4px;">
               <strong style="color:{side_color};font-size:16px;">{alert.symbol} &bull; {alert.side}</strong>
@@ -307,7 +347,8 @@ class TradeSignalNotifier:
                 msg = MIMEMultipart("alternative")
                 msg["Subject"] = subject
                 msg["From"] = smtp_user
-                msg["To"] = to_email
+                recipients = [addr.strip() for addr in to_email.split(",") if addr.strip()]
+                msg["To"] = ", ".join(recipients)
                 msg.attach(MIMEText(text_body, "plain"))
                 msg.attach(MIMEText(html_body, "html"))
 
@@ -315,11 +356,11 @@ class TradeSignalNotifier:
                     with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
                         server.starttls()
                         server.login(smtp_user, smtp_pass)
-                        server.sendmail(smtp_user, [to_email], msg.as_string())
+                        server.sendmail(smtp_user, recipients, msg.as_string())
                 else:
                     with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
                         server.login(smtp_user, smtp_pass)
-                        server.sendmail(smtp_user, [to_email], msg.as_string())
+                        server.sendmail(smtp_user, recipients, msg.as_string())
 
                 logger.info(
                     "[TRADE ALERT SENT] %s %s %s (%s%%) TP=%s SL=%s -> %s",

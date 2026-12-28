@@ -650,6 +650,11 @@ def bot03_page():
     """Dedicated Independent BOT-03 MACRO V2 Dashboard"""
     return render_template('index.html', initial_view='bot03')
 
+@app.route('/bot04')
+def bot04_page():
+    """Dedicated Independent BOT-04 STORM V2 (4H Trend Momentum) Dashboard"""
+    return render_template('index.html', initial_view='bot04')
+
 @app.route('/bot11')
 def bot11_page():
     """Dedicated Independent BOT-11 ONE-MODEL V2 (MTF FVG Chain) Dashboard"""
@@ -1240,6 +1245,23 @@ try:
     bot03_macro_runner = getattr(_bot03_bp, "bot03_runner", None)
 except Exception as _bot03_err:
     logger.warning(f"BOT-03 Macro V2 Blueprint init notice: {_bot03_err}")
+
+# Register Independent BOT-04 STORM V2 Blueprint (4H SuperTrend + EMA10 Pullback-Thrust + Dreiss CHOP + Wilder ADX & Vortex + Tsunami Governor)
+bot04_storm_runner = None
+try:
+    from webui.bot04_blueprint import create_bot04_blueprint
+    _bot04_bp = create_bot04_blueprint(
+        index_engine=quant_bot.index_engine,
+        carry_specialist=quant_bot.carry_specialist,
+        news_specialist=quant_bot.news_specialist,
+        darwin_daemon=darwin_daemon,
+        aws_bridge=aws_bridge,
+        experience_recorder=alpha_experience_recorder,
+    )
+    app.register_blueprint(_bot04_bp)
+    bot04_storm_runner = getattr(_bot04_bp, "bot04_runner", None)
+except Exception as _bot04_err:
+    logger.warning(f"BOT-04 Storm V2 Blueprint init notice: {_bot04_err}")
 
 @app.route('/api/macro/overview', methods=['GET'])
 def get_macro_overview():
@@ -6016,10 +6038,11 @@ if __name__ == '__main__':
             _start_bot_watchdog("BOT-01", bot01_lightning_runner)
             _start_bot_watchdog("BOT-02", bot02_tiger_runner)
             _start_bot_watchdog("BOT-03", bot03_macro_runner)
+            _start_bot_watchdog("BOT-04", bot04_storm_runner)
             _start_bot_watchdog("BOT-08", kronos_pure_bot_runner)
             _start_bot_watchdog("BOT-09", bot09_sigma_runner)
             _start_bot_watchdog("BOT-10", bot10_whale_runner)
-            print(">> [24/7 Watchdog] Independent BOT-01, BOT-02, BOT-03, BOT-08, BOT-09 & BOT-10 watchdogs active (BOT-11 supervised by PaperFleetManager).")
+            print(">> [24/7 Watchdog] Independent BOT-01, BOT-02, BOT-03, BOT-04, BOT-08, BOT-09 & BOT-10 watchdogs active (BOT-11 supervised by PaperFleetManager).")
     # Auto-start Swarm WebSocket Telemetry Hub on ws://0.0.0.0:8765/swarm
     try:
         from webui.telemetry_hub import telemetry_hub

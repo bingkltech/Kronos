@@ -1,0 +1,23 @@
+{
+  "enabled": true,
+  "default_tier": "SHADOW",
+  "micro_notional_usd": "25.00",
+  "max_daily_loss_usd": "25.00",
+  "max_concurrent_positions": 3,
+  "default_max_slippage_bps": "25",
+  "reversal_cooldown_sec": 300,
+  "min_rr_ratio": "1.0",
+  "max_sl_pct": "10.0",
+  "margin_type": "ISOLATED",
+  "leverage": 8,
+  "session_expires_at_ms": 1798651220131,
+  "bot_tiers": {
+    "BOT-01": "SHADOW",
+    "BOT-02": "SHADOW",
+    "BOT-04": "SHADOW",
+    "BOT-08": "MICRO",
+    "BOT-09": "MICRO",
+    "BOT-10": "MICRO",
+    "BOT-11": "SHADOW"
+  }
+}

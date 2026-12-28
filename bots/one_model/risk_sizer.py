@@ -21,6 +21,7 @@ BPS_DIVISOR = Decimal("10000")
 FRACTAL_PRESETS = {
     "VIDEO_DEFAULT": ("1M", "1D", "4H"),
     "SWING_FRACTAL": ("1W", "4H", "1H"),
+    "DAILY_SWING": ("1D", "4H", "1H"),
     "INTRADAY_FRACTAL": ("1D", "1H", "15m"),
 }
 
@@ -47,12 +48,21 @@ class StrategyConfig:
     taker_fee_bps: Decimal = field(default_factory=lambda: Decimal("4"))
     slippage_bps: Decimal = field(default_factory=lambda: Decimal("2"))
     sl_buffer: Decimal = field(default_factory=lambda: Decimal("0.0"))
+    sl_atr_buffer_mult: Decimal = field(default_factory=lambda: Decimal("0.50"))
     enable_erl_cap: bool = True
     erl_overshoot_tolerance: Decimal = field(default_factory=lambda: Decimal("0.15"))
     enable_max_sl_guard: bool = True
     max_sl_pct: Decimal = field(default_factory=lambda: Decimal("0.08"))
+    min_sl_pct: Decimal = field(default_factory=lambda: Decimal("0.008"))
     enable_pending_expiry: bool = True
-    max_pending_bars: int = 12
+    max_pending_bars: int = 18
+    breakeven_trigger_r: Decimal = field(default_factory=lambda: Decimal("1.2"))
+    breakeven_pad_pct: Decimal = field(default_factory=lambda: Decimal("0.0010"))
+    require_1d_trend_alignment: bool = True
+    min_1d_efficiency_ratio: Decimal = field(default_factory=lambda: Decimal("0.25"))
+    max_htf_fvg_age_bars: int = 16
+    allow_path_a: bool = True
+    allow_path_b: bool = True
     max_leverage: Decimal = field(default_factory=lambda: Decimal("5.0"))
     max_notional_usd: Optional[Decimal] = None
 
@@ -63,8 +73,13 @@ class StrategyConfig:
         self.taker_fee_bps = to_decimal(self.taker_fee_bps)
         self.slippage_bps = to_decimal(self.slippage_bps)
         self.sl_buffer = to_decimal(self.sl_buffer)
+        self.sl_atr_buffer_mult = to_decimal(self.sl_atr_buffer_mult)
         self.erl_overshoot_tolerance = to_decimal(self.erl_overshoot_tolerance)
         self.max_sl_pct = to_decimal(self.max_sl_pct)
+        self.min_sl_pct = to_decimal(self.min_sl_pct)
+        self.breakeven_trigger_r = to_decimal(self.breakeven_trigger_r)
+        self.breakeven_pad_pct = to_decimal(self.breakeven_pad_pct)
+        self.min_1d_efficiency_ratio = to_decimal(self.min_1d_efficiency_ratio)
         self.max_leverage = to_decimal(self.max_leverage)
         if self.max_notional_usd is not None:
             self.max_notional_usd = to_decimal(self.max_notional_usd)
@@ -78,6 +93,11 @@ class StrategyConfig:
             self.enable_erl_cap = False
             self.enable_max_sl_guard = False
             self.enable_pending_expiry = False
+            self.min_sl_pct = ZERO
+            self.sl_atr_buffer_mult = ZERO
+            self.breakeven_trigger_r = ZERO
+            self.require_1d_trend_alignment = False
+            self.min_1d_efficiency_ratio = ZERO
         elif tf_tuple not in FRACTAL_PRESETS.values():
             raise ValueError(
                 f"Unsupported timeframe preset {tf_tuple}. Allowed: {list(FRACTAL_PRESETS.values())}"
@@ -218,6 +238,16 @@ class RiskSizer:
                     passed=False,
                     code="CANCELLED_SL_TOO_WIDE",
                     reason=f"SL width {sl_pct:.4%} exceeds max_sl_pct {self.config.max_sl_pct:.4%}",
+                ),
+                None,
+            )
+
+        if self.config.min_sl_pct > ZERO and sl_pct < self.config.min_sl_pct:
+            return (
+                GuardrailResult(
+                    passed=False,
+                    code="CANCELLED_SL_TOO_TIGHT",
+                    reason=f"SL width {sl_pct:.4%} below noise floor min_sl_pct {self.config.min_sl_pct:.4%}",
                 ),
                 None,
             )

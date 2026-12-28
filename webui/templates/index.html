@@ -121,6 +121,11 @@
                                 <span class="nav-item-text">BOT-03 Macro V2</span>
                                 <span class="nav-item-badge" style="color:#e9d5ff;border-color:rgba(192,132,252,0.55);">SQZ V2</span>
                             </button>
+                            <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot04" data-nav-group="nav-group-bots" data-nav-short="BOT-04" onclick="switchAppView('bot04')" title="BOT-04 · STORM V2 (4H SuperTrend · EMA10 Pullback-Thrust · Dreiss CHOP · Wilder ADX & Vortex · Tsunami Governor · Golden Assets → Darwin)">
+                                <span class="nav-dot" style="background:#34d399;box-shadow:0 0 6px #10b981;"></span>
+                                <span class="nav-item-text">BOT-04 Storm V2</span>
+                                <span class="nav-item-badge" style="color:#a7f3d0;border-color:rgba(52,211,153,0.55);">4H TREND</span>
+                            </button>
                             <button type="button" class="nav-tab nav-dropdown-item" id="tab-bot11" data-nav-group="nav-group-bots" data-nav-short="BOT-11" onclick="switchAppView('bot11')" title="BOT-11 · ONE-MODEL V2 (1W/4H/1H Nested MTF FVG Chain · 1D EMA50/ER14 · ERL Draw · +1.2R BE)">
                                 <span class="nav-dot" style="background:#f59e0b;box-shadow:0 0 6px #fbbf24;"></span>
                                 <span class="nav-item-text">BOT-11 One-Model V2</span>
@@ -1341,6 +1346,167 @@
             <div class="b10-splitter-h" id="b03-split-table" title="Drag to resize bottom table height (double-click to reset)"></div>
         </div>
     </div> <!-- /view-bot03 -->
+
+    <!-- ======================================================================= -->
+    <!-- INDEPENDENT VIEW: BOT-04 · STORM V2 (4H TREND MOMENTUM · TSUNAMI GOV)   -->
+    <!-- ======================================================================= -->
+    <div id="view-bot04" class="app-view" style="display: none;">
+        <div class="b10-cmdbar" style="border-color:rgba(52,211,153,0.48);">
+            <div class="b10-brand">
+                <div>
+                    <div class="b10-title" style="color:#6ee7b7;">🌪️ BOT-04 · STORM V2 (4H TREND MOMENTUM &amp; TSUNAMI GOVERNOR)</div>
+                    <div class="b10-subtitle">4H ATR-Ratcheted SuperTrend(10, 2.5) · EMA10/20/50 Pullback-Thrust · Dreiss CHOP(14) ≤ 52 · Kaufman ER(10) · Wilder ADX(14)/DI · Botes-Siepman Vortex · 72h Chandelier Runner</div>
+                </div>
+                <span class="b10-pill b10-pill-go" id="b04-status-badge">24/7 AUTO-PAPER · ACTIVE</span>
+                <span class="b10-pill" style="border-color:rgba(52,211,153,0.55);color:#6ee7b7;" id="b04-forest-pill">4H WAVE: SCANNING...</span>
+            </div>
+            <div class="b10-actions">
+                <button type="button" class="b10-btn b10-btn-danger" id="b04-btn-auto" onclick="window.bot04ToggleAuto()">Pause Auto-Paper</button>
+                <button type="button" class="b10-btn b10-btn-primary" id="b04-btn-scan" onclick="window.bot04RunScan()">Run Scan</button>
+                <button type="button" class="b10-btn" style="border-color:rgba(245,200,105,0.55);color:#fde68a;" onclick="window.bot04PushGolden()" title="Promote BOT-04 Storm-Surge Golden Assets directly into Darwin Arena">★ Push Golden → Darwin</button>
+                <button type="button" class="b10-btn" id="b04-btn-paper" onclick="window.bot04PaperOrder()" title="Execute gate-checked realistic paper order on selected symbol">Paper Order</button>
+                <button type="button" class="b10-btn" onclick="window.bot04FlattenAll()">Flatten All</button>
+                <button type="button" class="b10-btn" onclick="window.bot04ResetCooldowns()">Clear Cooldowns</button>
+                <button type="button" class="b10-btn b10-btn-danger" onclick="window.bot04ResetPaper()">Reset $200</button>
+            </div>
+        </div>
+
+        <div class="b10-scoreboard">
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Paper Equity (Near-Realistic)</div>
+                <div class="b10-score-val b10-mono" id="b04-sc-equity">$200.00</div>
+                <div class="b10-score-sub b10-mono" id="b04-sc-pnl">+$0.00 (+0.00%) · Realistic Friction</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Win / Loss &amp; Profit Factor</div>
+                <div class="b10-score-val b10-mono" id="b04-sc-wl">0W - 0L (0.0%)</div>
+                <div class="b10-score-sub b10-mono" id="b04-sc-pf">PF 0.00× · Open 0/2 · 72h Runner</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">4H Forest &amp; BTC Spine</div>
+                <div class="b10-score-val b10-mono" id="b04-sc-forest" style="color:#34d399;">--</div>
+                <div class="b10-score-sub b10-mono" id="b04-sc-forest-sub">Awaiting 4H BTC Spine</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">★ Golden Assets → Darwin</div>
+                <div class="b10-score-val b10-mono" id="b04-sc-darwin" style="color:#f5c869;">0 GOLDEN → DARWIN</div>
+                <div class="b10-score-sub" id="b04-sc-darwin-sub">Hard CELL_C Chop Shield</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">Laminar Waves (CHOP ≤ 52)</div>
+                <div class="b10-score-val b10-mono" id="b04-sc-laminar" style="color:#38bdf8;">0 LAMINAR</div>
+                <div class="b10-score-sub b10-mono" id="b04-sc-laminar-sub">CHOP ≤ 52 · ADX ≥ 20 · ER10 ≥ 0.25</div>
+            </div>
+            <div class="b10-score-card">
+                <div class="b10-score-lbl">BOT-04 V2 Ready &amp; AWS Live</div>
+                <div class="b10-score-val b10-mono" id="b04-sc-go" style="color:#34d399;">0 V2 GO · 0 LIVE</div>
+                <div class="b10-score-sub b10-mono" id="b04-sc-go-sub">PC Sandbox (Law #8: AWS Exclusive Live)</div>
+            </div>
+        </div>
+
+        <div class="b10-grid-top" id="b04-grid-top">
+            <div class="b10-panel" id="b04-wl-panel">
+                <div class="b10-panel-hdr">
+                    <span style="color:#6ee7b7;">★ STORM-SURGE 4H TREND WATCHLIST</span>
+                    <span class="b10-mono" id="b04-wl-meta" style="color:#94a3b8;font-size:10px;">0 perps</span>
+                </div>
+                <div class="b10-watchlist" id="b04-watchlist">
+                    <div class="b10-empty">Loading BOT-04 STORM V2 Darwin watchlist...</div>
+                </div>
+            </div>
+
+            <div class="b10-splitter-v" id="b04-split-cols" title="Drag to resize Watchlist / Chart width (double-click to reset)"></div>
+
+            <div class="b10-panel" id="b04-chart-panel">
+                <div class="b10-panel-hdr">
+                    <div>
+                        <span id="b04-chart-sym" class="b10-mono" style="color:#6ee7b7;font-size:13px;">BNBUSDT · 4H</span>
+                        <span style="color:#94a3b8;margin-left:8px;font-weight:500;">SuperTrend(10, 2.5) · EMA10/20/50 Pullback Ribbon · ▲STRM Thrusts · SL/TP + +1.10R (+0.35R Lock)</span>
+                    </div>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                        <button type="button" class="b10-btn" id="b04-tf-1h" onclick="window.bot04SetTf('1h')">1h</button>
+                        <button type="button" class="b10-btn active" id="b04-tf-4h" onclick="window.bot04SetTf('4h')">4h</button>
+                        <button type="button" class="b10-btn" id="b04-tf-1d" onclick="window.bot04SetTf('1d')">1d</button>
+                        <button type="button" class="b10-btn active" id="b04-tog-st" onclick="window.bot04ToggleOpt('supertrend')">SuperTrend</button>
+                        <button type="button" class="b10-btn active" id="b04-tog-ribbon" onclick="window.bot04ToggleOpt('ribbon')">EMA10/20/50</button>
+                        <button type="button" class="b10-btn active" id="b04-tog-thr" onclick="window.bot04ToggleOpt('thrusts')">Thrusts</button>
+                        <button type="button" class="b10-btn active" id="b04-tog-bracket" onclick="window.bot04ToggleOpt('bracket')">SL/TP</button>
+                        <button type="button" class="b10-btn" id="b04-btn-zoom-reset" onclick="window.bot04ResetZoom()" title="Reset chart zoom &amp; pan">1.0× Fit</button>
+                        <span class="b10-pill b10-pill-wait" id="b04-ws-pill">WS: INIT</span>
+                        <input type="text" id="b04-replay-date" placeholder="YYYY-MM-DDTHH:MMZ" title="ISO UTC anchor timestamp for causal 4H replay" style="width:138px;background:#04100d;border:1px solid rgba(52,211,153,0.38);border-radius:5px;color:#e2e8f0;padding:3px 6px;font-size:10px;font-family:'JetBrains Mono',monospace;">
+                        <button type="button" class="b10-btn" onclick="window.bot04RunReplay()">Replay</button>
+                        <button type="button" class="b10-btn" id="b04-btn-replay-clr" onclick="window.bot04ClearReplay()" style="display:none;">Exit Replay</button>
+                    </div>
+                </div>
+                <div class="b10-hero-strip">
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Live Mark</div>
+                        <div class="b10-hero-val b10-mono" id="b04-hv-spot">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">SuperTrend(10, 2.5)</div>
+                        <div class="b10-hero-val b10-mono" id="b04-hv-st">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">CHOP14 · ER10</div>
+                        <div class="b10-hero-val b10-mono" id="b04-hv-chop" style="color:#38bdf8;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Wilder ADX · DI</div>
+                        <div class="b10-hero-val b10-mono" id="b04-hv-adx" style="color:#f5c869;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Vortex · Pullback</div>
+                        <div class="b10-hero-val b10-mono" id="b04-hv-vortex">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">Quant Consultant</div>
+                        <div class="b10-hero-val b10-mono" id="b04-hv-acr" style="color:#f5c869;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">★ Golden Score</div>
+                        <div class="b10-hero-val b10-mono" id="b04-hv-golden" style="color:#f5c869;">--</div>
+                    </div>
+                    <div class="b10-hero-box">
+                        <div class="b10-hero-lbl">V2 Verdict</div>
+                        <div class="b10-hero-val" id="b04-hv-verdict">--</div>
+                        <div class="b10-hero-sub" id="b04-hv-veto-sub">--</div>
+                    </div>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid rgba(148,163,184,0.14);background:rgba(4,16,13,0.94);font-size:10px;">
+                    <span style="color:#34d399;font-weight:700;letter-spacing:0.05em;">V2 GATES:</span>
+                    <span id="b04-veto-pills" style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;"><span class="b10-pill b10-pill-wait">AWAITING SCAN</span></span>
+                    <span id="b04-veto-detail" class="b10-mono" style="margin-left:auto;color:#fda4af;font-size:10px;max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+                </div>
+                <div class="b10-chart-wrap" style="position:relative;">
+                    <canvas id="b04-main-canvas" class="b10-canvas" height="360"></canvas>
+                    <div id="b04-crosshair-tip" style="display:none;position:absolute;top:14px;left:16px;pointer-events:none;background:rgba(4,16,13,0.96);border:1px solid rgba(52,211,153,0.55);border-radius:6px;padding:4px 8px;font-size:10px;font-family:'JetBrains Mono',monospace;color:#f8fafc;z-index:5;"></div>
+                </div>
+                <div class="b10-splitter-h" id="b04-split-main" title="Drag to resize main chart height (double-click to reset)"></div>
+                <div class="b10-subchart-lbl">
+                    <span>DREISS CHOPPINESS CHOP(14) (sky · ≤52 Laminar) · WILDER ADX(14) (gold · ≥20 Force) · BOTES-SIEPMAN VORTEX VI+/VI- SPREAD (emerald/rose)</span>
+                    <span class="b10-mono" style="color:#34d399;">CHOP ≤ 52 · ADX ≥ 20 · VI ≥ 1.06×</span>
+                </div>
+                <div class="b10-chart-wrap" style="padding-bottom:4px;">
+                    <canvas id="b04-sub-canvas" class="b10-canvas" height="162"></canvas>
+                </div>
+                <div class="b10-splitter-h" id="b04-split-sub" title="Drag to resize CHOP/ADX sub-chart height (double-click to reset)"></div>
+            </div>
+        </div>
+
+        <div class="b10-panel" style="margin-top:10px;">
+            <div class="b10-tabs">
+                <button type="button" class="b10-tab" id="b04-tab-positions" onclick="window.bot04SetTab('positions')">Active Positions (0)</button>
+                <button type="button" class="b10-tab active" id="b04-tab-paper_trades" onclick="window.bot04SetTab('paper_trades')">Paper Trades (0)</button>
+                <button type="button" class="b10-tab" id="b04-tab-live_trades" onclick="window.bot04SetTab('live_trades')">Live Trades (AWS)</button>
+                <button type="button" class="b10-tab" id="b04-tab-golden" onclick="window.bot04SetTab('golden')">★ Golden Assets → Darwin</button>
+                <button type="button" class="b10-tab" id="b04-tab-audit" onclick="window.bot04SetTab('audit')">8-Gate &amp; Consultant Audit</button>
+                <button type="button" class="b10-tab" id="b04-tab-knobs" onclick="window.bot04SetTab('knobs')">Parameters &amp; Cooldowns</button>
+            </div>
+            <div id="b04-tab-body" style="height:330px;overflow:auto;"></div>
+            <div class="b10-splitter-h" id="b04-split-table" title="Drag to resize bottom table height (double-click to reset)"></div>
+        </div>
+    </div> <!-- /view-bot04 -->
 
     <div id="view-bot09" class="app-view" style="display: none;">
         <div class="b10-cmdbar">
@@ -5389,6 +5555,7 @@
     <script src="/static/js/bot01_dash.js?v=20261226c"></script>
     <script src="/static/js/bot02_dash.js?v=20261226e"></script>
     <script src="/static/js/bot03_dash.js?v=20261226a"></script>
+    <script src="/static/js/bot04_dash.js?v=20261227a"></script>
     <script src="/static/js/bot11_dash.js?v=20261226a"></script>
     <script src="/static/js/bot09_dash.js?v=20261225e"></script>
     <script src="/static/js/bot10_dash.js?v=20261225c"></script>

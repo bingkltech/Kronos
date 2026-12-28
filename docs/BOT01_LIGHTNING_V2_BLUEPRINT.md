@@ -110,7 +110,24 @@ BOT-01 V2 runs as a standalone dashboard at **`/bot01`** (also accessible via **
 
 ---
 
-## 5. Operational Runbook & Verification Commands
+## 5. File Structure & Module Map
+
+```text
+BOT-01 · LIGHTNING V2
+├── Core Quant Engine      src/quant/apex_scalper.py (ApexScalperEngine V2 · 8-Gate RS Breakout)
+├── Market & Realism       src/quant/execution_realism.py · src/quant/volume_profile.py · src/quant/crypto_index_engine.py
+├── WebUI Blueprint & API  webui/bot01_blueprint.py (/api/bot01/* · 24/7 Bot01LightningV2Runner)
+├── Frontend Dashboard     webui/static/js/bot01_dash.js · webui/templates/index.html (#view-bot01 · /bot01)
+├── Persistent State       data/bot01_lightning_v2/bot_state.json · data/unified_trades_ledger.jsonl
+├── Truth-Grade Benchmark  scripts/backtest_bot01_lightning.py (60d 15m Walk-Forward)
+└── Verification Tests     tests/test_apex_scalper.py · tests/test_scalp_fetch_invariants.py
+```
+
+* **Quartet Orthogonality:** `0.0%` trade overlap vs. [BOT-02 TIGER V3](file:///f:/012D_TRADE/Kronos/docs/BOT02_TIGER_V3_BLUEPRINT.md), [BOT-03 MACRO V2](file:///f:/012D_TRADE/Kronos/docs/BOT03_MACRO_V2_BLUEPRINT.md), and [BOT-04 STORM V2](file:///f:/012D_TRADE/Kronos/docs/BOT04_STORM_V2_BLUEPRINT.md).
+
+---
+
+## 6. Operational Runbook & Verification Commands
 
 ```powershell
 # 1. Run BOT-01 V2 unit & smoke tests

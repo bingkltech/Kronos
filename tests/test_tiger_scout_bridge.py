@@ -207,13 +207,15 @@ def test_bridge_nano_confluence_evaluation(sample_radar_json):
     assert "NANO_NEUTRAL" in note
 
 
-def test_orchestrator_integration_with_scout_bridge(sample_radar_json):
+def test_orchestrator_integration_with_scout_bridge(sample_radar_json, tmp_path):
     """Verifies end-to-end integration of TigerScoutBridge within QuantBotOrchestrator."""
+    from src.quant.learning_governor import LearningGovernor
     bridge = TigerScoutBridge(radar_paths=[sample_radar_json])
 
-    # Instantiate orchestrator with bridge enabled
+    # Instantiate orchestrator with isolated temporary LearningGovernor DB so live disk Brier state does not flake test
     orchestrator = QuantBotOrchestrator(
         symbols_config=dict(TOP_10_SYMBOLS),
+        learning_governor=LearningGovernor(db_path=str(tmp_path / "test_gov.db")),
         tiger_scout_bridge=bridge,
         enable_tiger_scout=True,
         require_neural_model=False,

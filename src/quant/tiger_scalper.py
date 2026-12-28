@@ -42,6 +42,16 @@ class PendingTigerSignal:
     expires_at_utc: datetime.datetime
     is_slow_regime: bool
     status: str = "PENDING"            # "PENDING", "FILLED", "EXPIRED", "CANCELLED"
+    strategy_mode: str = "V2_LEGACY"   # "V3_CVD_SWEEP" | "V2_LEGACY"
+    wick_ratio: Decimal = Decimal("0")
+    cvd_zscore: Decimal = Decimal("0")
+    ofi_score: Decimal = Decimal("0")
+    delta_oi_pct: Decimal = Decimal("0")
+    leverage: int = 5
+    tp_pct: Decimal = Decimal("0")
+    sl_pct: Decimal = Decimal("0")
+    setup_type: str = ""
+    bar_open_time_ms: int = 0
 
     def is_expired(self, current_time_utc: datetime.datetime) -> bool:
         return current_time_utc >= self.expires_at_utc
@@ -64,6 +74,14 @@ class ActiveTigerPosition:
     highest_favorable_price: Optional[Decimal] = None
     lowest_adverse_price: Optional[Decimal] = None
     is_breakeven_ratcheted: bool = False
+    strategy_mode: str = "V2_LEGACY"   # "V3_CVD_SWEEP" | "V2_LEGACY"
+    initial_stop_dist: Decimal = Decimal("0")
+    entry_wick_ratio: Decimal = Decimal("0")
+    entry_cvd_zscore: Decimal = Decimal("0")
+    entry_ofi_score: Decimal = Decimal("0")
+    entry_delta_oi_pct: Decimal = Decimal("0")
+    setup_type: str = ""
+    max_hold_minutes: int = 15
 
     def elapsed_minutes(self, current_time_utc: datetime.datetime) -> float:
         delta = current_time_utc - self.entry_time_utc
@@ -175,7 +193,11 @@ class TigerExecutionEngine:
         current_time_utc: datetime.datetime,
         custom_tp_pct: Optional[Decimal] = None,
         custom_sl_pct: Optional[Decimal] = None,
-        volume_profile: Optional[VolumeProfileSnapshot] = None
+        volume_profile: Optional[VolumeProfileSnapshot] = None,
+        strategy_mode: str = "V2_LEGACY",
+        leverage_override: Optional[int] = None,
+        setup_type: str = "",
+        bar_open_time_ms: int = 0,
     ) -> Optional[PendingTigerSignal]:
         """
         Transforms a Trapped Trader Absorption event into a calibrated PendingTigerSignal.
@@ -268,7 +290,17 @@ class TigerExecutionEngine:
             created_at_utc=current_time_utc,
             expires_at_utc=expires_utc,
             is_slow_regime=is_slow,
-            status="PENDING"
+            status="PENDING",
+            strategy_mode=strategy_mode,
+            wick_ratio=signal.wick_ratio,
+            cvd_zscore=signal.cvd_zscore,
+            ofi_score=signal.ofi_score,
+            delta_oi_pct=signal.delta_oi_pct,
+            leverage=leverage_override if leverage_override is not None else self.cfg.brackets.leverage,
+            tp_pct=tp_pct,
+            sl_pct=sl_pct,
+            setup_type=setup_type,
+            bar_open_time_ms=bar_open_time_ms,
         )
 
         self.pending_signals[signal_id] = pending
@@ -299,30 +331,57 @@ class TigerExecutionEngine:
         fill_price: Decimal,
         quantity: Decimal,
         fill_time_utc: datetime.datetime,
-        notional_usd: Optional[Decimal] = None
+        notional_usd: Optional[Decimal] = None,
+        external_position_id: Optional[str] = None,
     ) -> Optional[ActiveTigerPosition]:
-        """Transition a pending signal to an active open position."""
+        """Transition a pending signal to an active open position, preserving exact R:R on slipped fills."""
         sig = self.pending_signals.get(signal_id)
         if not sig or sig.status != "PENDING":
             return None
 
-        pos_id = f"TIGER_POS_{sig.symbol}_{int(fill_time_utc.timestamp())}"
+        pos_id = external_position_id or f"TIGER_POS_{sig.symbol}_{int(fill_time_utc.timestamp())}"
         actual_notional = notional_usd or (fill_price * quantity).quantize(Decimal("0.01"))
+
+        # Re-anchor TP/SL proportionally when fill_price differs from trigger (prevents R:R distortion on slip)
+        eff_tp = sig.take_profit_price
+        eff_sl = sig.stop_loss_price
+        if fill_price != sig.entry_trigger_price and sig.tp_pct > Decimal("0") and sig.sl_pct > Decimal("0"):
+            if sig.action == "BUY":
+                eff_tp = fill_price * (Decimal("1") + sig.tp_pct)
+                eff_sl = fill_price * (Decimal("1") - sig.sl_pct)
+            else:
+                eff_tp = fill_price * (Decimal("1") - sig.tp_pct)
+                eff_sl = fill_price * (Decimal("1") + sig.sl_pct)
+
+        max_hold_m = (
+            self.cfg.v3_sweep.max_hold_hours * 60
+            if sig.strategy_mode == "V3_CVD_SWEEP"
+            else self.cfg.temporal.hard_temporal_expiry_minutes
+        )
+
         pos = ActiveTigerPosition(
             position_id=pos_id,
             symbol=sig.symbol,
             side=sig.action,
             entry_price=fill_price,
-            take_profit=sig.take_profit_price,
-            stop_loss=sig.stop_loss_price,
+            take_profit=eff_tp,
+            stop_loss=eff_sl,
             quantity=quantity,
             entry_time_utc=fill_time_utc,
             is_slow_regime=sig.is_slow_regime,
-            leverage=self.cfg.brackets.leverage,
+            leverage=sig.leverage,
             notional_usd=actual_notional,
             highest_favorable_price=fill_price,
             lowest_adverse_price=fill_price,
-            is_breakeven_ratcheted=False
+            is_breakeven_ratcheted=False,
+            strategy_mode=sig.strategy_mode,
+            initial_stop_dist=abs(fill_price - eff_sl),
+            entry_wick_ratio=sig.wick_ratio,
+            entry_cvd_zscore=sig.cvd_zscore,
+            entry_ofi_score=sig.ofi_score,
+            entry_delta_oi_pct=sig.delta_oi_pct,
+            setup_type=sig.setup_type,
+            max_hold_minutes=max_hold_m,
         )
 
         sig.status = "FILLED"
@@ -371,6 +430,14 @@ class TigerExecutionEngine:
             return "STOP_LOSS", f"Stop Hit: {pnl_pct*100:.2f}%"
         if pos.side == "SELL" and current_price >= pos.stop_loss:
             return "STOP_LOSS", f"Stop Hit: {pnl_pct*100:.2f}%"
+
+        # V3 Predatory CVD-Sweep positions follow the 9-hour runner horizon & +1.1R ATR ratchet
+        # (never choked by V2's destructive 30s/5m/12m/15m micro-stagnation cuts!).
+        if pos.strategy_mode == "V3_CVD_SWEEP":
+            max_hold_m = pos.max_hold_minutes or (self.cfg.v3_sweep.max_hold_hours * 60)
+            if elapsed_m >= max_hold_m:
+                return "HARD_KILL", f"V3 {max_hold_m//60}h horizon expired ({pnl_pct*100:+.2f}%). Market flatten."
+            return "HOLD", None
 
         # 2.1 The 30-Second Zero-MFE Sanity Circuit Breaker (Anti-Liquidation Flush Shield - Lesson #49)
         # Prevents knife-catch flushes with zero bounce from developing into full stop-loss hits during initial 3m window.
@@ -501,8 +568,11 @@ class TigerExecutionEngine:
                     f"Pausing strategy for {cooldown_m} minutes until {self.pause_until_utc.isoformat()}."
                 )
 
-        # Enforce post-exit symbol cooldown to prevent churning
-        cooldown_m = self.cfg.brackets.symbol_cooldown_minutes
+        # Enforce asymmetric post-exit symbol cooldown (Lesson #50 for V3: 15m win / 30m loss)
+        if pos.strategy_mode == "V3_CVD_SWEEP":
+            cooldown_m = self.cfg.v3_sweep.win_cooldown_minutes if is_win else self.cfg.v3_sweep.loss_cooldown_minutes
+        else:
+            cooldown_m = self.cfg.brackets.symbol_cooldown_minutes
         self.symbol_cooldowns[pos.symbol] = exit_time_utc + datetime.timedelta(minutes=cooldown_m)
         self.last_fleet_action_time_utc = exit_time_utc
         logger.info(f"[TIGER COOLDOWN] {pos.symbol} entered {cooldown_m}m post-exit cooldown until {self.symbol_cooldowns[pos.symbol].isoformat()}.")
@@ -574,7 +644,17 @@ class TigerExecutionEngine:
                     "created_at_utc": v.created_at_utc.isoformat(),
                     "expires_at_utc": v.expires_at_utc.isoformat(),
                     "is_slow_regime": v.is_slow_regime,
-                    "status": v.status
+                    "status": v.status,
+                    "strategy_mode": v.strategy_mode,
+                    "wick_ratio": str(v.wick_ratio),
+                    "cvd_zscore": str(v.cvd_zscore),
+                    "ofi_score": str(v.ofi_score),
+                    "delta_oi_pct": str(v.delta_oi_pct),
+                    "leverage": v.leverage,
+                    "tp_pct": str(v.tp_pct),
+                    "sl_pct": str(v.sl_pct),
+                    "setup_type": v.setup_type,
+                    "bar_open_time_ms": v.bar_open_time_ms,
                 }
                 for k, v in self.pending_signals.items()
             },
@@ -593,13 +673,23 @@ class TigerExecutionEngine:
                     "notional_usd": str(v.notional_usd),
                     "highest_favorable_price": str(v.highest_favorable_price) if v.highest_favorable_price else None,
                     "lowest_adverse_price": str(v.lowest_adverse_price) if v.lowest_adverse_price else None,
-                    "is_breakeven_ratcheted": v.is_breakeven_ratcheted
+                    "is_breakeven_ratcheted": v.is_breakeven_ratcheted,
+                    "strategy_mode": v.strategy_mode,
+                    "initial_stop_dist": str(v.initial_stop_dist),
+                    "entry_wick_ratio": str(v.entry_wick_ratio),
+                    "entry_cvd_zscore": str(v.entry_cvd_zscore),
+                    "entry_ofi_score": str(v.entry_ofi_score),
+                    "entry_delta_oi_pct": str(v.entry_delta_oi_pct),
+                    "setup_type": v.setup_type,
+                    "max_hold_minutes": v.max_hold_minutes,
                 }
                 for k, v in self.active_positions.items()
             }
         }
-        with open(self.state_file, "w", encoding="utf-8") as f:
+        tmp_path = f"{self.state_file}.tmp.{os.getpid()}"
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+        os.replace(tmp_path, self.state_file)
 
     def load_state(self) -> None:
         """Load state from disk."""
@@ -642,7 +732,17 @@ class TigerExecutionEngine:
                             created_at_utc=datetime.datetime.fromisoformat(v["created_at_utc"]),
                             expires_at_utc=exp_dt,
                             is_slow_regime=bool(v.get("is_slow_regime", False)),
-                            status=v.get("status", "PENDING")
+                            status=v.get("status", "PENDING"),
+                            strategy_mode=v.get("strategy_mode", "V2_LEGACY"),
+                            wick_ratio=Decimal(str(v.get("wick_ratio", "0"))),
+                            cvd_zscore=Decimal(str(v.get("cvd_zscore", "0"))),
+                            ofi_score=Decimal(str(v.get("ofi_score", "0"))),
+                            delta_oi_pct=Decimal(str(v.get("delta_oi_pct", "0"))),
+                            leverage=int(v.get("leverage", self.cfg.brackets.leverage)),
+                            tp_pct=Decimal(str(v.get("tp_pct", "0"))),
+                            sl_pct=Decimal(str(v.get("sl_pct", "0"))),
+                            setup_type=str(v.get("setup_type", "")),
+                            bar_open_time_ms=int(v.get("bar_open_time_ms", 0)),
                         )
                 except Exception as ex:
                     logger.error(f"[TIGER ENGINE] Failed to restore pending signal {k}: {ex}")
@@ -665,7 +765,15 @@ class TigerExecutionEngine:
                         notional_usd=Decimal(v.get("notional_usd", "100.00")),
                         highest_favorable_price=Decimal(v["highest_favorable_price"]) if v.get("highest_favorable_price") else None,
                         lowest_adverse_price=Decimal(v["lowest_adverse_price"]) if v.get("lowest_adverse_price") else None,
-                        is_breakeven_ratcheted=bool(v.get("is_breakeven_ratcheted", False))
+                        is_breakeven_ratcheted=bool(v.get("is_breakeven_ratcheted", False)),
+                        strategy_mode=v.get("strategy_mode", "V2_LEGACY"),
+                        initial_stop_dist=Decimal(str(v.get("initial_stop_dist", "0"))),
+                        entry_wick_ratio=Decimal(str(v.get("entry_wick_ratio", "0"))),
+                        entry_cvd_zscore=Decimal(str(v.get("entry_cvd_zscore", "0"))),
+                        entry_ofi_score=Decimal(str(v.get("entry_ofi_score", "0"))),
+                        entry_delta_oi_pct=Decimal(str(v.get("entry_delta_oi_pct", "0"))),
+                        setup_type=str(v.get("setup_type", "")),
+                        max_hold_minutes=int(v.get("max_hold_minutes", 15)),
                     )
                 except Exception as ex:
                     logger.error(f"[TIGER ENGINE] Failed to restore position {k}: {ex}")

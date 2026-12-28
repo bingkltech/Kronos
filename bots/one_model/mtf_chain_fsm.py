@@ -13,13 +13,13 @@ Implements:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from decimal import Decimal
+from dataclasses import dataclass, field, replace
+from decimal import Decimal, ROUND_HALF_UP
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 import uuid
 
-from bots.one_model.fvg_detector import Bias, Candle, FairValueGap
+from bots.one_model.fvg_detector import Bias, Candle, FairValueGap, SwingPoint, ZERO, find_nearest_erl, to_decimal
 from bots.one_model.risk_sizer import RiskPlan, RiskSizer, StrategyConfig
 
 
@@ -69,6 +69,8 @@ class ActiveSetup:
     pending_bars: int = 0
     tags: List[str] = field(default_factory=list)
     cancel_reason: Optional[str] = None
+    initial_sl_distance: Optional[Decimal] = None
+    breakeven_locked: bool = False
 
 
 class MTFChainFSM:
@@ -128,8 +130,9 @@ class MTFChainFSM:
         self._finish_setup(setup, SetupStatus.CANCELLED, timestamp)
         return self._emit(reason_code, timestamp, setup.setup_id, setup.bias, reason=detail or reason_code, tags=list(setup.tags))
 
-    def _sl_with_buffer(self, raw_sl: Decimal, bias: Bias) -> Decimal:
-        return raw_sl - self.config.sl_buffer if bias is Bias.BULLISH else raw_sl + self.config.sl_buffer
+    def _sl_with_buffer(self, raw_sl: Decimal, bias: Bias, sl_buffer_override: Optional[Decimal] = None) -> Decimal:
+        buf = self.config.sl_buffer if sl_buffer_override is None else sl_buffer_override
+        return raw_sl - buf if bias is Bias.BULLISH else raw_sl + buf
 
     def _place_pending_setup(
         self,
@@ -139,10 +142,11 @@ class MTFChainFSM:
         timestamp: str,
         account_equity: Decimal,
         weight_multiplier: Decimal,
+        sl_buffer_override: Optional[Decimal] = None,
     ) -> StateEvent:
         assert self.bias is not None and self.htf_fvg is not None
         entry_price = entry_fvg.near_edge
-        stop_loss = self._sl_with_buffer(raw_sl, self.bias)
+        stop_loss = self._sl_with_buffer(raw_sl, self.bias, sl_buffer_override=sl_buffer_override)
         plan, guard = self.sizer.build_plan(
             account_equity, entry_price, stop_loss, self.bias, self.erl_price, weight_multiplier
         )
@@ -162,6 +166,7 @@ class MTFChainFSM:
             erl_price=self.erl_price,
             status=SetupStatus.PENDING,
             tags=[entry_path],
+            initial_sl_distance=plan.sl_distance,
         )
         return self._emit(
             entry_path,
@@ -218,12 +223,49 @@ class MTFChainFSM:
                 )
         return events
 
+    def bootstrap_htf_context(
+        self,
+        htf_candles: Sequence[Candle],
+        htf_fvgs: Sequence[FairValueGap],
+        htf_swings: Sequence[SwingPoint],
+        max_age_bars: Optional[int] = None,
+    ) -> bool:
+        """
+        Bootstrap `CONTEXT_ACTIVE` from already-closed HTF history without emitting fake trades.
+        Solves the 30-day / 7-day startup deadlock when onboarding a symbol or restarting the daemon.
+        """
+        if self.context_state is ContextState.CONTEXT_ACTIVE or not htf_candles or not htf_fvgs:
+            return False
+        age_cap = self.config.max_htf_fvg_age_bars if max_age_bars is None else max_age_bars
+        last_idx = htf_candles[-1].index
+        # Walk recent closed HTF candles to find the latest mitigated, still-uninvalidated HTF FVG
+        lookback = htf_candles[max(0, len(htf_candles) - 8) :]
+        for f in reversed(htf_fvgs):
+            if (last_idx - f.formed_index) > age_cap:
+                continue
+            # Check if invalidated by any closed bar after formation
+            post_bars = [c for c in htf_candles if c.index > f.formed_index]
+            if any(f.is_invalidated_by(c) for c in post_bars):
+                continue
+            # Check if mitigated by any recent closed bar after formation
+            mitigated = any(f.is_mitigated_by(c) for c in lookback if c.index > f.formed_index)
+            if mitigated:
+                self.context_state = ContextState.CONTEXT_ACTIVE
+                self.htf_fvg = f
+                self.bias = f.bias
+                confirmed_swings = [s for s in htf_swings if s.index + 2 <= last_idx]
+                self.erl_price = find_nearest_erl(confirmed_swings, f.bias, htf_candles[-1].close)
+                self._reset_chain()
+                return True
+        return False
+
     def on_mtf_bar(
         self,
         candle: Candle,
         new_mtf_fvg: Optional[FairValueGap],
         account_equity: Decimal,
         weight_multiplier: Decimal = Decimal("1.0"),
+        sl_buffer_override: Optional[Decimal] = None,
     ) -> List[StateEvent]:
         """Process an MTF (1D) bar: Dynamic Pre-Fill Daily SL adjustment (Path B) or Path A direct entry."""
         events: List[StateEvent] = []
@@ -244,7 +286,7 @@ class MTFChainFSM:
                 or (self.bias is Bias.BEARISH and new_mtf_fvg.top > entry)
             )
             if qualifies:
-                new_sl = self._sl_with_buffer(new_mtf_fvg.far_edge, self.bias)
+                new_sl = self._sl_with_buffer(new_mtf_fvg.far_edge, self.bias, sl_buffer_override=sl_buffer_override)
                 new_plan, guard = self.sizer.build_plan(
                     account_equity, entry, new_sl, self.bias, self.erl_price, weight_multiplier
                 )
@@ -253,6 +295,7 @@ class MTFChainFSM:
                     return events
                 old_sl = self.active_setup.plan.stop_loss
                 self.active_setup.plan = new_plan
+                self.active_setup.initial_sl_distance = new_plan.sl_distance
                 if "SL_ADJUSTED_DAILY_FVG" not in self.active_setup.tags:
                     self.active_setup.tags.append("SL_ADJUSTED_DAILY_FVG")
                 events.append(
@@ -270,12 +313,13 @@ class MTFChainFSM:
                 )
             return events
 
-        # Path A (HTF -> MTF Direct): strictly gated by single-setup lock
-        if not self.has_active_setup:
+        # Path A (HTF -> MTF Direct): strictly gated by single-setup lock & allow_path_a
+        if not self.has_active_setup and self.config.allow_path_a:
             events.append(
                 self._place_pending_setup(
                     "ENTRY_PATH_A_DAILY", new_mtf_fvg, new_mtf_fvg.far_edge,
                     candle.timestamp, account_equity, weight_multiplier,
+                    sl_buffer_override=sl_buffer_override,
                 )
             )
         return events
@@ -316,6 +360,24 @@ class MTFChainFSM:
             if tp_hit:
                 self._finish_setup(setup, SetupStatus.CLOSED_TP, candle.timestamp, plan.take_profit)
                 return [self._emit("CLOSED_TP", candle.timestamp, setup.setup_id, setup.bias, exit_price=str(plan.take_profit), tags=list(setup.tags))]
+            # Causal Breakeven Lock AFTER intrabar SL/TP resolution (applies only to subsequent bars)
+            if self.config.breakeven_trigger_r > ZERO and not setup.breakeven_locked:
+                base_sl_dist = setup.initial_sl_distance or plan.sl_distance
+                reached = (
+                    (candle.close - plan.entry_price) >= base_sl_dist * self.config.breakeven_trigger_r
+                    if setup.bias is Bias.BULLISH
+                    else (plan.entry_price - candle.close) >= base_sl_dist * self.config.breakeven_trigger_r
+                )
+                if reached:
+                    pad = plan.entry_price * self.config.breakeven_pad_pct
+                    new_sl = (
+                        (plan.entry_price + pad) if setup.bias is Bias.BULLISH else (plan.entry_price - pad)
+                    ).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+                    setup.plan = replace(plan, stop_loss=new_sl)
+                    setup.breakeven_locked = True
+                    if "SL_LOCKED_BREAKEVEN" not in setup.tags:
+                        setup.tags.append("SL_LOCKED_BREAKEVEN")
+                    return [self._emit("SL_LOCKED_BREAKEVEN", candle.timestamp, setup.setup_id, setup.bias, new_sl=str(new_sl))]
         return []
 
     def on_ltf_bar(
@@ -324,6 +386,7 @@ class MTFChainFSM:
         new_ltf_fvg: Optional[FairValueGap],
         account_equity: Decimal,
         weight_multiplier: Decimal = Decimal("1.0"),
+        sl_buffer_override: Optional[Decimal] = None,
     ) -> List[StateEvent]:
         """Process an LTF (4H) bar for active setup management or Path B 3-stage chain."""
         if self.has_active_setup:
@@ -378,7 +441,7 @@ class MTFChainFSM:
                 if self.micro_swing is not None and candle.low < self.micro_swing:
                     self.displacement_broken = True
 
-            if self.displacement_broken and new_ltf_fvg is not None and new_ltf_fvg.bias is self.bias:
+            if self.displacement_broken and self.config.allow_path_b and new_ltf_fvg is not None and new_ltf_fvg.bias is self.bias:
                 self.chain_stage = ChainStage.STAGE_3_CHAIN_CONFIRMED
                 raw_sl = (
                     min(new_ltf_fvg.far_edge, self.mitigation_extreme)
@@ -393,6 +456,140 @@ class MTFChainFSM:
                         candle.timestamp,
                         account_equity,
                         weight_multiplier,
+                        sl_buffer_override=sl_buffer_override,
                     )
                 ]
         return []
+
+    @staticmethod
+    def _fvg_to_dict(f: Optional[FairValueGap]) -> Optional[Dict[str, Any]]:
+        if f is None:
+            return None
+        return {
+            "fvg_id": f.fvg_id,
+            "timeframe": f.timeframe,
+            "bias": f.bias.value,
+            "formed_index": f.formed_index,
+            "timestamp": f.timestamp,
+            "bottom": str(f.bottom),
+            "top": str(f.top),
+        }
+
+    @staticmethod
+    def _fvg_from_dict(d: Optional[Dict[str, Any]]) -> Optional[FairValueGap]:
+        if not d:
+            return None
+        return FairValueGap(
+            fvg_id=str(d["fvg_id"]),
+            timeframe=str(d["timeframe"]),
+            bias=Bias(str(d["bias"])),
+            formed_index=int(d["formed_index"]),
+            timestamp=str(d["timestamp"]),
+            bottom=to_decimal(d["bottom"]),
+            top=to_decimal(d["top"]),
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize FSM state with exact string-Decimal fidelity for restart persistence."""
+        setup_d = None
+        if self.active_setup is not None:
+            s = self.active_setup
+            p = s.plan
+            setup_d = {
+                "setup_id": s.setup_id,
+                "symbol": s.symbol,
+                "bias": s.bias.value,
+                "entry_path": s.entry_path,
+                "entry_fvg": self._fvg_to_dict(s.entry_fvg),
+                "htf_fvg": self._fvg_to_dict(s.htf_fvg),
+                "plan": {
+                    "entry_price": str(p.entry_price),
+                    "stop_loss": str(p.stop_loss),
+                    "take_profit": str(p.take_profit),
+                    "position_size": str(p.position_size),
+                    "risk_amount": str(p.risk_amount),
+                    "sl_distance": str(p.sl_distance),
+                    "sl_pct": str(p.sl_pct),
+                    "reward_multiple": str(p.reward_multiple),
+                    "erl_overshoot_ratio": str(p.erl_overshoot_ratio) if p.erl_overshoot_ratio is not None else None,
+                },
+                "created_at": s.created_at,
+                "erl_price": str(s.erl_price) if s.erl_price is not None else None,
+                "status": s.status.value,
+                "filled_at": s.filled_at,
+                "closed_at": s.closed_at,
+                "exit_price": str(s.exit_price) if s.exit_price is not None else None,
+                "pending_bars": s.pending_bars,
+                "tags": list(s.tags),
+                "cancel_reason": s.cancel_reason,
+                "initial_sl_distance": str(s.initial_sl_distance) if s.initial_sl_distance is not None else None,
+                "breakeven_locked": bool(s.breakeven_locked),
+            }
+        return {
+            "symbol": self.symbol,
+            "context_state": self.context_state.value,
+            "htf_fvg": self._fvg_to_dict(self.htf_fvg),
+            "bias": self.bias.value if self.bias else None,
+            "erl_price": str(self.erl_price) if self.erl_price is not None else None,
+            "chain_stage": self.chain_stage.value,
+            "latest_anchor_fvg": self._fvg_to_dict(self.latest_anchor_fvg),
+            "micro_swing": str(self.micro_swing) if self.micro_swing is not None else None,
+            "mitigation_extreme": str(self.mitigation_extreme) if self.mitigation_extreme is not None else None,
+            "displacement_broken": bool(self.displacement_broken),
+            "active_setup": setup_d,
+        }
+
+    def load_from_dict(self, data: Dict[str, Any]) -> None:
+        """Restore FSM state from a serialized dictionary."""
+        if not data:
+            return
+        self.context_state = ContextState(str(data.get("context_state", "IDLE")))
+        self.htf_fvg = self._fvg_from_dict(data.get("htf_fvg"))
+        self.bias = Bias(str(data["bias"])) if data.get("bias") else None
+        self.erl_price = to_decimal(data["erl_price"]) if data.get("erl_price") is not None else None
+        self.chain_stage = ChainStage(str(data.get("chain_stage", "NONE")))
+        self.latest_anchor_fvg = self._fvg_from_dict(data.get("latest_anchor_fvg"))
+        self.micro_swing = to_decimal(data["micro_swing"]) if data.get("micro_swing") is not None else None
+        self.mitigation_extreme = (
+            to_decimal(data["mitigation_extreme"]) if data.get("mitigation_extreme") is not None else None
+        )
+        self.displacement_broken = bool(data.get("displacement_broken", False))
+        sd = data.get("active_setup")
+        if sd and sd.get("entry_fvg") and sd.get("htf_fvg") and sd.get("plan"):
+            pd_ = sd["plan"]
+            plan = RiskPlan(
+                entry_price=to_decimal(pd_["entry_price"]),
+                stop_loss=to_decimal(pd_["stop_loss"]),
+                take_profit=to_decimal(pd_["take_profit"]),
+                position_size=to_decimal(pd_["position_size"]),
+                risk_amount=to_decimal(pd_["risk_amount"]),
+                sl_distance=to_decimal(pd_["sl_distance"]),
+                sl_pct=to_decimal(pd_["sl_pct"]),
+                reward_multiple=to_decimal(pd_["reward_multiple"]),
+                erl_overshoot_ratio=to_decimal(pd_["erl_overshoot_ratio"]) if pd_.get("erl_overshoot_ratio") is not None else None,
+            )
+            ef = self._fvg_from_dict(sd["entry_fvg"])
+            hf = self._fvg_from_dict(sd["htf_fvg"])
+            assert ef is not None and hf is not None
+            self.active_setup = ActiveSetup(
+                setup_id=str(sd["setup_id"]),
+                symbol=str(sd["symbol"]),
+                bias=Bias(str(sd["bias"])),
+                entry_path=str(sd["entry_path"]),
+                entry_fvg=ef,
+                htf_fvg=hf,
+                plan=plan,
+                created_at=str(sd["created_at"]),
+                erl_price=to_decimal(sd["erl_price"]) if sd.get("erl_price") is not None else None,
+                status=SetupStatus(str(sd.get("status", "PENDING"))),
+                filled_at=sd.get("filled_at"),
+                closed_at=sd.get("closed_at"),
+                exit_price=to_decimal(sd["exit_price"]) if sd.get("exit_price") is not None else None,
+                pending_bars=int(sd.get("pending_bars", 0)),
+                tags=list(sd.get("tags") or []),
+                cancel_reason=sd.get("cancel_reason"),
+                initial_sl_distance=to_decimal(sd["initial_sl_distance"]) if sd.get("initial_sl_distance") is not None else plan.sl_distance,
+                breakeven_locked=bool(sd.get("breakeven_locked", False)),
+            )
+        else:
+            self.active_setup = None

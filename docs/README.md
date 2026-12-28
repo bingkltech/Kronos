@@ -20,6 +20,10 @@ Welcome to the institutional documentation repository for **Kronos**, an autonom
 | **[10. Standalone 24/7 Deployment & Service Guide](file:///F:/012D_TRADE/Kronos/docs/STANDALONE_24_7_DEPLOYMENT_GUIDE.md)** | Production 24/7 Daemon & Service | Decoupled Background Supervisor, Auto-Restart Watchdog, Scheduled Task Auto-Start, One-Click Controls, Multi-IP Whitelisting. |
 | **[11. Agentic Memory Architecture & Evaluation](file:///F:/012D_TRADE/Kronos/docs/AGENTIC_MEMORY_ARCHITECTURE.md)** | 7 Types of Agent Memory | Working, Semantic, Episodic, Procedural, Retrieval, Parametric, Prospective. Active Lean Production Memories vs. Deferred Bloat Analysis. |
 | **[12. Unified Trade Forensics Framework](file:///F:/012D_TRADE/Kronos/docs/TRADE_FORENSICS.md)** | Trade Post-Mortems & Telemetry | 46-Item Assessment Framework, MAE/MFE Excursion Tracking, 6 Deterministic Failure Modes, Predictive Alpha vs. Execution Drag. |
+| **[13. `BOT-01 · LIGHTNING V2` Blueprint](file:///F:/012D_TRADE/Kronos/docs/BOT01_LIGHTNING_V2_BLUEPRINT.md)** | 15m 4h RS Momentum Breakout (`/bot01`) | 8-Gate RS Breakout (`|RS_4h| >= 3.0%`), 4h Donchian, Executed Taker Δ, 8h Runner + `+1.2R` Trail, 24/7 PC Paper Watchdog. |
+| **[14. `BOT-02 · STALKING TIGER V3` Blueprint](file:///F:/012D_TRADE/Kronos/docs/BOT02_TIGER_V3_BLUEPRINT.md)** | 15m CVD-Absorption Sweep Reclaim (`/bot02`) | 8-Gate 4h Liquidity Sweep + 1h CVD Absorption, Wyckoff Spring/Upthrust, 9h Runner + `+1.1R` Trail, 24/7 PC Paper Watchdog. |
+| **[15. `BOT-03 · MACRO V2` Blueprint](file:///F:/012D_TRADE/Kronos/docs/BOT03_MACRO_V2_BLUEPRINT.md)** | 1H Volatility-Squeeze & Carry (`/bot03`) | 8-Gate 12h Squeeze Box (`VC <= 0.98`), Forest Breadth, 8h Carry, Quant Consultant `ACR`, ★ Golden → Darwin, 24/7 PC Paper Watchdog. |
+| **[16. `BOT-04 · STORM V2` Blueprint](file:///F:/012D_TRADE/Kronos/docs/BOT04_STORM_V2_BLUEPRINT.md)** | 4H Trend-Momentum & Tsunami Governor (`/bot04`) | 8-Gate 4H `SuperTrend(10, 2.5)`, `EMA10/20/50` Pullback-Thrust, Dreiss `CHOP(14)`, Kaufman `ER(10)`, Wilder `ADX/DI`, `Vortex`, 72h Runner, 24/7 PC Paper Watchdog. |
 
 ---
 

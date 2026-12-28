@@ -242,6 +242,9 @@
             if (viewName !== 'bot03' && typeof window.leaveBot03Dash === 'function') {
                 window.leaveBot03Dash();
             }
+            if (viewName !== 'bot04' && typeof window.leaveBot04Dash === 'function') {
+                window.leaveBot04Dash();
+            }
             if (viewName !== 'forecaster' && typeof window.leavePureKronosDash === 'function') {
                 window.leavePureKronosDash();
             }
@@ -274,6 +277,12 @@
                 setTimeout(() => {
                     if (typeof window.enterBot03Dash === 'function') {
                         window.enterBot03Dash();
+                    }
+                }, 30);
+            } else if (viewName === 'bot04') {
+                setTimeout(() => {
+                    if (typeof window.enterBot04Dash === 'function') {
+                        window.enterBot04Dash();
                     }
                 }, 30);
             } else if (viewName === 'forecaster') {
@@ -1703,6 +1712,8 @@
                 setTimeout(() => { switchAppView('bot02'); }, 100);
             } else if (window._INITIAL_VIEW === 'bot03' || window.location.pathname.includes('/bot03') || window.location.hash === '#bot03') {
                 setTimeout(() => { switchAppView('bot03'); }, 100);
+            } else if (window._INITIAL_VIEW === 'bot04' || window.location.pathname.includes('/bot04') || window.location.hash === '#bot04') {
+                setTimeout(() => { switchAppView('bot04'); }, 100);
             } else if (window._INITIAL_VIEW === 'bot09' || window.location.pathname.includes('/bot09') || window.location.hash === '#bot09') {
                 setTimeout(() => { switchAppView('bot09'); }, 100);
             } else if (window._INITIAL_VIEW === 'bot10' || window.location.pathname.includes('/bot10') || window.location.hash === '#bot10') {

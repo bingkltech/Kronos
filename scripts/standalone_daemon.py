@@ -28,10 +28,10 @@ LOG_FILE = os.path.join(LOGS_DIR, "kronos_standalone.log")
 MAX_LOG_SIZE = 10 * 1024 * 1024  # 10 MB
 SUPERVISOR_LOCK_PORT = 7074
 WATCH_DIRS = ("webui", "src", "bots", "scripts")
-WATCH_EXTS = (".py", ".html", ".js", ".css")
+WATCH_EXTS = (".py",)
 WATCH_FILES = (os.path.join(DATA_DIR, "bot_catalog.json"),)
-WATCH_POLL_SEC = 4.0
-PATCH_DEBOUNCE_SEC = 5.0
+WATCH_POLL_SEC = 2.0
+PATCH_DEBOUNCE_SEC = 2.0
 
 
 def _compute_code_snapshot():
@@ -274,14 +274,14 @@ class KronosSupervisor:
                         log_file_handle.close()
                         pending_patch_since = None
                         pending_changed.clear()
-                        time.sleep(1.5)
+                        time.sleep(0.5)
                         break
                     else:
                         # Reset debounce and wait for next valid edit
                         pending_patch_since = None
                         pending_changed.clear()
 
-                time.sleep(2)
+                time.sleep(1)
 
         self.stop_child()
         clear_pid()

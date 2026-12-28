@@ -181,6 +181,9 @@ function switchAppView(viewName) {
     if (viewName !== 'bot03' && typeof window.leaveBot03Dash === 'function') {
         window.leaveBot03Dash();
     }
+    if (viewName !== 'bot04' && typeof window.leaveBot04Dash === 'function') {
+        window.leaveBot04Dash();
+    }
     if (viewName !== 'forecaster' && typeof window.leavePureKronosDash === 'function') {
         window.leavePureKronosDash();
     }
@@ -216,6 +219,12 @@ function switchAppView(viewName) {
         setTimeout(() => {
             if (typeof window.enterBot03Dash === 'function') {
                 window.enterBot03Dash();
+            }
+        }, 30);
+    } else if (viewName === 'bot04') {
+        setTimeout(() => {
+            if (typeof window.enterBot04Dash === 'function') {
+                window.enterBot04Dash();
             }
         }, 30);
     } else if (viewName === 'bot11') {

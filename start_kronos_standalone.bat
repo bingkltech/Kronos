@@ -4,6 +4,12 @@ cd /d "%~dp0"
 set PYTHONIOENCODING=utf-8
 set KRONOS_INSTANCE_TAG=PC
 
+if exist "%~dp0data\kronos.pid" (
+    echo Existing Kronos instance detected. Stopping cleanly before restart...
+    call "%~dp0stop_kronos_standalone.bat"
+    timeout /t 1 /nobreak >nul
+)
+
 echo Starting Kronos Standalone 24/7 Supervisor (Auto-Restart + Auto-Update)...
 where pythonw >nul 2>&1
 if %ERRORLEVEL%==0 (
