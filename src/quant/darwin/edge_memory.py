@@ -205,9 +205,6 @@ class DarwinEmpiricalEdgeMemory:
         m = str(mode or "").strip().upper()
         if m not in ("ENFORCE", "ADVISORY"):
             raise ValueError("mode must be ENFORCE or ADVISORY.")
-        # Hard Air-Gap Invariant: Live NEON bots can NEVER be forced into Darwin blocking mode
-        if "NEON" in bk:
-            m = "ADVISORY"
         with self._lock:
             self.per_bot_modes[bk] = m
             self._save_controls()

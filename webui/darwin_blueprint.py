@@ -36,8 +36,8 @@ def create_darwin_blueprint(
 
     @bp.route("/api/darwin/allocations/<bot_id>", methods=["GET"])
     def api_darwin_bot_allocations(bot_id: str):
-        limit = request.args.get("limit", default=5, type=int)
-        return jsonify(dm.get_allocated_assets(bot_id, limit=max(1, min(12, limit))))
+        limit = request.args.get("limit", default=8, type=int)
+        return jsonify(dm.get_allocated_assets(bot_id, limit=max(1, min(36, limit))))
 
     @bp.route("/api/darwin/control/mode", methods=["POST"])
     def api_darwin_mode():

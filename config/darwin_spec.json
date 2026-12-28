@@ -4,7 +4,7 @@
   "scope": {
     "exchange": "BINANCE_USDM_CRYPTO_PERPS",
     "quote_asset": "USDT",
-    "excluded_bots": ["NEON"],
+    "excluded_bots": [],
     "excluded_symbols": [
       "USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "EURUSDT", "BUSDUSDT",
       "DAIUSDT", "USDPUSDT", "AEURUSDT", "USTCUSDT",
@@ -47,8 +47,8 @@
     "max_24h_abs_change_pct": "35.0"
   },
   "arena": {
-    "observation_pool_size": 50,
-    "execution_ring_size": 12,
+    "observation_pool_size": 120,
+    "execution_ring_size": 36,
     "min_24h_turnover_usd": "15000000",
     "max_spread_bps": "25.0",
     "max_tick_age_ms": 5000,
@@ -82,7 +82,7 @@
     "red_ratio": "0.75",
     "max_ws_streams": 1024,
     "swap_batch_interval_seconds": 300,
-    "max_swaps_per_batch": 5,
+    "max_swaps_per_batch": 15,
     "max_ws_control_frames_per_sec": 4
   },
   "evolution": {

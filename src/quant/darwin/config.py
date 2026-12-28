@@ -130,7 +130,7 @@ class DarwinMasterConfig:
     regime: RegimeConfig = field(default_factory=RegimeConfig)
     stream_guard: StreamGuardConfig = field(default_factory=StreamGuardConfig)
     evolution: EvolutionConfig = field(default_factory=EvolutionConfig)
-    excluded_bots: FrozenSet[str] = frozenset({"NEON"})
+    excluded_bots: FrozenSet[str] = frozenset()
 
 
 def load_darwin_config(spec_path: Optional[str] = None) -> DarwinMasterConfig:
@@ -152,7 +152,7 @@ def load_darwin_config(spec_path: Optional[str] = None) -> DarwinMasterConfig:
     e = raw.get("evolution", {})
 
     excluded_syms = frozenset(scope.get("excluded_symbols", list(DEFAULT_EXCLUDED_SYMBOLS)))
-    excluded_bots = frozenset(scope.get("excluded_bots", ["NEON"]))
+    excluded_bots = frozenset(scope.get("excluded_bots", []))
     verified_crypto = frozenset(
         str(sym).upper() for sym in scope.get("verified_crypto_allowlist", []) if str(sym).strip()
     )

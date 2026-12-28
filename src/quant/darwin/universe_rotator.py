@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 import math
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from src.quant.darwin.audit_logger import DarwinAuditLogger
 from src.quant.darwin.config import ArenaConfig
@@ -56,10 +56,12 @@ class DarwinUniverseRotator:
         config: Optional[ArenaConfig] = None,
         audit_logger: Optional[DarwinAuditLogger] = None,
         max_sequence_gap: int = 1,
+        is_blocked_fn: Optional[Callable[[str], bool]] = None,
     ):
         self.cfg = config or ArenaConfig()
         self.audit = audit_logger or DarwinAuditLogger()
         self.max_sequence_gap = max(1, int(max_sequence_gap))
+        self.is_blocked_fn = is_blocked_fn
         self.slots: Dict[str, ArenaSlot] = {}
         self.pending_swaps: List[SwapEvent] = []
 
@@ -298,11 +300,14 @@ class DarwinUniverseRotator:
             if s.stage in (AssetStage.ACTIVE_ARENA, AssetStage.EXECUTION_RING)
             and s.warmup_bars_micro >= self.cfg.warmup_bars_micro
         ]
-        # Keep open-position symbols pinned in Execution Ring, rank remaining by opportunity_score
+        # Keep open-position symbols pinned in Execution Ring, rank remaining clean symbols by opportunity_score.
+        # Quarantined/banned bleeders are barred from occupying Execution Ring slots so 100% of ring slots stay clean!
         pinned = [s for s in warmed if s.has_open_position]
         unpinned = [
             s for s in warmed
-            if not s.has_open_position and s.current_cell_micro != RegimeCell.CELL_C_TOXIC_CHOP
+            if not s.has_open_position
+            and s.current_cell_micro != RegimeCell.CELL_C_TOXIC_CHOP
+            and not (self.is_blocked_fn is not None and self.is_blocked_fn(s.symbol))
         ]
         unpinned.sort(key=lambda s: s.opportunity_score, reverse=True)
 

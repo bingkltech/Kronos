@@ -124,6 +124,15 @@ class NeonPaperEngine:
         self.last_seen_ts: Dict[str, str] = {}
         self.closed_count: int = 0
         self.wins_count: int = 0
+        self._darwin_router = None
+        self._alpha_recorder = None
+        try:
+            from src.quant.darwin.live_arena_daemon import DarwinFileSnapshotRouter
+            from src.quant.alpha.experience_recorder import AlphaExperienceRecorder
+            self._darwin_router = DarwinFileSnapshotRouter()
+            self._alpha_recorder = AlphaExperienceRecorder()
+        except Exception:
+            pass
 
     def _compute_pnl(
         self,
@@ -202,6 +211,26 @@ class NeonPaperEngine:
             },
         }
         self.ledger.enqueue_trade(rec)
+        # Emit closed-trade outcome to ALPHA 18D ExperienceRecorder (unified with all other bots)
+        if self._alpha_recorder is not None:
+            try:
+                exp_id = pos.get("alpha_exp_id")
+                if exp_id:
+                    gross_r = (
+                        ((exit_px - pos["entry_d"]) / pos["entry_d"])
+                        if pos["side"] == "LONG"
+                        else ((pos["entry_d"] - exit_px) / pos["entry_d"])
+                    )
+                    notional = pos["entry_d"] * pos["qty_d"]
+                    net_r = (net / notional) if notional > ZERO else pct
+                    self._alpha_recorder.record_exit(
+                        exp_id=exp_id,
+                        gross_ret_pct=gross_r,
+                        net_ret_pct=net_r,
+                        exit_reason=reason,
+                    )
+            except Exception:
+                pass
         return rec
 
     def step_symbol(self, symbol: str, candles_raw: List[Dict[str, Any]], macro_regime: str = "NEUTRAL") -> int:
@@ -340,6 +369,23 @@ class NeonPaperEngine:
         except Exception:
             pass
 
+        alpha_exp_id = None
+        if self._alpha_recorder is not None and self._darwin_router is not None:
+            try:
+                sv_info = self._darwin_router.get_live_state_vector(sym)
+                if sv_info and len(sv_info.get("state_vector", [])) == 18:
+                    alpha_exp_id = self._alpha_recorder.record_entry(
+                        bot_id=self.bot_id,
+                        symbol=sym,
+                        side=side,
+                        entry_price=entry_d,
+                        state_vector=sv_info["state_vector"],
+                        cell=str(sv_info.get("cell", "CELL_A_TREND")),
+                        provenance="PAPER_V3",
+                    )
+            except Exception:
+                pass
+
         is_long = side == "LONG"
         sl_d = (entry_d - sl_dist) if is_long else (entry_d + sl_dist)
         tp_d = (entry_d + tp_dist) if is_long else (entry_d - tp_dist)
@@ -357,6 +403,7 @@ class NeonPaperEngine:
             "entry_adx": x14[i],
             "alpha_shadow_multiplier": alpha_shadow_mult,
             "alpha_shadow_verdict": alpha_shadow_verdict,
+            "alpha_exp_id": alpha_exp_id,
         }
         logger.info("[%s] OPEN PAPER %s %s @ %s | SL %s | TP %s | qty %s", self.bot_id, side, sym, entry_d, sl_d, tp_d, qty_d)
         return 1
@@ -405,16 +452,66 @@ def _write_heartbeat(path: str, engines: List[NeonPaperEngine], cycle: int, even
     os.replace(tmp, path)
 
 
+def _load_darwin_fleet_allocations(state_path: Optional[str] = None) -> Dict[str, Any]:
+    """Reads live Darwin allocations for BOT-05_NEON5 & BOT-06_NEON6 (zero REST weight)."""
+    path = state_path or os.path.join(PROJECT_ROOT, "data", "darwin_arena_state.json")
+    if not os.path.exists(path):
+        return {}
+    try:
+        if (time.time() - os.path.getmtime(path)) > 300.0:
+            return {}
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return {
+            "allocations": data.get("fleet_allocations") or {},
+            "quarantined": set((data.get("win_lift_proof") or {}).get("quarantined_symbols") or []),
+        }
+    except Exception:
+        return {}
+
+
 def run_cycle(
     engines: List[NeonPaperEngine],
     fetcher: Callable[[str, int], List[Dict[str, Any]]] = fetch_1h_klines,
     symbols: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    syms = [s for s in (symbols or list(NEON_CORE_UNIVERSE)) if s not in NEON_BLEED_BLOCKLIST]
+    darwin_info = _load_darwin_fleet_allocations() if symbols is None else {}
+    darwin_allocs = darwin_info.get("allocations", {})
+    darwin_quarantined = darwin_info.get("quarantined", set())
+    bot_key_map = {"NEON_5": "BOT-05_NEON5", "NEON_6": "BOT-06_NEON6"}
+
+    # Build per-engine clean symbol lists (unified with Darwin Sovereign Fleet Supply)
+    per_engine_syms: Dict[str, List[str]] = {}
+    all_fetch_syms: List[str] = []
+    seen_fetch = set()
+
+    for eng in engines:
+        open_syms = list(eng.positions.keys())
+        if symbols is not None:
+            eng_syms = [s for s in symbols if s not in NEON_BLEED_BLOCKLIST]
+        else:
+            d_entry = darwin_allocs.get(bot_key_map.get(eng.bot_id, ""), {})
+            d_syms = [s for s in (d_entry.get("symbols") or []) if s not in NEON_BLEED_BLOCKLIST]
+            d_mode = str(d_entry.get("mode", "ADVISORY")).upper()
+            if d_syms and d_mode == "ENFORCE":
+                base_list = d_syms
+            else:
+                clean_core = [s for s in NEON_CORE_UNIVERSE if s not in NEON_BLEED_BLOCKLIST and s not in darwin_quarantined]
+                base_list = list(dict.fromkeys(d_syms + clean_core))
+            eng_syms = list(dict.fromkeys(open_syms + base_list))
+        per_engine_syms[eng.bot_id] = eng_syms
+        for s in eng_syms:
+            if s not in seen_fetch:
+                seen_fetch.add(s)
+                all_fetch_syms.append(s)
+
+    if "BTCUSDT" not in seen_fetch:
+        all_fetch_syms.append("BTCUSDT")
+
     # Fetch once per symbol and share across NEON-5 and NEON-6 (zero duplicate API calls!)
     cache: Dict[str, List[Dict[str, Any]]] = {}
     errors: Dict[str, str] = {}
-    for sym in syms:
+    for sym in all_fetch_syms:
         try:
             cache[sym] = fetcher(sym, 120)
         except Exception as exc:
@@ -428,9 +525,11 @@ def run_cycle(
 
     total_ev = 0
     for eng in engines:
-        for sym, cands in cache.items():
-            total_ev += eng.step_symbol(sym, cands, macro_regime=macro_regime)
-    return {"symbols": syms, "events": total_ev, "macro_regime": macro_regime, "errors": errors}
+        for sym in per_engine_syms.get(eng.bot_id, []):
+            cands = cache.get(sym)
+            if cands:
+                total_ev += eng.step_symbol(sym, cands, macro_regime=macro_regime)
+    return {"symbols": all_fetch_syms, "events": total_ev, "macro_regime": macro_regime, "errors": errors}
 
 
 def main() -> int:

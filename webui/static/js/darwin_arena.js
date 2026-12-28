@@ -369,8 +369,8 @@ function renderDarwin(data) {
   const f = data.funnel || {};
   const cc = f.cell_counts || {};
   const sc = f.stage_counts || {};
-  document.getElementById('f-obs').textContent = `${f.active_arena_count ?? 0} / ${f.observation_pool_cap ?? 50}`;
-  document.getElementById('f-ring').textContent = `${f.execution_ring_count ?? 0} / ${f.execution_ring_cap ?? 12}`;
+  document.getElementById('f-obs').textContent = `${f.active_arena_count ?? 0} / ${f.observation_pool_cap ?? 120}`;
+  document.getElementById('f-ring').textContent = `${f.execution_ring_count ?? 0} / ${f.execution_ring_cap ?? 36}`;
   document.getElementById('f-ca').textContent = cc.CELL_A_TREND ?? 0;
   document.getElementById('f-cb').textContent = cc.CELL_B_RANGE ?? 0;
   document.getElementById('f-cd').textContent = cc.CELL_D_VOL_IMPULSE ?? 0;

@@ -129,13 +129,13 @@ def _warm_symbol_in_router(
 # 1. Config & Genome Mathematical Invariants
 # ==============================================================================
 
-def test_darwin_spec_loads_strict_decimal_and_excludes_neon():
+def test_darwin_spec_loads_strict_decimal_and_unified_fleet():
     cfg = load_darwin_config()
-    assert cfg.arena.observation_pool_size == 50
-    assert cfg.arena.execution_ring_size == 12
+    assert cfg.arena.observation_pool_size == 120
+    assert cfg.arena.execution_ring_size == 36
     assert isinstance(cfg.regime.max_r_drag, Decimal)
     assert cfg.regime.max_r_drag == Decimal("0.30")
-    assert "NEON" in cfg.excluded_bots
+    assert "NEON" not in cfg.excluded_bots
     assert "NVDAUSDT" in cfg.arena.excluded_symbols
 
 
@@ -684,9 +684,10 @@ def test_multi_species_habitat_exclusivity_and_neon_isolation():
     assert "BTC_MACRO_TIDE_VETO" in tide_dec.reason
     router.update_btc_macro_tide(Decimal("0.0010"))
 
-    # NEON hard air-gap check
-    with pytest.raises(ValueError, match="NEON"):
-        router.evaluate_habitat("BTCUSDT", "NEON")  # type: ignore[arg-type]
+    # Explicit custom excluded_bots still enforces exclusion when configured
+    custom_router = DarwinHabitatRouter(config=DarwinMasterConfig(excluded_bots=frozenset({"CUSTOM_BLOCKED"})))
+    with pytest.raises(ValueError, match="air-gapped"):
+        custom_router.evaluate_habitat("BTCUSDT", "CUSTOM_BLOCKED")  # type: ignore[arg-type]
 
     # Surgical hooks on ApexScalperEngine & TigerUniverseScanner block non-habitat/unwarmed symbols
     apex = ApexScalperEngine(darwin_router=router)
@@ -773,13 +774,13 @@ def test_live_darwin_daemon_blueprint_file_router_and_alpha_alignment(tmp_path):
 
     r_dw_html = client.get("/darwin-arena")
     assert r_dw_html.status_code == 200
-    assert "NEON LIVE AIR-GAPPED" in r_dw_html.get_data(as_text=True)
+    assert "ALL 10 BOTS UNIFIED" in r_dw_html.get_data(as_text=True)
 
     r_dw_state = client.get("/api/darwin/state")
     assert r_dw_state.status_code == 200
     dw_json = r_dw_state.get_json()
     assert dw_json["funnel"]["execution_ring_count"] >= 1
-    assert dw_json["bot_routing"]["NEON_LIVE"]["isolated"] is True
+    assert dw_json["bot_routing"]["NEON_LIVE"]["isolated"] is False
 
     # Switch to ENFORCE mode -> cross-process DarwinFileSnapshotRouter reflects enforcement!
     r_mode = client.post("/api/darwin/control/mode", json={"mode": "ENFORCE"})
@@ -903,24 +904,27 @@ def test_darwin_sovereign_dispatch_bleeder_quarantine_honest_ev_and_controls(tmp
         daemon.ingest_book_ticker_batch(batch, now_ms=ts)
     daemon.advance_bar_now()
 
-    # 3. Empirical Edge Memory auto-quarantines DOGEUSDT & proves positive Win-Rate Lift
+    # 3. Empirical Edge Memory auto-quarantines DOGEUSDT, bars it from Execution Ring, & proves positive Win-Rate Lift
     assert daemon.edge_memory.is_quarantined("DOGEUSDT")[0] is True
     assert daemon.edge_memory.is_quarantined("BNBUSDT")[0] is False
+    assert "DOGEUSDT" not in daemon.router.rotator.execution_ring_symbols()
     payload = daemon.build_dashboard_payload()
     wl = payload["win_lift_proof"]
     assert Decimal(wl["wr_lift_pct"]) > Decimal("0")
     assert "DOGEUSDT" in wl["quarantined_symbols"]
 
-    # 4. Zero-Cannibalization between BOT-01_LIGHTNING and BOT-04_STORM_APEX (same TREND_MICRO group)
+    # 4. Unified 10-Bot Dispatch (including BOT-05 NEON-5 & BOT-06 NEON-6) + Zero-Cannibalization
     allocs = payload["fleet_allocations"]
     assert len(allocs) == 10
-    assert allocs["BOT-05_NEON5"]["air_gapped"] is True and allocs["BOT-06_NEON6"]["air_gapped"] is True
+    assert allocs["BOT-05_NEON5"]["air_gapped"] is False and allocs["BOT-06_NEON6"]["air_gapped"] is False
+    assert len(allocs["BOT-05_NEON5"]["symbols"]) >= 1
+    assert "DOGEUSDT" not in allocs["BOT-05_NEON5"]["symbols"]
     b1_syms = set(allocs["BOT-01_LIGHTNING"]["symbols"])
     b4_syms = set(allocs["BOT-04_STORM_APEX"]["symbols"])
     assert "DOGEUSDT" not in b1_syms and "DOGEUSDT" not in b4_syms
     assert b1_syms.isdisjoint(b4_syms)
 
-    # 5. Flask Command Center endpoints: allocations, per-bot mode (NEON locked ADVISORY), symbol Unban
+    # 5. Flask Command Center endpoints: allocations (including NEON-5/6), per-bot mode toggle, symbol Unban
     app = Flask(
         __name__,
         template_folder=os.path.abspath("webui/templates"),
@@ -930,8 +934,9 @@ def test_darwin_sovereign_dispatch_bleeder_quarantine_honest_ev_and_controls(tmp
     client = app.test_client()
 
     assert client.get("/api/darwin/allocations/BOT-01_LIGHTNING").status_code == 200
+    assert client.get("/api/darwin/allocations/BOT-05_NEON5").status_code == 200
     r_neon = client.post("/api/darwin/control/bot-mode", json={"bot_id": "BOT-05_NEON5", "mode": "ENFORCE"})
-    assert r_neon.status_code == 200 and r_neon.get_json()["mode"] == "ADVISORY"  # Air-gap enforced!
+    assert r_neon.status_code == 200 and r_neon.get_json()["mode"] == "ENFORCE"  # Unified with all other bots!
 
     r_unban = client.post("/api/darwin/control/symbol", json={"symbol": "DOGEUSDT", "action": "UNBAN"})
     assert r_unban.status_code == 200 and daemon.edge_memory.is_quarantined("DOGEUSDT")[0] is False

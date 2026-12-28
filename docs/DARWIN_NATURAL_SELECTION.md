@@ -1,7 +1,7 @@
 # Kronos Darwin Natural Selection & Dual-Plane 2D Regime Core
 
-> **Scope:** Shared ecological asset selection and regime-routing layer across all **non-NEON** Kronos specialist bots (`Macro Storm`, `Apex Scalper`, `Stalking Tiger`, `HVN-DOM-Absorption`).  
-> **Live Isolation Invariant:** Live **NEON** (`src/quant/neon_strategy.py`, `data/neon_config.json`, `src/server/neon*`) is **100% air-gapped** and excluded from Darwin routing.
+> **Scope:** Shared ecological asset selection and regime-routing layer unified across **all 10 Kronos bots** (`BOT-01` through `BOT-10`, including `BOT-05 NEON-5` & `BOT-06 NEON-6` in 24/7 local paper fleet).  
+> **Live Execution Status:** AWS live execution (`kronos-headless.service`) is **stopped & disabled** (`live_trading_enabled: false`); all 10 bots operate in PC paper mode fed by Darwin + ALPHA Brain.
 
 ---
 
@@ -11,7 +11,7 @@ Instead of adding a redundant standalone bot, **Darwin Core** (`src/quant/darwin
 | Kronos Empirical Lesson | How Darwin Core Enforces It |
 |---|---|
 | **Lesson #10 & #47** *(Fee hurdle & `R_drag <= 0.30`)* | Hard Cell-C toxic trapdoor whenever `R_drag > 0.30` or `EV_net <= 0.0050`. |
-| **Lesson #13 & #18** *(Slot discipline & Top-50 slippage explosion)* | **Two-Tier 50 → 12 Funnel**: 50 lightweight observation slots; only Top 10–12 warmed hyper-liquid survivors enter the Execution Ring. |
+| **Lesson #13 & #18** *(Slot discipline & 3× clean variety)* | **Two-Tier 120 → 36 Clean Funnel**: 120 lightweight observation slots (`160` `!bookTicker` intake); up to **36** warmed, **100% bleeder-free** survivors enter the Execution Ring (quarantined bleeders are barred from ring slots). |
 | **Lesson #19** *(Stoikov ask-wall traps)* | `x_t` fuses Stoikov micro-price skew + CVD Z-score + drift, damping directional scores into opposing walls. |
 | **Lesson #23** *(AWS RAM/CPU protection)* | MAP-Elites Purged Walk-Forward evolution is strictly **PC-only** (raises `RuntimeError` if `KRONOS_INSTANCE_TAG == "AWS"`). |
 | **Lesson #27 & #29** *(Binance 418 rate-limit & BTC tide)* | `BinanceStreamGuard` monitors `X-MBX-USED-WEIGHT-1M` (`YELLOW >= 50%`, `RED >= 75%`), batches WS `UNSUBSCRIBE` before `SUBSCRIBE` (`<= 5` swaps / `300s`), and enforces the sovereign BTC 1m Macro Tide Gate. |
@@ -44,7 +44,7 @@ Every Arena asset is mapped onto two synchronized planes (**Micro `1m/5m`** and 
   - **Multi-Horizon Physics Calibration:** Anchors structural 1h ATR baselines from real Binance 1h CSVs + continuously aggregates live 1-minute OHLC bars from `!bookTicker` mid-prices (preventing quiet 2-minute tapes from falsely evicting `BTC/ETH/BNB/SOL` into `CELL_C`) and caps `expected_gross_edge_pct <= 3.5%` across both live WS and `BOT-03/04` Golden Asset ingestion.
   - **Empirical Edge Memory & Bleeder Auto-Quarantine (`edge_memory.py`):** Reads strictly read-only from `live_audit_summary.json` (10x LIVE), `lessons.db` (10x LIVE), `unified_trade_ledger.db`, and `tiger_trades.db`. Automatically benches chronic bleeders (`>= 3` consecutive losses or `>= 8` trades with `WR < 40%` and negative weighted expectancy) and computes live **Win-Rate & Expectancy Lift Proof**.
   - **ALPHA Brain 18D Value Fusion:** Queries ALPHA Champion's 18D `Policy+Value` net (`set_alpha_scorer`) so every asset's unified `win_score = S_i * EdgeMultiplier * AlphaMultiplier * GoldenBoost`.
-  - **Zero-Cannibalization 10-Bot Dispatch (`/api/darwin/allocations/<bot_id>`):** Serves ranked, non-overlapping asset allocations across `BOT-01..BOT-10` with max-2 correlation basket caps and per-bot `ENFORCE / ADVISORY` toggles (`BOT-05 NEON-5` & `BOT-06 NEON-6` permanently air-gapped to `ADVISORY`).
+  - **Unified 10-Bot Anti-Crowding Dispatch (`/api/darwin/allocations/<bot_id>`):** Serves ranked, clean asset allocations across **all 10 bots (`BOT-01..BOT-10`, including `BOT-05 NEON-5` & `BOT-06 NEON-6`)** with `6–8` slots/bot, zero-cannibalization within exclusive groups, cross-bot diversity preference (fresh unassigned coins prioritized first), correlation basket caps (`max 2` per thematic basket / `max 4` uncorrelated `ALT_TAIL`), and unified per-bot `ENFORCE / ADVISORY` toggles. `scripts/neon_paper_daemon.py` consumes Darwin allocations directly and emits 18D `AlphaExperienceRecorder` snapshots identically to all other bots.
 - Dedicated WebUI Command Center (`/darwin-arena`): `webui/darwin_blueprint.py`, `webui/templates/darwin_arena.html`, `webui/static/css/darwin_arena.css`, `webui/static/js/darwin_arena.js` — Empirical Win-Lift Proof Strip, HiDPI 2D `(x_t, y_t)` Radar with Golden Wave stars & ALPHA tooltips, 10-Bot Fleet Dispatch with per-bot `ENFORCE/ADVISORY` toggles, 1-click symbol `Pin / Ban / Unban` overrides, and PC-Only `Run MAP-Elites Calibration`.
 
 ```bash

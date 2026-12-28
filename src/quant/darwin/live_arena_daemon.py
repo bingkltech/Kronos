@@ -65,20 +65,28 @@ SYMBOL_BASKETS: Dict[str, str] = {
     "ENAUSDT": "DEFI", "JUPUSDT": "DEFI", "DYDXUSDT": "DEFI", "SNXUSDT": "DEFI",
     "TAOUSDT": "AI_INFRA", "RENDERUSDT": "AI_INFRA", "FETUSDT": "AI_INFRA",
     "WLDUSDT": "AI_INFRA", "VIRTUALUSDT": "AI_INFRA", "AIXBTUSDT": "AI_INFRA",
+    "ARBUSDT": "L2_ROLLUP", "OPUSDT": "L2_ROLLUP", "STRKUSDT": "L2_ROLLUP",
+    "ZKUSDT": "L2_ROLLUP", "MANTAUSDT": "L2_ROLLUP", "SCRUSDT": "L2_ROLLUP",
+    "IMXUSDT": "GAMING_META", "GALAUSDT": "GAMING_META", "SANDUSDT": "GAMING_META",
+    "MANAUSDT": "GAMING_META", "AXSUSDT": "GAMING_META", "PIXELUSDT": "GAMING_META",
+    "FILUSDT": "STORAGE_INFRA", "ARUSDT": "STORAGE_INFRA", "STORJUSDT": "STORAGE_INFRA",
+    "GRTUSDT": "STORAGE_INFRA", "THETAUSDT": "STORAGE_INFRA", "ANKRUSDT": "STORAGE_INFRA",
+    "LTCUSDT": "POW_LEGACY", "BCHUSDT": "POW_LEGACY", "ETCUSDT": "POW_LEGACY",
+    "ZECUSDT": "POW_LEGACY", "DASHUSDT": "POW_LEGACY", "XMRUSDT": "POW_LEGACY",
 }
 
-# Canonical 10-Bot Kronos Fleet Registry for Sovereign Darwin Asset Dispatch
+# Canonical 10-Bot Kronos Fleet Registry for Sovereign Darwin Asset Dispatch (All 10 Unified Paper Fleet)
 FLEET_BOT_SPECS: List[Dict[str, Any]] = [
-    {"bot_id": "BOT-01_LIGHTNING", "label": "BOT-01 Lightning V2", "role": "RS Momentum", "plane": "MICRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE"], "legacy_species": BotSpecies.APEX_SCALPER, "max_slots": 4, "exclusive_group": "TREND_MICRO", "air_gapped": False},
-    {"bot_id": "BOT-02_TIGER", "label": "BOT-02 Stalking Tiger", "role": "Impulse Absorption", "plane": "MICRO", "cells": ["CELL_D_VOL_IMPULSE", "CELL_A_TREND"], "legacy_species": BotSpecies.STALKING_TIGER, "max_slots": 4, "exclusive_group": "IMPULSE_MICRO", "air_gapped": False},
-    {"bot_id": "BOT-03_MACRO_V2", "label": "BOT-03 Macro V2", "role": "1h Squeeze / Carry / Golden", "plane": "MACRO", "cells": ["CELL_A_TREND", "CELL_B_RANGE"], "legacy_species": BotSpecies.MACRO_STORM, "max_slots": 4, "exclusive_group": "MACRO_SWING", "air_gapped": False},
-    {"bot_id": "BOT-04_STORM_APEX", "label": "BOT-04 Storm / Apex", "role": "Trend Continuation Scalper", "plane": "MICRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE"], "legacy_species": BotSpecies.APEX_SCALPER, "max_slots": 3, "exclusive_group": "TREND_MICRO", "air_gapped": False},
-    {"bot_id": "BOT-05_NEON5", "label": "BOT-05 NEON-5 Trend", "role": "AWS Live Trend Runner", "plane": "AIR_GAPPED", "cells": [], "legacy_species": None, "max_slots": 0, "exclusive_group": None, "air_gapped": True},
-    {"bot_id": "BOT-06_NEON6", "label": "BOT-06 NEON-6 GTX", "role": "AWS Live GTX Maker", "plane": "AIR_GAPPED", "cells": [], "legacy_species": None, "max_slots": 0, "exclusive_group": None, "air_gapped": True},
-    {"bot_id": "BOT-07_HVN", "label": "BOT-07 HVN-DOM", "role": "Range Absorption & SMC", "plane": "MICRO", "cells": ["CELL_B_RANGE"], "legacy_species": BotSpecies.HVN_ABSORPTION, "max_slots": 4, "exclusive_group": "RANGE_MICRO", "air_gapped": False},
-    {"bot_id": "BOT-08_NEURAL", "label": "BOT-08 Kronos Neural", "role": "Pure Neural Forecaster", "plane": "MACRO", "cells": ["CELL_A_TREND", "CELL_B_RANGE"], "legacy_species": BotSpecies.MACRO_STORM, "max_slots": 4, "exclusive_group": "AI_FORECAST", "air_gapped": False},
-    {"bot_id": "BOT-09_SIGMA", "label": "BOT-09 Sigma-Stat AI", "role": "Stat-Arb & Mean Reversion", "plane": "MICRO", "cells": ["CELL_B_RANGE", "CELL_A_TREND"], "legacy_species": BotSpecies.HVN_ABSORPTION, "max_slots": 3, "exclusive_group": "STAT_ARB", "air_gapped": False},
-    {"bot_id": "BOT-10_WHALE", "label": "BOT-10 Whale-Flow AI", "role": "Orderflow Whale Tracker", "plane": "MICRO", "cells": ["CELL_D_VOL_IMPULSE", "CELL_A_TREND"], "legacy_species": BotSpecies.STALKING_TIGER, "max_slots": 3, "exclusive_group": "IMPULSE_MICRO", "air_gapped": False},
+    {"bot_id": "BOT-01_LIGHTNING", "label": "BOT-01 Lightning V2", "role": "RS Momentum", "plane": "MICRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE"], "legacy_species": BotSpecies.APEX_SCALPER, "max_slots": 7, "exclusive_group": "TREND_MICRO", "air_gapped": False},
+    {"bot_id": "BOT-02_TIGER", "label": "BOT-02 Stalking Tiger", "role": "Impulse Absorption", "plane": "MICRO", "cells": ["CELL_D_VOL_IMPULSE", "CELL_A_TREND"], "legacy_species": BotSpecies.STALKING_TIGER, "max_slots": 7, "exclusive_group": "IMPULSE_MICRO", "air_gapped": False},
+    {"bot_id": "BOT-03_MACRO_V2", "label": "BOT-03 Macro V2", "role": "1h Squeeze / Carry / Golden", "plane": "MACRO", "cells": ["CELL_A_TREND", "CELL_B_RANGE"], "legacy_species": BotSpecies.MACRO_STORM, "max_slots": 8, "exclusive_group": "MACRO_SWING", "air_gapped": False},
+    {"bot_id": "BOT-04_STORM_APEX", "label": "BOT-04 Storm / Apex", "role": "Trend Continuation Scalper", "plane": "MICRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE"], "legacy_species": BotSpecies.APEX_SCALPER, "max_slots": 6, "exclusive_group": "TREND_MICRO", "air_gapped": False},
+    {"bot_id": "BOT-05_NEON5", "label": "BOT-05 NEON-5 Trend", "role": "1h Regime Trend Pullback", "plane": "MACRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE", "CELL_B_RANGE"], "legacy_species": BotSpecies.MACRO_STORM, "max_slots": 7, "exclusive_group": "NEON_TREND", "air_gapped": False},
+    {"bot_id": "BOT-06_NEON6", "label": "BOT-06 NEON-6 GTX", "role": "1h Pullback Maker", "plane": "MACRO", "cells": ["CELL_B_RANGE", "CELL_A_TREND"], "legacy_species": BotSpecies.HVN_ABSORPTION, "max_slots": 7, "exclusive_group": "NEON_MAKER", "air_gapped": False},
+    {"bot_id": "BOT-07_HVN", "label": "BOT-07 HVN-DOM", "role": "Range Absorption & SMC", "plane": "MICRO", "cells": ["CELL_B_RANGE"], "legacy_species": BotSpecies.HVN_ABSORPTION, "max_slots": 8, "exclusive_group": "RANGE_MICRO", "air_gapped": False},
+    {"bot_id": "BOT-08_NEURAL", "label": "BOT-08 Kronos Neural", "role": "Pure Neural Forecaster", "plane": "MACRO", "cells": ["CELL_A_TREND", "CELL_B_RANGE"], "legacy_species": BotSpecies.MACRO_STORM, "max_slots": 7, "exclusive_group": "AI_FORECAST", "air_gapped": False},
+    {"bot_id": "BOT-09_SIGMA", "label": "BOT-09 Sigma-Stat AI", "role": "Stat-Arb & Mean Reversion", "plane": "MICRO", "cells": ["CELL_B_RANGE", "CELL_A_TREND"], "legacy_species": BotSpecies.HVN_ABSORPTION, "max_slots": 6, "exclusive_group": "STAT_ARB", "air_gapped": False},
+    {"bot_id": "BOT-10_WHALE", "label": "BOT-10 Whale-Flow AI", "role": "Orderflow Whale Tracker", "plane": "MICRO", "cells": ["CELL_D_VOL_IMPULSE", "CELL_A_TREND"], "legacy_species": BotSpecies.STALKING_TIGER, "max_slots": 6, "exclusive_group": "IMPULSE_MICRO", "air_gapped": False},
 ]
 
 
@@ -182,6 +190,8 @@ class DarwinLiveArenaDaemon:
             controls_path=os.path.join(self.data_dir, "darwin_controls.json"),
             refresh_interval_sec=60.0,
         )
+        # Ensure quarantined/banned bleeders NEVER occupy Execution Ring slots (100% clean ring)
+        self.router.rotator.is_blocked_fn = lambda sym: self.edge_memory.is_quarantined(sym)[0]
 
         self._price_history: Dict[str, Deque[Tuple[int, Decimal]]] = {}
         self._bars_1m: Dict[str, Deque[Tuple[int, Decimal, Decimal, Decimal, Decimal]]] = {}
@@ -290,7 +300,7 @@ class DarwinLiveArenaDaemon:
         return self.enforcement_mode
 
     def set_bot_enforcement_mode(self, bot_id: str, mode: str) -> str:
-        """Per-bot ENFORCE/ADVISORY control (NEON-5 & NEON-6 stay permanently ADVISORY/AIR-GAPPED)."""
+        """Per-bot ENFORCE/ADVISORY control unified across all 10 bots (BOT-01..BOT-10)."""
         return self.edge_memory.set_bot_mode(bot_id, mode)
 
     def set_symbol_control(self, symbol: str, action: str) -> Dict[str, Any]:
@@ -302,16 +312,13 @@ class DarwinLiveArenaDaemon:
     def should_enforce(self, bot_key: Optional[str] = None) -> bool:
         """
         True only when at least 1 symbol has graduated into Execution Ring AND either:
-          - the specific bot has per-bot ENFORCE set (non-NEON), OR
+          - the specific bot has per-bot ENFORCE set, OR
           - global enforcement_mode == ENFORCE (when no per-bot override exists).
-        Live NEON bots always return False (strict air-gap).
         """
         if len(self.router.rotator.execution_ring_symbols()) == 0:
             return False
         if bot_key is not None:
             bk = str(bot_key).upper()
-            if "NEON" in bk:
-                return False
             mode = self.edge_memory.get_bot_mode(bk, default_mode=self.enforcement_mode)
             return mode == "ENFORCE"
         return self.enforcement_mode == "ENFORCE"
@@ -493,9 +500,9 @@ class DarwinLiveArenaDaemon:
                 continue
             qualified.append((qvol, item))
 
-        # Keep top 80 most liquid USDT perps to evaluate cleanly for the 50 -> 12 Darwin funnel
+        # Keep top 160 most liquid USDT perps to evaluate cleanly for the 120 -> 36 Darwin funnel
         qualified.sort(key=lambda pair: pair[0], reverse=True)
-        candidates = qualified[:80]
+        candidates = qualified[:160]
 
         update_macro = (now_sec - self._last_macro_tick_sec) >= 15.0
         if update_macro:
@@ -645,9 +652,9 @@ class DarwinLiveArenaDaemon:
 
             ranked.append((ema_l1, sym, bid_p, ask_p, bid_usd, ask_usd, mid_p))
 
-        # Rank top 80 most liquid native crypto perps by real L1 book depth
+        # Rank top 160 most liquid native crypto perps by real L1 book depth (0 REST weight)
         ranked.sort(key=lambda row: row[0], reverse=True)
-        candidates = ranked[:80]
+        candidates = ranked[:160]
 
         update_macro = (now_sec - self._last_macro_tick_sec) >= 15.0
         if update_macro:
@@ -945,6 +952,7 @@ class DarwinLiveArenaDaemon:
         - Keeps BOT-05 NEON-5 and BOT-06 NEON-6 permanently AIR-GAPPED / READ-ONLY.
         """
         claimed_by_group: Dict[str, set] = {}
+        global_assign_count: Dict[str, int] = {}
         allocations: Dict[str, Dict[str, Any]] = {}
 
         # Prefer Execution Ring & Active Arena first, then Warming-Up / Golden Watch as fallback preview
@@ -968,6 +976,7 @@ class DarwinLiveArenaDaemon:
                     "air_gapped": True,
                     "max_slots": 0,
                     "allocated": [],
+                    "symbols": [],
                     "blocked_bleeders_count": 0,
                 }
                 continue
@@ -980,7 +989,7 @@ class DarwinLiveArenaDaemon:
             bot_mode = self.edge_memory.get_bot_mode(bot_id, default_mode=self.enforcement_mode)
 
             # Filter eligible slots matching habitat cells & non-quarantined
-            cands: List[Tuple[int, Decimal, Dict[str, Any]]] = []
+            cands: List[Tuple[int, int, Decimal, Dict[str, Any]]] = []
             blocked_bleeders = 0
             for row in slots_list:
                 cell_val = row["cell_macro"] if plane == "MACRO" else row["cell_micro"]
@@ -994,20 +1003,25 @@ class DarwinLiveArenaDaemon:
                 pri = stage_priority.get(row["stage"], 0)
                 if pri == 0 and not row.get("is_golden"):
                     continue
-                cands.append((pri, _safe_dec(row.get("win_score"), "0"), row))
+                # Anti-crowding diversity rank: prefer symbols not yet assigned to other bots first
+                prior_uses = global_assign_count.get(row["symbol"], 0)
+                freshness_tier = 2 if prior_uses == 0 else (1 if prior_uses == 1 else 0)
+                cands.append((freshness_tier, pri, _safe_dec(row.get("win_score"), "0"), row))
 
-            cands.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            cands.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
 
             chosen: List[Dict[str, Any]] = []
             basket_counts: Dict[str, int] = {}
-            for pri, w_score, row in cands:
+            for _fresh, _pri, _w_score, row in cands:
                 if len(chosen) >= max_slots:
                     break
                 sym = row["symbol"]
                 if excl_group and sym in group_claimed:
                     continue
                 bsk = row.get("basket", "ALT_TAIL")
-                if basket_counts.get(bsk, 0) >= 2:
+                # Max 2 per correlated thematic basket; up to 4 uncorrelated ALT_TAIL symbols per bot
+                bsk_cap = 4 if bsk == "ALT_TAIL" else 2
+                if basket_counts.get(bsk, 0) >= bsk_cap:
                     continue
                 chosen.append({
                     "symbol": sym,
@@ -1021,6 +1035,7 @@ class DarwinLiveArenaDaemon:
                     "basket": bsk,
                 })
                 basket_counts[bsk] = basket_counts.get(bsk, 0) + 1
+                global_assign_count[sym] = global_assign_count.get(sym, 0) + 1
                 if excl_group:
                     group_claimed.add(sym)
 
@@ -1040,7 +1055,7 @@ class DarwinLiveArenaDaemon:
 
         return allocations
 
-    def get_allocated_assets(self, bot_id: str, limit: int = 5) -> Dict[str, Any]:
+    def get_allocated_assets(self, bot_id: str, limit: int = 8) -> Dict[str, Any]:
         """Single-source sovereign asset allocation API for any bot (`BOT-01..BOT-10`)."""
         bid = str(bot_id or "").strip().upper()
         payload = self.build_dashboard_payload()
@@ -1050,12 +1065,16 @@ class DarwinLiveArenaDaemon:
             entry["allocated"] = entry.get("allocated", [])[:limit]
             entry["symbols"] = [c["symbol"] for c in entry["allocated"]]
             return entry
-        # Alias support for legacy BotSpecies names
+        # Alias support for legacy BotSpecies & NEON short names
         alias = {
             "MACRO_STORM": "BOT-03_MACRO_V2",
             "APEX_SCALPER": "BOT-04_STORM_APEX",
             "STALKING_TIGER": "BOT-02_TIGER",
             "HVN_ABSORPTION": "BOT-07_HVN",
+            "NEON_5": "BOT-05_NEON5",
+            "NEON5": "BOT-05_NEON5",
+            "NEON_6": "BOT-06_NEON6",
+            "NEON6": "BOT-06_NEON6",
         }.get(bid)
         if alias and alias in allocs:
             entry = dict(allocs[alias])
@@ -1252,7 +1271,9 @@ class DarwinLiveArenaDaemon:
                 "APEX_SCALPER": {"plane": "MICRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE"], "candidates": fleet_allocations["BOT-04_STORM_APEX"]["symbols"]},
                 "HVN_ABSORPTION": {"plane": "MICRO", "cells": ["CELL_B_RANGE"], "candidates": fleet_allocations["BOT-07_HVN"]["symbols"]},
                 "STALKING_TIGER": {"plane": "MICRO", "cells": ["CELL_D_VOL_IMPULSE", "CELL_A_TREND"], "candidates": fleet_allocations["BOT-02_TIGER"]["symbols"]},
-                "NEON_LIVE": {"plane": "AIR_GAPPED", "cells": [], "candidates": [], "isolated": True},
+                "NEON_5": {"plane": "MACRO", "cells": ["CELL_A_TREND", "CELL_D_VOL_IMPULSE", "CELL_B_RANGE"], "candidates": fleet_allocations["BOT-05_NEON5"]["symbols"]},
+                "NEON_6": {"plane": "MACRO", "cells": ["CELL_B_RANGE", "CELL_A_TREND"], "candidates": fleet_allocations["BOT-06_NEON6"]["symbols"]},
+                "NEON_LIVE": {"plane": "MACRO", "cells": ["CELL_A_TREND", "CELL_B_RANGE"], "candidates": fleet_allocations["BOT-05_NEON5"]["symbols"], "isolated": False},
             }
 
             return {
@@ -1311,16 +1332,16 @@ class DarwinLiveArenaDaemon:
                     key=lambda r: _safe_dec(r.get("golden_score"), "0"),
                     reverse=True,
                 )[:24],
-                "slots": slots_list[:60],
+                "slots": slots_list[:120],
                 "recent_events": self.router.audit.recent_events(limit=25),
             }
 
     def persist_snapshot(self) -> None:
         try:
             payload = self.build_dashboard_payload()
-            # Include live 18D state vectors for cross-process AlphaExperienceRecorder (e.g. tiger_worker.py)
+            # Include live 18D state vectors for cross-process AlphaExperienceRecorder (e.g. tiger_worker.py, neon_paper_daemon.py)
             sv_map: Dict[str, Any] = {}
-            for row in payload.get("slots", [])[:60]:
+            for row in payload.get("slots", [])[:120]:
                 sym = row.get("symbol")
                 if sym:
                     sv = self.get_live_state_vector(sym)
@@ -1480,8 +1501,6 @@ class DarwinFileSnapshotRouter:
         bot_species: BotSpecies,
         proposed_side: Optional[str] = None,
     ) -> HabitatDecision:
-        if str(bot_species).upper() == "NEON":
-            raise ValueError("NEON is strictly air-gapped from Darwin routing.")
         sym = symbol.upper()
         plane, allowed_cells = BOT_HABITAT_MAP[bot_species]
         snap = self._load()
