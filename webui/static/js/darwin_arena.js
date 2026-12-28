@@ -21,6 +21,30 @@ let latestDarwinData = null;
 let selectedSymbol = null;
 let selectedTtlHours = 4;
 
+const BOT_DASH_URLS = {
+  'BOT-01_LIGHTNING': '/bot01',
+  'BOT-02_TIGER': '/bot02',
+  'BOT-03_MACRO_V2': '/bot03',
+  'BOT-04_STORM_APEX': '/bot04',
+  'BOT-05_NEON5': '/bot05',
+  'BOT-06_NEON6': '/bot06',
+  'BOT-07_HVN': '/bot07',
+  'BOT-08_NEURAL': '/bot08',
+  'BOT-09_SIGMA': '/bot09',
+  'BOT-10_WHALE': '/bot10',
+  'MACRO_STORM': '/bot03',
+  'APEX_SCALPER': '/bot04',
+  'HVN_ABSORPTION': '/bot07',
+  'STALKING_TIGER': '/bot02',
+};
+
+function botDashUrl(botKey) {
+  const k = String(botKey || '').toUpperCase();
+  if (BOT_DASH_URLS[k]) return BOT_DASH_URLS[k];
+  const prefix = k.split(':')[0];
+  return BOT_DASH_URLS[prefix] || '/';
+}
+
 const CELL_COLORS = {
   CELL_A_TREND:       { main: '#10b981', glow: 'rgba(16, 185, 129, 0.55)', label: 'TREND' },
   CELL_B_RANGE:       { main: '#06b6d4', glow: 'rgba(6, 182, 212, 0.55)',  label: 'RANGE' },
@@ -618,13 +642,14 @@ function renderDarwin(data) {
               return `<span class="sym-chip ${cls}" title="${esc(ttlTip)}" onclick="selectSymbol('${esc(a.symbol)}', true)" oncontextmenu="event.preventDefault();openBotContextMenu('${esc(a.symbol)}', event.clientX, event.clientY)">${icon}${esc(a.symbol.replace('USDT', ''))}${xBtn}</span>`;
             }).join('')
           : `<span class="bot-sub">Awaiting ${esc((b.cells || []).map((c) => c.replace('CELL_', '')).join('/'))} survivors</span>`);
+    const dashUrl = botDashUrl(b.bot_id);
     return `
       <div class="bot-row ${b.air_gapped ? 'isolated' : ''}">
         <div class="bot-top">
-          <strong>${esc(b.label)}</strong>
+          <a href="${esc(dashUrl)}" class="bot-link" title="Open ${esc(b.label)} Dashboard">${esc(b.label)} <span class="bot-ext">&#8599;</span></a>
           ${modeBtn}
         </div>
-        <div class="bot-sub">${esc(b.role)} &middot; ${esc(b.plane)}</div>
+        <div class="bot-sub"><a href="${esc(dashUrl)}" class="bot-sub-link">${esc(b.role)} &middot; ${esc(b.plane)}</a></div>
         <div class="bot-syms">${chips}</div>
       </div>
     `;
@@ -653,7 +678,7 @@ function renderDarwin(data) {
   const champs = data.champions || {};
   document.getElementById('champ-list').innerHTML = Object.entries(champs).map(([k, v]) => `
     <div class="champ-item">
-      <strong>${esc(k)}</strong>
+      <a href="${esc(botDashUrl(k))}" class="bot-link" title="Open bot dashboard">${esc(k)} <span class="bot-ext">&#8599;</span></a>
       <div style="color:#8b9bb8;">OOS ${esc(v.oos_fitness)} &middot; Kelly ${esc(v.kelly_fraction)} &middot; Promos ${esc(v.promotions)}</div>
     </div>
   `).join('');

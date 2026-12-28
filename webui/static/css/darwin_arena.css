@@ -178,3 +178,10 @@ tr.row-ring { background: rgba(251,191,36,0.06); }
 .ctx-item .ctx-badge { font-size: 0.64rem; color: #94a3b8; font-weight: 600; }
 .ctx-empty { padding: 8px 6px; font-size: 0.72rem; color: #f87171; line-height: 1.35; }
 .ctx-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; border-top: 1px solid rgba(148, 163, 184, 0.16); margin-top: 6px; padding-top: 6px; }
+.bot-link { color: #f8fafc; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; transition: color 0.14s ease; }
+.bot-link:hover { color: #38bdf8; text-decoration: underline; }
+.bot-ext { font-size: 0.72em; color: #38bdf8; opacity: 0.85; }
+.bot-sub-link { color: inherit; text-decoration: none; }
+.bot-sub-link:hover { color: #93c5fd; text-decoration: underline; }
+.inline-bot-link { color: #fbbf24; text-decoration: none; font-weight: 700; }
+.inline-bot-link:hover { color: #fde047; text-decoration: underline; }
