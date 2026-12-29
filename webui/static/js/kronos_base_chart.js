@@ -34,6 +34,8 @@
             showPoc: true,
             showVolume: true,
             showBracket: true,
+            showOverlays: true,
+            hiddenOverlayGroups: {},
             padR: 78,
             padL: 10,
             padT: 16,
@@ -43,6 +45,7 @@
             formatTooltip: null,
             onViewChange: null,
             onContextMenu: null,
+            onAfterDraw: null,
             isEnabled: null,
         }, opts || {});
 
@@ -108,7 +111,11 @@
             }
 
             const futureActual = (lastData && Array.isArray(lastData.actual_future_candles)) ? lastData.actual_future_candles : [];
-            const overlays = (lastData && Array.isArray(lastData.overlays)) ? lastData.overlays : [];
+            const rawOverlays = (lastData && Array.isArray(lastData.overlays)) ? lastData.overlays : [];
+            const overlays = cfg.showOverlays === false ? [] : rawOverlays.filter((ov) => {
+                const grp = ov && (ov.group || ov.label);
+                return !(grp && cfg.hiddenOverlayGroups && cfg.hiddenOverlayGroups[grp]);
+            });
             const br = lastData.bracket || null;
             const vp = (cfg.showPoc && lastData.volume_profile) ? lastData.volume_profile : null;
 
@@ -359,14 +366,61 @@
                 ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
                 ctx.beginPath(); ctx.moveTo(padL, yL); ctx.lineTo(padL + cw, yL); ctx.stroke();
                 ctx.setLineDash([]);
-                ctx.restore();
+                // Multi-series lines (for bots with DI+/DI-, Vortex, Z-score bands, OI + CVD, etc.)
+            seriesArr.forEach((s) => {
+                if (!s || !Array.isArray(s.values)) return;
+                ctx.strokeStyle = s.color || '#38bdf8';
+                ctx.lineWidth = Number(s.width || 1.6);
+                if (Array.isArray(s.dash)) ctx.setLineDash(s.dash);
+                ctx.beginPath();
+                let sStarted = false;
+                s.values.forEach((v, i) => {
+                    if (v === null || !Number.isFinite(v)) return;
+                    if (!sStarted) { ctx.moveTo(xOf(i), yOf(v)); sStarted = true; }
+                    else ctx.lineTo(xOf(i), yOf(v));
+                });
+                ctx.stroke();
+                ctx.setLineDash([]);
+            });
+
+            if (typeof cfg.onAfterDraw === 'function') {
+                try { cfg.onAfterDraw(ctx, { ...lastMeta, data: lastData, zoomState }); } catch (_) {}
+            }
+            ctx.restore();
                 ctx.fillStyle = '#f5c869';
                 ctx.fillRect(padL + cw + 2, yL - 8, padR - 4, 16);
                 ctx.fillStyle = '#090d16';
                 ctx.font = 'bold 10px monospace';
                 ctx.fillText(`$${fmtPrice(liveMark)}`, padL + cw + 5, yL + 3);
             } else {
-                ctx.restore();
+                // Multi-series lines (for bots with DI+/DI-, Vortex, Z-score bands, OI + CVD, etc.)
+            seriesArr.forEach((s) => {
+                if (!s || !Array.isArray(s.values)) return;
+                ctx.strokeStyle = s.color || '#38bdf8';
+                ctx.lineWidth = Number(s.width || 1.6);
+                if (Array.isArray(s.dash)) ctx.setLineDash(s.dash);
+                ctx.beginPath();
+                let sStarted = false;
+                s.values.forEach((v, i) => {
+                    if (v === null || !Number.isFinite(v)) return;
+                    if (!sStarted) { ctx.moveTo(xOf(i), yOf(v)); sStarted = true; }
+                    else ctx.lineTo(xOf(i), yOf(v));
+                });
+                ctx.stroke();
+                ctx.setLineDash([]);
+            });
+
+            if (typeof cfg.onAfterDraw === 'function') {
+                try { cfg.onAfterDraw(ctx, { ...lastMeta, data: lastData, zoomState }); } catch (_) {}
+            }
+            ctx.restore();
+            }
+
+            // Custom per-bot plugin draw hook (e.g. neural fan paths, DOM heatbars, FVG annotations)
+            if (typeof cfg.onAfterDraw === 'function') {
+                try {
+                    cfg.onAfterDraw(ctx, { ...lastMeta, xOf, yOf, candles, data: lastData, zoomState });
+                } catch (_) {}
             }
 
             // Bottom Timestamps
@@ -481,17 +535,35 @@
             const xOf = (i) => rightX - ((totalSlots - 1 - i - (zoomState.xPanSlots || 0)) * stepX);
 
             const lineArr = Array.isArray(lastData.line) ? lastData.line : [];
+            const seriesArr = Array.isArray(lastData.series) ? lastData.series : [];
             const histArr = Array.isArray(lastData.histogram) ? lastData.histogram : [];
             const hlines = Array.isArray(lastData.hlines) ? lastData.hlines : [];
 
-            let maxAbs = Number(lastData.minRange || 4.5);
-            lineArr.forEach((v) => { if (v !== null && Number.isFinite(v)) maxAbs = Math.max(maxAbs, Math.abs(v) * 1.15); });
-            const ySpan = (2 * maxAbs) / yZoom;
-            const yOff = (zoomState.yPanFrac || 0) * ySpan;
-            const minV = -ySpan * 0.5 + yOff, maxV = ySpan * 0.5 + yOff;
+            let minV, maxV;
+            if (Number.isFinite(Number(lastData.minVal)) && Number.isFinite(Number(lastData.maxVal))) {
+                const baseMin = Number(lastData.minVal);
+                const baseMax = Number(lastData.maxVal);
+                const mid = (baseMin + baseMax) * 0.5;
+                const ySpan = Math.max(1e-6, (baseMax - baseMin) / yZoom);
+                const yOff = (zoomState.yPanFrac || 0) * ySpan;
+                minV = mid - ySpan * 0.5 + yOff;
+                maxV = mid + ySpan * 0.5 + yOff;
+            } else {
+                let maxAbs = Number(lastData.minRange || 4.5);
+                lineArr.forEach((v) => { if (v !== null && Number.isFinite(v)) maxAbs = Math.max(maxAbs, Math.abs(v) * 1.15); });
+                seriesArr.forEach((s) => {
+                    if (s && Array.isArray(s.values)) {
+                        s.values.forEach((v) => { if (v !== null && Number.isFinite(v)) maxAbs = Math.max(maxAbs, Math.abs(v) * 1.15); });
+                    }
+                });
+                const ySpan = (2 * maxAbs) / yZoom;
+                const yOff = (zoomState.yPanFrac || 0) * ySpan;
+                minV = -ySpan * 0.5 + yOff;
+                maxV = ySpan * 0.5 + yOff;
+            }
             const yOf = (val) => padT + (1 - (val - minV) / Math.max(1e-9, maxV - minV)) * ch;
             const yZero = yOf(0);
-            lastMeta = { w: W, h: H, padL, padR, padT, padB, cw, ch, stepX, totalSlots };
+            lastMeta = { w: W, h: H, padL, padR, padT, padB, cw, ch, stepX, totalSlots, xOf, yOf };
 
             // Zero line + threshold hlines
             ctx.strokeStyle = 'rgba(148,163,184,0.22)';
@@ -540,6 +612,26 @@
                     break;
                 }
             }
+            // Multi-series lines (for bots with DI+/DI-, Vortex, Z-score bands, OI + CVD, etc.)
+            seriesArr.forEach((s) => {
+                if (!s || !Array.isArray(s.values)) return;
+                ctx.strokeStyle = s.color || '#38bdf8';
+                ctx.lineWidth = Number(s.width || 1.6);
+                if (Array.isArray(s.dash)) ctx.setLineDash(s.dash);
+                ctx.beginPath();
+                let sStarted = false;
+                s.values.forEach((v, i) => {
+                    if (v === null || !Number.isFinite(v)) return;
+                    if (!sStarted) { ctx.moveTo(xOf(i), yOf(v)); sStarted = true; }
+                    else ctx.lineTo(xOf(i), yOf(v));
+                });
+                ctx.stroke();
+                ctx.setLineDash([]);
+            });
+
+            if (typeof cfg.onAfterDraw === 'function') {
+                try { cfg.onAfterDraw(ctx, { ...lastMeta, data: lastData, zoomState }); } catch (_) {}
+            }
             ctx.restore();
         }
 
@@ -568,5 +660,57 @@
         return api;
     }
 
-    window.KronosBaseChart = { create, createSubChart };
+    function createToolbar(container, mainChart, opts) {
+        if (!container || !mainChart) return;
+        const cfg = Object.assign({
+            layers: [], // [{ key, label, color, active: true }]
+            showDefaults: true,
+        }, opts || {});
+        const state = { showVolume: true, showPoc: true, showBracket: true, showOverlays: true, hiddenOverlayGroups: {} };
+        const btnStyle = 'padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700;cursor:pointer;border:1px solid rgba(148,163,184,0.28);background:rgba(15,23,42,0.85);color:#cbd5e1;';
+        const activeStyle = 'padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700;cursor:pointer;border:1px solid rgba(245,200,105,0.65);background:rgba(245,200,105,0.16);color:#fde68a;';
+
+        const draw = () => {
+            const items = [];
+            if (cfg.showDefaults) {
+                items.push({ id: '__vol', label: 'Vol', on: state.showVolume });
+                items.push({ id: '__poc', label: 'POC/VA', on: state.showPoc });
+                items.push({ id: '__brk', label: 'TP/SL', on: state.showBracket });
+                items.push({ id: '__ovl', label: 'Overlays', on: state.showOverlays });
+            }
+            (cfg.layers || []).forEach((l) => {
+                items.push({ id: `grp:${l.key}`, label: l.label || l.key, on: !state.hiddenOverlayGroups[l.key] });
+            });
+            container.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;">`
+                + items.map((it) => `<button type="button" data-kbc-tgl="${it.id}" style="${it.on ? activeStyle : btnStyle}">${it.label}</button>`).join('')
+                + `<button type="button" data-kbc-reset="1" style="${btnStyle}">↺ Reset</button>`
+                + `</div>`;
+            container.querySelectorAll('[data-kbc-tgl]').forEach((b) => {
+                b.onclick = () => {
+                    const id = b.getAttribute('data-kbc-tgl');
+                    if (id === '__vol') state.showVolume = !state.showVolume;
+                    else if (id === '__poc') state.showPoc = !state.showPoc;
+                    else if (id === '__brk') state.showBracket = !state.showBracket;
+                    else if (id === '__ovl') state.showOverlays = !state.showOverlays;
+                    else if (id.startsWith('grp:')) {
+                        const k = id.slice(4);
+                        state.hiddenOverlayGroups[k] = !state.hiddenOverlayGroups[k];
+                    }
+                    mainChart.setOptions({
+                        showVolume: state.showVolume,
+                        showPoc: state.showPoc,
+                        showBracket: state.showBracket,
+                        showOverlays: state.showOverlays,
+                        hiddenOverlayGroups: { ...state.hiddenOverlayGroups },
+                    });
+                    draw();
+                };
+            });
+            const rBtn = container.querySelector('[data-kbc-reset]');
+            if (rBtn) rBtn.onclick = () => mainChart.resetZoom();
+        };
+        draw();
+    }
+
+    window.KronosBaseChart = { create, createSubChart, createToolbar };
 })();

@@ -947,6 +947,30 @@
 
         if (tab === 'positions') {
             const rows = st.open_positions || [];
+            if (window.KronosFleetUiAdapter) {
+                window.KronosFleetUiAdapter.renderStandardTable(body, 'open', rows, {
+                    botId: 'BOT-03',
+                    leverage: 3,
+                    emptyText: 'No active BOT-03 MACRO V2 paper positions. 24/7 Watchdog is actively scanning 1H Volatility-Squeeze coils across Darwin.',
+                    onRowClick: (p) => window.selectBot03Symbol(p.symbol),
+                    columns: [
+                        { key: 'symbol', label: 'Symbol', mono: true, render: (p) => `<b style="color:#f3e8ff;">${esc(p.symbol)}</b>` },
+                        { key: 'side', label: 'Side', render: (p) => `<span class="b10-pill ${p.side === 'BUY' ? 'b10-pill-go' : 'b10-pill-veto'}">${esc(p.side)} ${p.leverage || 3}×</span>` },
+                        { key: 'setup_type', label: 'Setup', mono: true },
+                        { key: 'entry_price', label: 'Entry (Slipped)', mono: true, render: (p) => `$${fmtNum(p.entry_price)} <span style="color:#94a3b8;font-size:9px;">(${esc(p.entry_slip_bps || '5')}bp)</span>` },
+                        { key: 'mark_price', label: 'Live Mark', mono: true, render: (p) => `$${fmtNum(p.mark_price)}` },
+                        { key: 'stop_loss', label: 'Stop-Loss', mono: true, render: (p) => `<span style="color:#fb7185;">$${fmtNum(p.stop_loss)}</span>` },
+                        { key: 'take_profit', label: 'Take-Profit', mono: true, render: (p) => `<span style="color:#34d399;">$${fmtNum(p.take_profit)}</span>` },
+                        { key: 'notional_usd', label: 'Notional', mono: true, render: (p) => `$${Number(p.notional_usd || 50).toFixed(2)}` },
+                        { key: 'hold_hours', label: 'Hold', mono: true, render: (p) => `${esc(p.hold_hours || '0.0')}h / ${p.max_hold_hours || 16}h` },
+                        { key: 'r_multiple', label: 'R-Mult', mono: true, sortValue: (p) => Number(p.r_multiple || 0), render: (p) => `<span style="color:${Number(p.unrealized_pnl_usd || 0) >= 0 ? '#34d399' : '#fb7185'};">${esc(p.r_multiple || '0.00')}R</span>` },
+                        { key: 'unrealized_pnl_usd', label: 'Net Unr PnL', mono: true, sortValue: (p) => Number(p.unrealized_pnl_usd || 0), render: (p) => `<span style="font-weight:700;color:${Number(p.unrealized_pnl_usd || 0) >= 0 ? '#34d399' : '#fb7185'};">${fmtUsdSigned(Number(p.unrealized_pnl_usd || 0))} (${esc(p.unrealized_ret_pct || '0.00')}%)</span>` },
+                        { key: 'consultant_acr', label: 'ACR', mono: true, render: (p) => `<span style="color:#f5c869;">${Number(p.consultant_acr || 0).toFixed(2)}</span>` },
+                        { key: 'ratchet_active', label: 'Ratchet', render: (p) => (p.ratchet_active ? '<span class="b10-pill b10-pill-go">+0.40R LOCKED</span>' : '<span class="b10-pill b10-pill-wait">ARMED @ +1.15R</span>') },
+                    ],
+                });
+                return;
+            }
             if (!rows.length) {
                 body.innerHTML = '<div class="b10-empty">No active BOT-03 MACRO V2 paper positions. 24/7 Watchdog is actively scanning 1H Volatility-Squeeze coils across Darwin.</div>';
                 return;

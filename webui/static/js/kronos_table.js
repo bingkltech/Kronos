@@ -11,6 +11,7 @@
     'use strict';
 
     const sortStateMap = new WeakMap();
+    const searchStateMap = new WeakMap();
 
     function esc(s) {
         return String(s ?? '').replace(/[&<>"']/g, (m) => ({
@@ -25,6 +26,10 @@
         let rows = Array.isArray(cfg.rows) ? [...cfg.rows] : [];
         const filters = Array.isArray(cfg.filters) ? cfg.filters : [];
         const activeFilter = cfg.activeFilter || null;
+        const searchTerm = (searchStateMap.get(container) || '').trim().toLowerCase();
+        if (cfg.searchable && searchTerm) {
+            rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(searchTerm));
+        }
 
         let sortSt = sortStateMap.get(container) || (cfg.defaultSort ? { key: cfg.defaultSort.key, dir: cfg.defaultSort.dir || 'desc' } : null);
         if (sortSt && sortSt.key) {
@@ -42,9 +47,12 @@
         }
 
         let html = '';
-        if (filters.length) {
-            html += `<div style="display:flex;gap:6px;padding:6px 10px;border-bottom:1px solid rgba(148,163,184,0.14);">`
+        if (filters.length || cfg.searchable) {
+            html += `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;padding:6px 10px;border-bottom:1px solid rgba(148,163,184,0.14);">`
+                + `<div style="display:flex;gap:6px;flex-wrap:wrap;">`
                 + filters.map((f) => `<button type="button" class="b10-btn ${f.id === activeFilter ? 'active' : ''}" data-kt-filter="${esc(f.id)}">${esc(f.label)}</button>`).join('')
+                + `</div>`
+                + (cfg.searchable ? `<input type="text" data-kt-search="1" value="${esc(searchStateMap.get(container) || '')}" placeholder="Filter symbol / status..." style="background:#060a14;border:1px solid rgba(148,163,184,0.28);border-radius:5px;color:#e2e8f0;padding:3px 8px;font-size:11px;min-width:150px;">` : '')
                 + `</div>`;
         }
 
@@ -66,9 +74,12 @@
                 const cls = c.mono ? ' class="b10-mono"' : '';
                 return `<td${cls}>${content}</td>`;
             }).join('');
+            const extraCls = typeof cfg.rowClass === 'function' ? String(cfg.rowClass(r) || '').trim() : '';
+            const clsAttr = extraCls ? ` class="${esc(extraCls)}"` : '';
+            const symAttr = (r && (r.symbol || r.sym)) ? ` data-symbol="${esc(r.symbol || r.sym)}"` : '';
             const cursor = (cfg.onRowClick || cfg.onRowContextMenu) ? ' style="cursor:pointer;"' : '';
             const title = cfg.rowTitle ? ` title="${esc(cfg.rowTitle)}"` : '';
-            return `<tr data-kt-idx="${idx}"${cursor}${title}>${tds}</tr>`;
+            return `<tr data-kt-idx="${idx}"${clsAttr}${symAttr}${cursor}${title}>${tds}</tr>`;
         }).join('');
 
         container.innerHTML = html + `<table class="b10-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table>`;
@@ -104,10 +115,24 @@
     }
 
     function bindFilters(container, cfg) {
-        if (typeof cfg.onFilterChange !== 'function') return;
-        container.querySelectorAll('button[data-kt-filter]').forEach((btn) => {
-            btn.onclick = () => cfg.onFilterChange(btn.getAttribute('data-kt-filter'));
-        });
+        if (typeof cfg.onFilterChange === 'function') {
+            container.querySelectorAll('button[data-kt-filter]').forEach((btn) => {
+                btn.onclick = () => cfg.onFilterChange(btn.getAttribute('data-kt-filter'));
+            });
+        }
+        const searchEl = container.querySelector('input[data-kt-search]');
+        if (searchEl) {
+            searchEl.oninput = () => {
+                const pos = searchEl.selectionStart;
+                searchStateMap.set(container, searchEl.value);
+                render(container, cfg);
+                const nextEl = container.querySelector('input[data-kt-search]');
+                if (nextEl) {
+                    nextEl.focus();
+                    try { nextEl.setSelectionRange(pos, pos); } catch (_) {}
+                }
+            };
+        }
     }
 
     window.KronosTable = { render, esc };
