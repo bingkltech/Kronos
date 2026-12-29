@@ -146,6 +146,12 @@ document.addEventListener('keydown', (e) => {
 function switchAppView(viewName) {
     closeAllNavDropdowns();
     currentActiveView = viewName;
+    try {
+        localStorage.setItem('kronos_active_view', viewName);
+        if (window.history && typeof window.history.replaceState === 'function') {
+            window.history.replaceState(null, '', '#' + viewName);
+        }
+    } catch (_) {}
     document.querySelectorAll('.app-view').forEach(el => { el.style.display = 'none'; });
     document.querySelectorAll('.nav-tab').forEach(el => el.classList.remove('active'));
 
@@ -465,6 +471,14 @@ document.addEventListener('DOMContentLoaded', function () {
         setTimeout(() => { switchAppView('bot5'); }, 100);
     } else if (window._INITIAL_VIEW === 'bot6' || window.location.pathname.includes('/bot-6') || window.location.hash === '#bot6') {
         setTimeout(() => { switchAppView('bot6'); }, 100);
+    } else {
+        try {
+            const hashView = (window.location.hash || '').replace(/^#/, '').trim();
+            const savedView = hashView || localStorage.getItem('kronos_active_view') || '';
+            if (savedView && savedView !== 'dashboard' && (savedView === 'swarm' || document.getElementById(`view-${savedView}`))) {
+                setTimeout(() => { switchAppView(savedView); }, 100);
+            }
+        } catch (_) {}
     }
 
     const fastPoll = () => {
