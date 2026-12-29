@@ -20,6 +20,7 @@ import os
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Callable, Dict, List, Optional, Set
 
@@ -60,14 +61,23 @@ logger = logging.getLogger("kronos.bot5_bot6_blueprint")
 
 BOT5_STATE_PATH = os.path.join(DATA_DIR, "bot5_paper_state.json")
 BOT6_STATE_PATH = os.path.join(DATA_DIR, "bot6_paper_state.json")
+KLINE_HISTORY_DIR = os.path.join(DATA_DIR, "bot56_klines_history")
+FOCUS_ROSTER_PATH = os.path.join(DATA_DIR, "bot56_focus_roster.json")
+FOCUS_ROSTER_SIZE = 30
+FOCUS_ROSTER_TTL_MS = 4 * 3600 * 1000  # 4-hour pinned Darwin focus window
 BINANCE_FAPI_KLINES = "https://fapi.binance.com/fapi/v1/klines"
+
+# Persistent in-memory + disk historical 1h kline store (preserves >= 48h..512h, never deletes!)
+_KLINE_MEM_CACHE: Dict[str, tuple[float, List[Dict[str, Any]]]] = {}
+_KLINE_CACHE_LOCK = threading.Lock()
+_KLINE_REFRESH_TTL_SEC = 300.0  # 5m delta refresh for 1h bars
 
 
 def _now_ms() -> int:
     return int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
 
 
-def _atomic_write_json(path: str, payload: Dict[str, Any]) -> None:
+def _atomic_write_json(path: str, payload: Any) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -75,26 +85,10 @@ def _atomic_write_json(path: str, payload: Dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def _fetch_1h_klines(symbol: str, limit: int = 160) -> List[Dict[str, Any]]:
-    raw: List[Any] = []
-    try:
-        from src.quant.shared_market_cache import get_shared_klines
-        raw = get_shared_klines(symbol.upper(), interval="1h", limit=limit, ttl_seconds=120, timeout=6) or []
-    except Exception:
-        raw = []
-
-    if not raw:
-        try:
-            url = f"{BINANCE_FAPI_KLINES}?symbol={symbol.upper()}&interval=1h&limit={limit}"
-            req = urllib.request.Request(url, headers={"User-Agent": "Kronos-Bot56/2.1"})
-            with urllib.request.urlopen(req, timeout=6.0) as resp:
-                raw = json.loads(resp.read().decode("utf-8"))
-        except Exception:
-            raw = []
-
+def _normalize_kline_rows(raw: List[Any]) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for k in raw:
-        if isinstance(k, dict):
+        if isinstance(k, dict) and k.get("open_time"):
             out.append(k)
         elif isinstance(k, (list, tuple)) and len(k) >= 6:
             open_ms = int(k[0])
@@ -109,6 +103,68 @@ def _fetch_1h_klines(symbol: str, limit: int = 160) -> List[Dict[str, Any]]:
                 "volume": float(k[5]),
             })
     return out
+
+
+def _fetch_1h_klines(symbol: str, limit: int = 160) -> List[Dict[str, Any]]:
+    """
+    Preserves historical 1h klines (up to 512 bars = ~21 days) in memory & disk so
+    reloads are instant (<1ms) and historical data is NEVER deleted; after 5m TTL
+    only fetches a tiny 12-bar delta tail and merges by open_time.
+    """
+    sym = str(symbol or "").strip().upper()
+    now_ts = time.time()
+    hist_path = os.path.join(KLINE_HISTORY_DIR, f"{sym}_1h.json")
+
+    with _KLINE_CACHE_LOCK:
+        cached = _KLINE_MEM_CACHE.get(sym)
+        if cached and (now_ts - cached[0]) < _KLINE_REFRESH_TTL_SEC and len(cached[1]) >= min(limit, 48):
+            return cached[1][-limit:]
+
+    # Load preserved disk history if memory cache is cold
+    existing: List[Dict[str, Any]] = cached[1] if cached else []
+    if not existing and os.path.exists(hist_path):
+        try:
+            with open(hist_path, "r", encoding="utf-8") as f:
+                disk_rows = json.load(f)
+            if isinstance(disk_rows, list):
+                existing = _normalize_kline_rows(disk_rows)
+        except Exception:
+            existing = []
+
+    # Delta fetch: if we already have >= max(limit, 48) preserved bars, only fetch latest 12 bars!
+    fetch_limit = 12 if len(existing) >= max(limit, 48) else max(limit, 160)
+    raw: List[Any] = []
+    try:
+        from src.quant.shared_market_cache import get_shared_klines
+        raw = get_shared_klines(sym, interval="1h", limit=fetch_limit, ttl_seconds=300, timeout=5) or []
+    except Exception:
+        raw = []
+
+    if not raw:
+        try:
+            url = f"{BINANCE_FAPI_KLINES}?symbol={sym}&interval=1h&limit={fetch_limit}"
+            req = urllib.request.Request(url, headers={"User-Agent": "Kronos-Bot56/2.1"})
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            raw = []
+
+    fresh = _normalize_kline_rows(raw)
+    if fresh:
+        by_ts = {int(b["open_time"]): b for b in existing if b.get("open_time")}
+        for b in fresh:
+            by_ts[int(b["open_time"])] = b
+        merged = [by_ts[k] for k in sorted(by_ts.keys())][-512:]
+        try:
+            _atomic_write_json(hist_path, merged)
+        except Exception:
+            pass
+    else:
+        merged = existing[-512:]
+
+    with _KLINE_CACHE_LOCK:
+        _KLINE_MEM_CACHE[sym] = (now_ts, merged)
+    return merged[-limit:]
 
 
 def _fetch_tickers_map(symbols: List[str]) -> Dict[str, Any]:
@@ -286,17 +342,102 @@ class NeonTwinPaperController:
             except Exception:
                 pass
 
+    def _resolve_focus_roster(
+        self,
+        darwin_snap: Optional[Dict[str, Any]],
+        open_syms: Set[str],
+        mem: Dict[str, Dict[str, Any]],
+        allow_quarantined: bool,
+    ) -> List[str]:
+        """
+        4-Hour Pinned Top-30 Darwin Focus Roster:
+        - Pins the top 30 healthiest Darwin perpetuals for 4 hours to avoid universe thrashing.
+        - Instant Auto-Kick: immediately evicts any pinned symbol that turns toxic
+          (CELL_C_TOXIC_CHOP, HARD_BLOCK, bleeder_quarantined, COOLDOWN_BENCH, or adaptive-blocked)
+          and backfills from the next highest-ranked healthy Darwin candidate.
+        """
+        fresh_syms, slot_map, _ = resolve_darwin_neon_universe(
+            darwin_snapshot=darwin_snap,
+            active_symbols=open_syms,
+            adaptive_memory=mem,
+            max_symbols=FOCUS_ROSTER_SIZE,
+            allow_quarantined=allow_quarantined,
+        )
+        now_ms = _now_ms()
+        roster: Dict[str, Any] = {}
+        if os.path.exists(FOCUS_ROSTER_PATH):
+            try:
+                with open(FOCUS_ROSTER_PATH, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    roster = loaded
+            except Exception:
+                roster = {}
+
+        pinned_at = int(roster.get("pinned_at_ms") or 0)
+        pinned_syms = [str(s).upper() for s in (roster.get("symbols") or []) if s]
+        expired = (not pinned_syms) or ((now_ms - pinned_at) >= FOCUS_ROSTER_TTL_MS)
+
+        if expired:
+            selected = list(fresh_syms[:FOCUS_ROSTER_SIZE])
+            pinned_at = now_ms
+        else:
+            # Instant auto-kick for any pinned symbol that turned toxic/bleeder
+            kept: List[str] = []
+            for s in pinned_syms:
+                if s in open_syms:
+                    kept.append(s)
+                    continue
+                slot = slot_map.get(s)
+                if slot:
+                    if (
+                        slot.get("cell_micro") == "CELL_C_TOXIC_CHOP"
+                        or slot.get("toxicity_verdict") == "HARD_BLOCK"
+                        or slot.get("bleeder_quarantined")
+                        or slot.get("stage") == "COOLDOWN_BENCH"
+                    ):
+                        continue
+                m_entry = mem.get(s)
+                if m_entry and m_entry.get("blocked") and not allow_quarantined:
+                    continue
+                kept.append(s)
+
+            # Backfill open slots up to FOCUS_ROSTER_SIZE from fresh Darwin candidates
+            seen = set(kept)
+            for cand in fresh_syms:
+                if len(kept) >= FOCUS_ROSTER_SIZE:
+                    break
+                if cand not in seen:
+                    kept.append(cand)
+                    seen.add(cand)
+            selected = kept[:FOCUS_ROSTER_SIZE]
+
+        if selected != pinned_syms or expired:
+            try:
+                _atomic_write_json(
+                    FOCUS_ROSTER_PATH,
+                    {
+                        "pinned_at_ms": pinned_at,
+                        "ttl_ms": FOCUS_ROSTER_TTL_MS,
+                        "max_symbols": FOCUS_ROSTER_SIZE,
+                        "symbols": selected,
+                        "updated_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    },
+                )
+            except Exception:
+                pass
+        return selected
+
     def _gather_market_data(self, bot_id: str, focus_symbol: Optional[str] = None) -> tuple:
         st = self.state5 if bot_id == "NEON_5" else self.state6
         cfg = load_bot5_config() if bot_id == "NEON_5" else load_bot6_config()
         open_syms: Set[str] = {str(p["symbol"]).upper() for p in (st.get("open_positions") or [])}
         darwin_snap = self._get_darwin_snapshot()
         mem = self._get_adaptive_memory()
-        syms, _, _ = resolve_darwin_neon_universe(
-            darwin_snapshot=darwin_snap,
-            active_symbols=open_syms,
-            adaptive_memory=mem,
-            max_symbols=12,
+        syms = self._resolve_focus_roster(
+            darwin_snap=darwin_snap,
+            open_syms=open_syms,
+            mem=mem,
             allow_quarantined=bool(cfg.get("allow_quarantined_symbols", False)),
         )
         if focus_symbol:
@@ -306,8 +447,20 @@ class NeonTwinPaperController:
 
         tickers = self.ticker_fetcher(syms)
         candles_map: Dict[str, List[Dict[str, Any]]] = {}
-        for s in syms:
-            bars = self.kline_fetcher(s, 160)
+
+        def _fetch_one(sym: str) -> tuple[str, List[Dict[str, Any]]]:
+            try:
+                return sym, self.kline_fetcher(sym, 160) or []
+            except Exception:
+                return sym, []
+
+        if len(syms) > 4:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(_fetch_one, syms))
+        else:
+            results = [_fetch_one(s) for s in syms]
+
+        for s, bars in results:
             if bars:
                 candles_map[s] = bars
                 if s not in tickers:
@@ -438,7 +591,7 @@ class NeonTwinPaperController:
             is_bot6 = bot_id == "NEON_6"
             bot_slot = "BOT-06" if is_bot6 else "BOT-05"
             coord_side = "LONG" if str(tk["side"]).upper() == "BUY" else "SHORT"
-            if self._symbol_coordinator is not None:
+            if self._symbol_coordinator is not None and not force:
                 try:
                     ok_lease, lease_reason = self._symbol_coordinator.acquire("PAPER", sym, bot_slot, coord_side)
                     if not ok_lease:

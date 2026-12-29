@@ -22,7 +22,7 @@
     <link rel="stylesheet" href="/static/css/tiger_radar.css">
     <link rel="stylesheet" href="/static/css/kronos_bot_dash.css">
     <link rel="stylesheet" href="/static/css/bot10_dash.css?v=20261226d">
-    <link rel="stylesheet" href="/static/css/bot5_bot6_dash.css">
+    <link rel="stylesheet" href="/static/css/bot5_bot6_dash.css?v=20261229c">
 </head>
 <body>
 
@@ -5076,17 +5076,44 @@
                 </div>
             </div>
 
-            <!-- Main Charts Row: Left = TradingView Candlestick + 5 Bracket Price Lines | Right = D3 Ratchet vs No-Ratchet Attribution -->
+            <!-- BOT-01 Blueprint Layout: Left = Darwin Assets Watchlist | Right = BIG Stacked Charts (Drag-Resizable) -->
             <div class="twin-main-grid">
+                <!-- Left Column: Darwin Assets & Live Scanner -->
+                <div class="twin-panel twin-assets-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">Darwin Assets · BOT-05 Scanner</div>
+                            <div class="twin-panel-sub">Click to inspect · Right-click → AWS Live</div>
+                        </div>
+                    </div>
+                    <div class="table-scroll-wrap" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Symbol</th>
+                                    <th>Mark</th>
+                                    <th>Dir</th>
+                                    <th>ADX/Ext</th>
+                                    <th>Score</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bot5-scanner-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Right Column: BIG Stacked Charts -->
                 <div class="twin-panel">
                     <div class="twin-panel-hdr">
                         <div>
                             <div class="twin-panel-title">BOT-05 Confirmed-Close 1h Candlestick &amp; 2-Stage Ratchet Chart</div>
-                            <div class="twin-panel-sub">EMA-9 (Cyan) · EMA-21 (Purple) · EMA-55 (Amber) · 24h VWAP · Entry / SL / 0.85R BE / 1.30R Trail / 2.30R TP</div>
+                            <div class="twin-panel-sub">Drag bottom edge to resize · Wheel/Drag Y-axis to zoom · Right-click for 1-Click AWS Live Order</div>
                         </div>
                     </div>
                     <div id="bot5-candle-chart" class="twin-chart-host"></div>
-                    <div id="bot5-strategy-subchart" class="twin-subchart-host" style="height:122px;margin-top:8px;border-top:1px solid rgba(51,65,85,0.45);padding-top:4px;"></div>
+                    <div id="bot5-strategy-subchart" class="twin-subchart-host"></div>
                     <div class="twin-bracket-strip">
                         <div class="twin-bracket-cell"><span>Confirmed Entry</span><strong class="text-cyan" id="bot5-brk-entry">--</strong></div>
                         <div class="twin-bracket-cell"><span>Protective SL</span><strong class="text-neg" id="bot5-brk-sl">--</strong></div>
@@ -5095,80 +5122,55 @@
                         <div class="twin-bracket-cell"><span>2.30R Runner TP</span><strong class="text-pos" id="bot5-brk-tp">--</strong></div>
                     </div>
                 </div>
-
-                <div class="twin-panel">
-                    <div class="twin-panel-hdr">
-                        <div>
-                            <div class="twin-panel-title">2-Stage Ratchet vs. Unratcheted Round-Trip Bleed (D3 Attribution)</div>
-                            <div class="twin-panel-sub">Cyan: BOT-05 w/ Live Ratchet · Red: Old Unratcheted Live Behavior · Dashed: Buy &amp; Hold</div>
-                        </div>
-                    </div>
-                    <div id="bot5-d3-curve" class="twin-d3-host"></div>
-                    <div class="twin-config-grid">
-                        <div class="field-group">
-                            <label class="field-label" for="bot5-cfg-risk">Risk / Trade (%)</label>
-                            <input type="number" step="0.25" id="bot5-cfg-risk" class="field-input" value="1.50">
-                        </div>
-                        <div class="field-group">
-                            <label class="field-label" for="bot5-cfg-adx">Min Wilder ADX</label>
-                            <input type="number" step="1" id="bot5-cfg-adx" class="field-input" value="22">
-                        </div>
-                        <div class="field-group">
-                            <label class="field-label" for="bot5-cfg-tp">Runner TP (R)</label>
-                            <input type="number" step="0.1" id="bot5-cfg-tp" class="field-input" value="2.30">
-                        </div>
-                        <div class="field-group">
-                            <label class="field-label" for="bot5-cfg-sl-atr">SL ATR Mult</label>
-                            <input type="number" step="0.05" id="bot5-cfg-sl-atr" class="field-input" value="1.45">
-                        </div>
-                        <div class="field-group">
-                            <label class="field-label" for="bot5-cfg-cd">SL Cooldown (m)</label>
-                            <input type="number" step="5" id="bot5-cfg-cd" class="field-input" value="45">
-                        </div>
-                        <div class="field-group">
-                            <label class="field-label" for="bot5-cfg-hold">Max Hold (h)</label>
-                            <input type="number" step="1" id="bot5-cfg-hold" class="field-input" value="10">
-                        </div>
-                    </div>
-                    <div style="padding: 0 14px 12px; display: flex; justify-content: flex-end;">
-                        <button type="button" class="btn-primary btn-sm" onclick="window.saveBot5ConfigUI()">Save BOT-05 Rules</button>
-                    </div>
-                </div>
             </div>
 
-            <!-- 6 Independent BOT-05 Institutional Gates -->
+            <!-- Bottom Section: 6-Gate Matrix + D3 Attribution & Rules -->
             <div class="twin-panel">
                 <div class="twin-panel-hdr">
                     <div>
                         <div class="twin-panel-title">BOT-05 Independent 6-Gate Matrix (Confirmed-Close Trend Continuation)</div>
-                        <div class="twin-panel-sub">Click any row in the Tier-1 table below to inspect its 6 gates &amp; live bracket lines on the chart</div>
+                        <div class="twin-panel-sub">Click any asset on the right to inspect its 6 gates &amp; live bracket lines on the chart</div>
                     </div>
                 </div>
                 <div id="bot5-gates-grid" class="twin-gates-grid"></div>
             </div>
 
-            <!-- Tier-1 Scanner + Open Positions & Live Lessons Split -->
             <div class="twin-panel">
                 <div class="twin-panel-hdr">
-                    <div class="twin-panel-title">BOT-05 Live Tier-1 Confirmed-Close Trend Scanner</div>
+                    <div>
+                        <div class="twin-panel-title">2-Stage Ratchet vs. Unratcheted Round-Trip Bleed (D3 Attribution) &amp; Rules</div>
+                        <div class="twin-panel-sub">Cyan: BOT-05 w/ Live Ratchet · Red: Old Unratcheted Live Behavior · Dashed: Buy &amp; Hold</div>
+                    </div>
                 </div>
-                <div class="table-scroll-wrap" data-pannable="x">
-                    <table class="quant-table">
-                        <thead>
-                            <tr>
-                                <th>Symbol</th>
-                                <th>Mark Price</th>
-                                <th>Trend Bias</th>
-                                <th>Wilder ADX / Ext</th>
-                                <th>Top-25 Anti-Knife</th>
-                                <th>Score</th>
-                                <th>Gate Verdict</th>
-                                <th>2.30R Runner Bracket</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="bot5-scanner-tbody"></tbody>
-                    </table>
+                <div id="bot5-d3-curve" class="twin-d3-host"></div>
+                <div class="twin-config-grid">
+                    <div class="field-group">
+                        <label class="field-label" for="bot5-cfg-risk">Risk / Trade (%)</label>
+                        <input type="number" step="0.25" id="bot5-cfg-risk" class="field-input" value="1.50">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="bot5-cfg-adx">Min Wilder ADX</label>
+                        <input type="number" step="1" id="bot5-cfg-adx" class="field-input" value="22">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="bot5-cfg-tp">Runner TP (R)</label>
+                        <input type="number" step="0.1" id="bot5-cfg-tp" class="field-input" value="2.30">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="bot5-cfg-sl-atr">SL ATR Mult</label>
+                        <input type="number" step="0.05" id="bot5-cfg-sl-atr" class="field-input" value="1.45">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="bot5-cfg-cd">SL Cooldown (m)</label>
+                        <input type="number" step="5" id="bot5-cfg-cd" class="field-input" value="45">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="bot5-cfg-hold">Max Hold (h)</label>
+                        <input type="number" step="1" id="bot5-cfg-hold" class="field-input" value="10">
+                    </div>
+                </div>
+                <div style="padding: 0 14px 12px; display: flex; justify-content: flex-end;">
+                    <button type="button" class="btn-primary btn-sm" onclick="window.saveBot5ConfigUI()">Save BOT-05 Rules</button>
                 </div>
             </div>
 
@@ -5267,17 +5269,44 @@
                 </div>
             </div>
 
-            <!-- Main Charts Row: Left = TradingView Candlestick + Passive GTX Limit Lines | Right = D3 Maker vs Taker-Chase Attribution -->
+            <!-- BOT-01 Blueprint Layout: Left = Darwin Assets Watchlist | Right = BIG Stacked Charts (Drag-Resizable) -->
             <div class="twin-main-grid">
+                <!-- Left Column: Darwin Assets & Live Maker Queue -->
+                <div class="twin-panel twin-assets-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">Darwin Assets · BOT-06 Maker Queue</div>
+                            <div class="twin-panel-sub">Click to inspect · Right-click → AWS Live</div>
+                        </div>
+                    </div>
+                    <div class="table-scroll-wrap" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Symbol</th>
+                                    <th>Mark</th>
+                                    <th>GTX Limit</th>
+                                    <th>Dir</th>
+                                    <th>ADX/RSI</th>
+                                    <th>Score</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bot6-scanner-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Right Column: BIG Stacked Charts -->
                 <div class="twin-panel">
                     <div class="twin-panel-hdr">
                         <div>
                             <div class="twin-panel-title">BOT-06 Value-Pocket Candlestick &amp; Resting GTX Post-Only Limit Chart</div>
-                            <div class="twin-panel-sub">EMA-21 Support Pocket (Purple) · Resting GTX Limit (Dashed Teal) · SL / 0.65R BE / 1.55R Maker TP</div>
+                            <div class="twin-panel-sub">Drag bottom edge to resize · Wheel/Drag Y-axis to zoom · Right-click for 1-Click AWS Live Order</div>
                         </div>
                     </div>
                     <div id="bot6-candle-chart" class="twin-chart-host"></div>
-                    <div id="bot6-strategy-subchart" class="twin-subchart-host" style="height:122px;margin-top:8px;border-top:1px solid rgba(51,65,85,0.45);padding-top:4px;"></div>
+                    <div id="bot6-strategy-subchart" class="twin-subchart-host"></div>
                     <div class="twin-bracket-strip">
                         <div class="twin-bracket-cell"><span>Current Mark</span><strong id="bot6-brk-mark">--</strong></div>
                         <div class="twin-bracket-cell"><span>GTX Passive Limit</span><strong style="color:#2dd4bf;" id="bot6-brk-limit">--</strong></div>
@@ -5286,48 +5315,9 @@
                         <div class="twin-bracket-cell"><span>1.55R Maker TP</span><strong class="text-pos" id="bot6-brk-tp">--</strong></div>
                     </div>
                 </div>
-
-                <div class="twin-panel">
-                    <div class="twin-panel-hdr">
-                        <div>
-                            <div class="twin-panel-title">GTX Post-Only Maker (2bps) vs. Market Taker Chasing (10bps) Curve</div>
-                            <div class="twin-panel-sub">Teal: BOT-06 GTX Limit · Red: Market Taker Chasing · Dashed: Buy &amp; Hold</div>
-                        </div>
-                    </div>
-                    <div id="bot6-d3-curve" class="twin-d3-host"></div>
-                    <div class="twin-config-grid">
-                        <div class="field-group">
-                            <label class="field-label" for="bot6-cfg-risk">Risk / Trade (%)</label>
-                            <input type="number" step="0.2" id="bot6-cfg-risk" class="field-input" value="1.20">
-                        </div>
-                        <div class="field-group">
-                            <label class="field-label" for="bot6-cfg-offset">Limit Offset (ATR)</label>
-                            <input type="number" step="0.05" id="bot6-cfg-offset" class="field-input" value="0.25">
-                        </div>
-                        <div class="field-group">
-                            <label class="field-label" for="bot6-cfg-watchdog">Watchdog (min)</label>
-                            <input type="number" step="5" id="bot6-cfg-watchdog" class="field-input" value="45">
-                        </div>
-                        <div class="field-group">
-                            <label class="field-label" for="bot6-cfg-max-adx">Max ADX Ceiling</label>
-                            <input type="number" step="1" id="bot6-cfg-max-adx" class="field-input" value="34">
-                        </div>
-                        <div class="field-group">
-                            <label class="field-label" for="bot6-cfg-tp">Maker TP (R)</label>
-                            <input type="number" step="0.05" id="bot6-cfg-tp" class="field-input" value="1.55">
-                        </div>
-                        <div class="field-group">
-                            <label class="field-label" for="bot6-cfg-hold">Max Hold (h)</label>
-                            <input type="number" step="1" id="bot6-cfg-hold" class="field-input" value="6">
-                        </div>
-                    </div>
-                    <div style="padding: 0 14px 12px; display: flex; justify-content: flex-end;">
-                        <button type="button" class="btn-primary btn-sm" onclick="window.saveBot6ConfigUI()">Save BOT-06 Rules</button>
-                    </div>
-                </div>
             </div>
 
-            <!-- 6 Independent BOT-06 Maker Gates -->
+            <!-- Bottom Section: 6-Gate Matrix + D3 Attribution & Rules -->
             <div class="twin-panel">
                 <div class="twin-panel-hdr">
                     <div>
@@ -5338,28 +5328,42 @@
                 <div id="bot6-gates-grid" class="twin-gates-grid"></div>
             </div>
 
-            <!-- Tier-1 Maker Queue Scanner -->
             <div class="twin-panel">
                 <div class="twin-panel-hdr">
-                    <div class="twin-panel-title">BOT-06 Live Tier-1 Post-Only Maker Limit Queue Scanner</div>
+                    <div>
+                        <div class="twin-panel-title">GTX Post-Only Maker (2bps) vs. Market Taker Chasing (10bps) Curve &amp; Rules</div>
+                        <div class="twin-panel-sub">Teal: BOT-06 GTX Limit · Red: Market Taker Chasing · Dashed: Buy &amp; Hold</div>
+                    </div>
                 </div>
-                <div class="table-scroll-wrap" data-pannable="x">
-                    <table class="quant-table">
-                        <thead>
-                            <tr>
-                                <th>Symbol</th>
-                                <th>Current Mark</th>
-                                <th>Passive GTX Limit</th>
-                                <th>Bias</th>
-                                <th>ADX / RSI</th>
-                                <th>Score</th>
-                                <th>Maker Arbiter Verdict</th>
-                                <th>1.55R Maker Bracket</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="bot6-scanner-tbody"></tbody>
-                    </table>
+                <div id="bot6-d3-curve" class="twin-d3-host"></div>
+                <div class="twin-config-grid">
+                    <div class="field-group">
+                        <label class="field-label" for="bot6-cfg-risk">Risk / Trade (%)</label>
+                        <input type="number" step="0.2" id="bot6-cfg-risk" class="field-input" value="1.20">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="bot6-cfg-offset">Limit Offset (ATR)</label>
+                        <input type="number" step="0.05" id="bot6-cfg-offset" class="field-input" value="0.25">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="bot6-cfg-watchdog">Watchdog (min)</label>
+                        <input type="number" step="5" id="bot6-cfg-watchdog" class="field-input" value="45">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="bot6-cfg-max-adx">Max ADX Ceiling</label>
+                        <input type="number" step="1" id="bot6-cfg-max-adx" class="field-input" value="34">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="bot6-cfg-tp">Maker TP (R)</label>
+                        <input type="number" step="0.05" id="bot6-cfg-tp" class="field-input" value="1.55">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="bot6-cfg-hold">Max Hold (h)</label>
+                        <input type="number" step="1" id="bot6-cfg-hold" class="field-input" value="6">
+                    </div>
+                </div>
+                <div style="padding: 0 14px 12px; display: flex; justify-content: flex-end;">
+                    <button type="button" class="btn-primary btn-sm" onclick="window.saveBot6ConfigUI()">Save BOT-06 Rules</button>
                 </div>
             </div>
 
@@ -5425,7 +5429,7 @@
     <script src="/static/js/neon_candlesticks.js"></script>
     <script src="/static/js/neon_strategy.js"></script>
     <script src="/static/js/hvn_absorption.js"></script>
-    <script src="/static/js/bot5_bot6_dash.js?v=20261229a"></script>
+    <script src="/static/js/bot5_bot6_dash.js?v=20261229b"></script>
     <script src="/static/js/live_executioner.js?v=20261228a"></script>
     <script src="/static/js/workspace_interactions.js"></script>
 </body>

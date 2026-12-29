@@ -716,7 +716,7 @@ def resolve_darwin_neon_universe(
     darwin_snapshot: Optional[Dict[str, Any]] = None,
     active_symbols: Optional[Set[str]] = None,
     adaptive_memory: Optional[Dict[str, Dict[str, Any]]] = None,
-    max_symbols: int = 12,
+    max_symbols: int = 30,
     allow_quarantined: bool = False,
 ) -> Tuple[List[str], Dict[str, Dict[str, Any]], Dict[str, Any]]:
     """

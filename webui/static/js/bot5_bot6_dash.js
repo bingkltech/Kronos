@@ -91,9 +91,27 @@
         subContainer.innerHTML = `<canvas id="${subContainerId}-canvas" style="display:block;width:100%;height:100%;"></canvas>`;
         const subCanvas = document.getElementById(`${subContainerId}-canvas`);
         subChart = window.KronosBaseChart.createSubChart(subCanvas, {
-          height: Math.max(106, subContainer.clientHeight || 118),
+          height: Math.max(110, subContainer.clientHeight || 150),
           mainChart,
         });
+      }
+      if (typeof window.ResizeObserver !== 'undefined') {
+        const roMain = new window.ResizeObserver((entries) => {
+          for (const e of entries) {
+            const h = Math.floor(e.contentRect.height);
+            if (h >= 180) mainChart.setOptions({ height: h });
+          }
+        });
+        roMain.observe(container);
+        if (subContainer && subChart) {
+          const roSub = new window.ResizeObserver((entries) => {
+            for (const e of entries) {
+              const h = Math.floor(e.contentRect.height);
+              if (h >= 90) subChart.setOptions({ height: h });
+            }
+          });
+          roSub.observe(subContainer);
+        }
       }
       rec = { mainChart, subChart };
       baseChartRegistry.set(containerId, rec);

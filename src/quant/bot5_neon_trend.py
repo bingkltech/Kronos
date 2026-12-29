@@ -131,7 +131,7 @@ def evaluate_bot5_universe(
         darwin_snapshot=darwin_snapshot,
         active_symbols=open_syms,
         adaptive_memory=mem_map,
-        max_symbols=12,
+        max_symbols=30,
         allow_quarantined=bool(cfg.get("allow_quarantined_symbols", False)),
     )
 
