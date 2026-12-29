@@ -282,8 +282,53 @@ class OneModelWorker:
         for ev in events:
             self.event_log.append(ev)
 
-            if ev.event_type in ("ENTRY_PATH_A_DAILY", "ENTRY_PATH_B_4H_CHAIN") and self.mode == "LIVE":
-                if self.live_executor is not None and fsm.active_setup is not None:
+            if ev.event_type in ("ENTRY_PATH_A_DAILY", "ENTRY_PATH_B_4H_CHAIN") and fsm.active_setup is not None:
+                from src.quant.core_base_plumbing import (
+                    acquire_fleet_lease,
+                    emit_aws_executioner_intent,
+                    is_darwin_slot_blocked,
+                )
+                now_ms = int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
+                acquire_fleet_lease(self.mode, fsm.symbol, "BOT-11", fsm.active_setup.bias.side)
+                if getattr(self, "experience_recorder", None) is not None:
+                    try:
+                        self.experience_recorder.capture_entry_state(
+                            trade_key=fsm.active_setup.setup_id or f"BOT11_{fsm.symbol}_{now_ms}",
+                            bot_id="ONE_MODEL",
+                            symbol=fsm.symbol,
+                            side=fsm.active_setup.bias.side,
+                            entry_ts_ms=now_ms,
+                        )
+                    except Exception:
+                        pass
+                emit_aws_executioner_intent(
+                    intent_id=fsm.active_setup.setup_id or f"BOT11_{fsm.symbol}_{now_ms}",
+                    bot_id="BOT-11",
+                    symbol=fsm.symbol,
+                    side=fsm.active_setup.bias.side,
+                    entry_price=fsm.active_setup.plan.entry_price,
+                    stop_loss=fsm.active_setup.plan.stop_loss,
+                    take_profit=fsm.active_setup.plan.take_profit,
+                    notional_usd=(fsm.active_setup.plan.entry_price * fsm.active_setup.plan.position_size).quantize(Decimal("0.01")),
+                    leverage=3,
+                    strategy_tag=str(ev.event_type),
+                    created_at_ms=now_ms,
+                )
+                try:
+                    from src.quant.trade_signal_notifier import trade_signal_notifier
+                    trade_signal_notifier.notify_trade_signal_async(
+                        bot_name="BOT-11",
+                        symbol=fsm.symbol,
+                        side=fsm.active_setup.bias.side,
+                        entry_price=fsm.active_setup.plan.entry_price,
+                        take_profit=fsm.active_setup.plan.take_profit,
+                        stop_loss=fsm.active_setup.plan.stop_loss,
+                        probability=Decimal("80"),
+                        rationale=f"BOT-11 One-Model V2 all 6 MTF FVG gates satisfied ({ev.event_type}) - Live trade opportunity",
+                    )
+                except Exception:
+                    pass
+                if self.mode == "LIVE" and self.live_executor is not None:
                     self.live_executor(
                         {
                             "action": "PLACE_LIMIT",
@@ -419,6 +464,34 @@ class OneModelWorker:
             },
         }
         trade_id = self.ledger.enqueue_trade(trade_rec)
+        from src.quant.core_base_plumbing import release_fleet_lease
+        release_fleet_lease(self.mode, setup.symbol, "BOT-11")
+        if getattr(self, "experience_recorder", None) is not None:
+            try:
+                from src.quant.alpha.schemas import TradeProvenance
+                now_ms = int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
+                notional_est = max(Decimal("1"), setup.plan.entry_price * setup.plan.position_size)
+                self.experience_recorder.seal_closed_trade(
+                    trade_key=det_trade_id,
+                    bot_id="ONE_MODEL",
+                    symbol=setup.symbol,
+                    side=setup.bias.side,
+                    provenance=TradeProvenance.REALISTIC_PAPER,
+                    strategy_archetype=str(setup.entry_path),
+                    entry_price=setup.plan.entry_price,
+                    exit_price=setup.exit_price,
+                    stop_loss=setup.plan.stop_loss,
+                    take_profit=setup.plan.take_profit,
+                    notional_usd=notional_est,
+                    expected_slippage_pct=Decimal("0.0005"),
+                    realized_slippage_pct=Decimal("0.0005"),
+                    fee_pct=(fees / notional_est) if notional_est > ZERO else Decimal("0.0004"),
+                    net_return_pct=net_pnl_pct,
+                    entry_ts_ms=now_ms - 60_000,
+                    exit_ts_ms=now_ms,
+                )
+            except Exception:
+                pass
         self._mirror_to_paper_table_jsonl(setup, trade_rec, fees, net_pnl, net_pnl_pct, slip_usd)
         return trade_id
 

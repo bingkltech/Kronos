@@ -9,6 +9,7 @@ and simulates execution with realistic latency delay, L2 book-walk slippage, and
 import asyncio
 from collections import deque
 from dataclasses import asdict, dataclass
+import datetime
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 import json
 import logging
@@ -38,6 +39,9 @@ from src.quant.strategies.hvn_absorption.models import TradeSignal
 from src.quant.strategies.hvn_absorption.smc_rebel import (
     CachedHourlyBarProvider,
     SmcAsymmetricRebelEvaluator,
+    _compute_series_indicators,
+    compute_volume_profile_72h_with_bins,
+    resolve_dynamic_zoom_frame,
 )
 
 
@@ -46,6 +50,100 @@ logger = logging.getLogger("kronos.hvn_paper")
 ZERO = Decimal("0")
 ONE = Decimal("1")
 DEFAULT_LEDGER_PATH = os.path.join(DATA_DIR, "hvn_paper_ledger.json")
+DEFAULT_DARWIN_STATE_PATH = os.path.join(DATA_DIR, "darwin_arena_state.json")
+DEFAULT_UNIFIED_LEDGER_DB = os.path.join(DATA_DIR, "unified_trade_ledger.db")
+
+MAKER_MAX_CHASE_RATE = Decimal("0.0015")  # 15 bps max adverse chase on MAKER_EDGE entry
+PENDING_ORDER_TTL_MS = 900_000            # 15 min pending limit expiry
+DARWIN_FRESHNESS_SEC = 120.0
+DARWIN_BTC_TIDE_LIMIT_PCT = Decimal("0.45")
+
+
+class DarwinArenaShield:
+    """
+    Lightweight cached reader for `data/darwin_arena_state.json` (15s TTL, zero network I/O).
+    Vetoes entries inside `CELL_C_TOXIC_CHOP` or opposing acute 1m BTC shocks (|tide| >= 0.45%),
+    failing safe if Darwin is offline, stale (> 120s), or malformed.
+    """
+
+    def __init__(self, state_path: Optional[str] = None, cache_ttl_sec: float = 15.0):
+        self.state_path = state_path or DEFAULT_DARWIN_STATE_PATH
+        self.cache_ttl_sec = cache_ttl_sec
+        self._last_read_epoch: float = 0.0
+        self._cached_payload: Optional[Dict[str, Any]] = None
+
+    def _load(self, now_epoch: float) -> Optional[Dict[str, Any]]:
+        if self._cached_payload is not None and (now_epoch - self._last_read_epoch) < self.cache_ttl_sec:
+            return self._cached_payload
+        self._last_read_epoch = now_epoch
+        if not os.path.exists(self.state_path):
+            self._cached_payload = None
+            return None
+        try:
+            with open(self.state_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            self._cached_payload = data if isinstance(data, dict) else None
+        except Exception as err:
+            logger.debug("[DARWIN_SHIELD] Failed reading darwin state (fail-safe): %s", err)
+            self._cached_payload = None
+        return self._cached_payload
+
+    def evaluate(
+        self,
+        symbol: str,
+        direction: str,
+        now_epoch: Optional[float] = None,
+    ) -> Tuple[bool, str, Dict[str, Any]]:
+        """Return (allowed, reason, meta). Never raises on corrupt/missing/stale files."""
+        now_s = float(now_epoch if now_epoch is not None else time.time())
+        snap = self._load(now_s)
+        meta: Dict[str, Any] = {"active": False, "cell_micro": "UNKNOWN", "btc_tide_1m_pct": "0.0", "stale": True}
+        if not snap:
+            return True, "DARWIN_OFFLINE_PASS", meta
+
+        upd_raw = str(snap.get("updated_at_utc") or "")
+        age_sec = 9999.0
+        if upd_raw:
+            try:
+                dt = datetime.datetime.fromisoformat(upd_raw.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=datetime.timezone.utc)
+                age_sec = now_s - dt.timestamp()
+            except Exception:
+                age_sec = 9999.0
+        if age_sec < -60.0 or age_sec > DARWIN_FRESHNESS_SEC:
+            return True, "DARWIN_STALE_PASS", meta
+
+        meta["active"] = True
+        meta["stale"] = False
+        sym_u = symbol.upper()
+        cell = "UNKNOWN"
+        for row in (snap.get("slots") or []):
+            if isinstance(row, dict) and str(row.get("symbol", "")).upper() == sym_u:
+                cell = str(row.get("cell_micro", "UNKNOWN")).upper()
+                break
+        meta["cell_micro"] = cell
+
+        try:
+            btc_tide = Decimal(str(snap.get("btc_tide_1m_pct", "0") or "0"))
+            if not btc_tide.is_finite():
+                btc_tide = ZERO
+        except Exception:
+            btc_tide = ZERO
+        meta["btc_tide_1m_pct"] = str(btc_tide)
+
+        if cell == "CELL_C_TOXIC_CHOP":
+            return False, f"DARWIN_TOXIC_CHOP ({sym_u})", meta
+        dir_u = direction.upper()
+        if dir_u == "LONG" and btc_tide <= -DARWIN_BTC_TIDE_LIMIT_PCT:
+            return False, f"DARWIN_BTC_WATERFALL (1m tide {btc_tide}%)", meta
+        if dir_u == "SHORT" and btc_tide >= DARWIN_BTC_TIDE_LIMIT_PCT:
+            return False, f"DARWIN_BTC_SQUEEZE (1m tide +{btc_tide}%)", meta
+        return True, "DARWIN_CLEAR", meta
+
+    def get_summary(self, symbol: str, now_epoch: Optional[float] = None) -> Dict[str, Any]:
+        _, _, meta = self.evaluate(symbol, "LONG", now_epoch=now_epoch)
+        return meta
 
 
 def _extract_setup_tag(rationale: str) -> str:
@@ -146,9 +244,13 @@ class NearRealityPaperBroker:
         self,
         initial_equity: Decimal = Decimal("1000.00"),
         latency_ms: int = 25,
-        fee_mode: str = "TAKER",          # "TAKER" | "MAKER_ENTRY"
+        fee_mode: str = "TAKER",          # "TAKER" | "MAKER_ENTRY" | "MAKER_EDGE"
         ledger_path: Optional[str] = None,
         experience_recorder: Optional[Any] = None,
+        unified_ledger_db_path: Optional[str] = None,
+        enable_unified_ledger: bool = False,
+        max_entry_chase_rate: Decimal = MAKER_MAX_CHASE_RATE,
+        pending_ttl_ms: int = PENDING_ORDER_TTL_MS,
     ):
         self.initial_equity = Decimal(str(initial_equity))
         self.equity = Decimal(str(initial_equity))
@@ -158,6 +260,11 @@ class NearRealityPaperBroker:
         self.fee_mode = fee_mode.upper()
         self.ledger_path = ledger_path or DEFAULT_LEDGER_PATH
         self.experience_recorder = experience_recorder
+        self.unified_ledger_db_path = unified_ledger_db_path
+        self.enable_unified_ledger = bool(enable_unified_ledger or unified_ledger_db_path is not None)
+        self._unified_writer: Any = None
+        self.max_entry_chase_rate = Decimal(str(max_entry_chase_rate))
+        self.pending_ttl_ms = max(1000, int(pending_ttl_ms))
 
         self.pending_orders: Dict[str, PendingPaperOrder] = {}
         self.open_positions: Dict[str, PaperPosition] = {}
@@ -166,6 +273,7 @@ class NearRealityPaperBroker:
         self.total_slippage_usd = ZERO
         self.last_mark_price = ZERO
         self.last_mark_prices: Dict[str, Decimal] = {}
+        self.expired_pending_count: int = 0
 
     @property
     def open_position(self) -> Optional[PaperPosition]:
@@ -290,8 +398,13 @@ class NearRealityPaperBroker:
         # 1. Fill pending order for this symbol once simulated network latency has elapsed
         pending = self.pending_orders.get(sym)
         if pending is not None and timestamp_ms >= pending.ready_ts_ms:
-            self._fill_pending(pending, price, timestamp_ms, top_bids, top_asks)
-            self.pending_orders.pop(sym, None)
+            # F2: Pending limit TTL expiry (prevents stale orphan orders chasing hours later)
+            if (timestamp_ms - pending.submit_ts_ms) > self.pending_ttl_ms:
+                self.pending_orders.pop(sym, None)
+                self.expired_pending_count += 1
+            elif self._can_fill_pending(pending, price, top_bids, top_asks):
+                self._fill_pending(pending, price, timestamp_ms, top_bids, top_asks)
+                self.pending_orders.pop(sym, None)
 
         # 2. Check open position SL / TP conservatively (SL checked first on adverse gap)
         pos = self.open_positions.get(sym)
@@ -345,6 +458,30 @@ class NearRealityPaperBroker:
         avg_px = cost / max(filled, Decimal("1e-8"))
         return sym_cfg.quantize_price(avg_px)
 
+    def _can_fill_pending(
+        self,
+        order: PendingPaperOrder,
+        market_price: Decimal,
+        top_bids: List[Tuple[Decimal, Decimal]],
+        top_asks: List[Tuple[Decimal, Decimal]],
+    ) -> bool:
+        """
+        F2 MAKER_EDGE 15 bps Limit-Chase Cap:
+        Prevents filling a Post-Only limit order if live price has already gapped adversely
+        beyond `max_entry_chase_rate` from `sig.entry_price`.
+        """
+        if order.fee_mode != "MAKER_EDGE":
+            return True
+        sig = order.signal
+        sym_cfg = self._get_sym_cfg(sig.symbol)
+        if sig.direction == "LONG":
+            cand = sym_cfg.quantize_price(top_bids[0][0]) if top_bids else sym_cfg.quantize_price(market_price)
+            max_allowed = sym_cfg.quantize_price(sig.entry_price * (ONE + self.max_entry_chase_rate))
+            return cand <= max_allowed
+        cand = sym_cfg.quantize_price(top_asks[0][0]) if top_asks else sym_cfg.quantize_price(market_price)
+        min_allowed = sym_cfg.quantize_price(sig.entry_price * (ONE - self.max_entry_chase_rate))
+        return cand >= min_allowed
+
     def _fill_pending(
         self,
         order: PendingPaperOrder,
@@ -396,6 +533,29 @@ class NearRealityPaperBroker:
             nano_spoof_flag=order.nano_spoof_flag,
             nano_absorption_aligned=order.nano_absorption_aligned,
         )
+        from src.quant.core_base_plumbing import (
+            acquire_fleet_lease,
+            emit_aws_executioner_intent,
+            is_darwin_slot_blocked,
+        )
+        # Darwin Toxicity & Bleeder Shield + FleetSymbolCoordinator Lease
+        try:
+            d_path = os.path.join("data", "darwin_arena_state.json")
+            if os.path.exists(d_path):
+                with open(d_path, "r", encoding="utf-8") as df:
+                    d_snap = json.load(df)
+                for d_row in (d_snap.get("slots") or []):
+                    if str(d_row.get("symbol", "")).upper() == sig.symbol.upper():
+                        blocked, _ = is_darwin_slot_blocked(d_row)
+                        if blocked:
+                            return
+                        break
+        except Exception:
+            pass
+        ok_lease, _ = acquire_fleet_lease("PAPER", sig.symbol.upper(), "BOT-07", sig.direction)
+        if not ok_lease:
+            return
+
         self.open_positions[pos.symbol] = pos
         if self.experience_recorder is not None:
             try:
@@ -408,6 +568,19 @@ class NearRealityPaperBroker:
                 )
             except Exception:
                 pass
+        emit_aws_executioner_intent(
+            intent_id=pos.position_id,
+            bot_id="BOT-07",
+            symbol=pos.symbol,
+            side=pos.direction,
+            entry_price=pos.entry_price,
+            stop_loss=pos.stop_loss,
+            take_profit=pos.take_profit,
+            notional_usd=(pos.entry_price * pos.quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            leverage=3,
+            strategy_tag=pos.setup_tag or "HVN_DOM_ABSORPTION",
+            created_at_ms=pos.opened_ts_ms,
+        )
 
     def emergency_flatten(
         self,
@@ -509,6 +682,8 @@ class NearRealityPaperBroker:
         )
         self.closed_trades.appendleft(record)
         self.open_positions.pop(sym, None)
+        from src.quant.core_base_plumbing import release_fleet_lease
+        release_fleet_lease("PAPER", pos.symbol, "BOT-07")
         if self.experience_recorder is not None:
             try:
                 from src.quant.alpha.schemas import TradeProvenance
@@ -538,7 +713,69 @@ class NearRealityPaperBroker:
             except Exception:
                 pass
         self.save_ledger()
+        self._record_unified_ledger(record, pos)
         return record
+
+    def _record_unified_ledger(self, record: ClosedPaperTrade, pos: PaperPosition) -> None:
+        """F4: Dual-write closed HVN paper trades into canonical SQLite WAL `unified_trade_ledger`."""
+        if not self.enable_unified_ledger:
+            return
+        try:
+            if self._unified_writer is None:
+                from ledger.writer import UnifiedLedgerWriter
+                db_path = self.unified_ledger_db_path or DEFAULT_UNIFIED_LEDGER_DB
+                use_async = (self.unified_ledger_db_path is None)
+                self._unified_writer = UnifiedLedgerWriter(db_path=db_path, start_async_worker=use_async)
+
+            entry_d = Decimal(record.entry_price)
+            exit_d = Decimal(record.exit_price)
+            qty_d = Decimal(record.quantity)
+            mid_notional = ((entry_d + exit_d) / Decimal("2")) * qty_d
+            slip_d = Decimal(record.slippage_usd)
+            if mid_notional > ZERO:
+                slip_bps = (slip_d / mid_notional * Decimal("10000")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            else:
+                slip_bps = ZERO
+            net_d = Decimal(record.net_pnl_usd)
+            net_pct = (
+                (net_d / self.initial_equity * Decimal("100")).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                if self.initial_equity > ZERO
+                else ZERO
+            )
+            ts_open = datetime.datetime.fromtimestamp(record.opened_ts_ms / 1000.0, tz=datetime.timezone.utc).isoformat()
+            ts_close = datetime.datetime.fromtimestamp(record.closed_ts_ms / 1000.0, tz=datetime.timezone.utc).isoformat()
+            payload = {
+                "trade_id": record.position_id,
+                "timestamp_open": ts_open,
+                "timestamp_close": ts_close,
+                "bot_id": "hvn_absorption",
+                "mode": "PAPER",
+                "strategy_tag": record.setup_tag or "TRI_LENS_SMC_V3",
+                "symbol": record.symbol,
+                "side": record.direction,
+                "entry_price": float(entry_d),
+                "exit_price": float(exit_d),
+                "position_size": float(qty_d),
+                "fees_paid": float(Decimal(record.fees_usd)),
+                "slippage_bps": float(slip_bps),
+                "net_pnl": float(net_d),
+                "net_pnl_pct": float(net_pct),
+                "market_regime_snapshot": {
+                    "cluster": record.cluster,
+                    "nano_tag": record.nano_tag,
+                    "nano_dom_score": record.nano_dom_score,
+                    "nano_spoof_flag": record.nano_spoof_flag,
+                    "contra_mode": record.contra_mode,
+                    "exit_reason": record.exit_reason,
+                    "fee_mode": self.fee_mode,
+                },
+            }
+            if self.unified_ledger_db_path is not None:
+                self._unified_writer.write_trade(payload)
+            else:
+                self._unified_writer.enqueue_trade(payload)
+        except Exception as err:
+            logger.debug("Unified ledger dual-write skipped for %s: %s", record.position_id, err)
 
     def reset_session(self, archive_legacy: bool = True) -> None:
         """Archive stale disk ledger (if any) and persist a clean $1000 paper session."""
@@ -906,6 +1143,7 @@ class HvnLivePaperRunner:
             self.engine.cfg.symbol.upper(): SmcAsymmetricRebelEvaluator(symbol=self.engine.cfg.symbol.upper())
         }
         self.bar_provider = CachedHourlyBarProvider(ttl_sec=900, target_bars=950)
+        self.darwin_shield = DarwinArenaShield()
         self._last_smc_poll_epoch: float = 0.0
         self._miniticker_updates: int = 0
 
@@ -1180,6 +1418,7 @@ class HvnLivePaperRunner:
                     contra_mode=is_contra,
                     daily_pnl_pct=daily_pnl_pct,
                     max_drawdown_pct=max_dd_pct,
+                    live_now_ms=now_ms,
                 )
                 if snap.circuit_breaker_tripped:
                     if sym == self.engine.cfg.symbol.upper():
@@ -1187,6 +1426,12 @@ class HvnLivePaperRunner:
                     continue
 
                 if sig is not None and is_enabled and use_smc:
+                    # F3: Darwin Arena Toxic-Chop & BTC 1m Tide Shield
+                    if bool(getattr(self.engine.cfg, "enable_darwin_shield", True)):
+                        d_ok, d_reason, _ = self.darwin_shield.evaluate(sym, sig.direction, now_epoch=now_ms / 1000.0)
+                        if not d_ok:
+                            self.engine._log_audit(now_ms, "SKIPPED", f"[{sym}] [DARWIN_SHIELD] {d_reason}")
+                            continue
                     nano_meta = self._collect_nanoscope_meta(sym, sig.direction)
                     submitted = self.broker.submit_signal(
                         sig,
@@ -1338,24 +1583,51 @@ class HvnLivePaperRunner:
             self.engine._log_audit(int(time.time() * 1000), "INFO", "[TRI_LENS] Paper session reset to clean $1000.00 ledger")
 
     def get_chart_overlay(self) -> Dict[str, Any]:
-        """Return live POC/VAH/VAL profile, L2 heatmap frames, footprint flow & active bracket."""
+        """Return live POC/VAH/VAL 30-bin profile, 1h candles, EMA800, dynamic zoom frame, L2 heatmap & active bracket."""
         with self._lock:
             snap = self.engine.get_telemetry_snapshot()
             use_smc = bool(getattr(self.engine.cfg, "use_smc_rebel_1h", False))
             focus_sym = self.engine.cfg.symbol.upper()
             smc_snap = self.smc_evaluator.last_snapshot
-            if use_smc and smc_snap.bars_loaded >= 805:
+            cached_entry = self.bar_provider._cache.get(focus_sym)
+            cached_bars = cached_entry[1] if cached_entry else []
+
+            candles_1h: List[Dict[str, Any]] = []
+            ema800_series: List[Dict[str, Any]] = []
+            profile_bins: List[Dict[str, Any]] = []
+            if use_smc and len(cached_bars) >= 72:
+                _, _, _, profile_bins = compute_volume_profile_72h_with_bins(cached_bars[-72:], n_bins=30)
+                ema800_all, _, _, _, _, _ = _compute_series_indicators(cached_bars)
+                tail_n = min(360, len(cached_bars))
+                start_i = len(cached_bars) - tail_n
+                for idx in range(start_i, len(cached_bars)):
+                    cb = cached_bars[idx]
+                    candles_1h.append({
+                        "t": cb.open_time_ms,
+                        "o": float(cb.open),
+                        "h": float(cb.high),
+                        "l": float(cb.low),
+                        "c": float(cb.close),
+                        "v": float(cb.volume),
+                    })
+                    ema800_series.append({"t": cb.open_time_ms, "v": round(ema800_all[idx], 4)})
+
+            if use_smc and (smc_snap.bars_loaded >= 805 or profile_bins):
                 profile = {
                     "poc": smc_snap.poc_72h,
                     "vah": smc_snap.vah_72h,
                     "val": smc_snap.val_72h,
+                    "trap_level": smc_snap.trap_level,
+                    "sweep_level": smc_snap.sweep_level,
                     "source": "TRI_LENS_72H_VA",
-                    "bins": [],
+                    "bins": profile_bins,
                 }
             else:
                 profile = self.engine.hvn_detector.compute_profile_overlay()
             broker_summary = self.broker.get_summary()
             focus_pos = next((p for p in broker_summary.get("open_positions", []) if p.get("symbol") == focus_sym), None)
+            focus_pending = focus_sym in self.broker.pending_orders
+            auto_zoom = resolve_dynamic_zoom_frame(smc_snap, has_position=(focus_pos is not None), has_pending=focus_pending)
 
             total_buy = sum((v["buy"] for v in self._size_tiers.values()), ZERO)
             total_sell = sum((v["sell"] for v in self._size_tiers.values()), ZERO)
@@ -1375,6 +1647,7 @@ class HvnLivePaperRunner:
                 "symbol": focus_sym,
                 "contra_mode": bool(getattr(self.engine.cfg, "contra_mode", False)),
                 "tri_lens_mode": use_smc,
+                "auto_zoom_frame": auto_zoom,
                 "state": (smc_snap.regime if use_smc else snap["state"]),
                 "last_price": str(self.broker.last_mark_prices.get(focus_sym, ZERO) or snap["last_price"]),
                 "timestamp_ms": snap["last_timestamp_ms"],
@@ -1382,6 +1655,10 @@ class HvnLivePaperRunner:
                 "depth_updates": self._depth_updates,
                 "readiness": snap["readiness"],
                 "profile": profile,
+                "candles_1h": candles_1h,
+                "ema800_series": ema800_series,
+                "smc_snapshot": smc_snap.to_dict(),
+                "darwin_shield": self.darwin_shield.get_summary(focus_sym),
                 "hvns": snap["ladder"]["all_hvns"] if not use_smc else [],
                 "dom": {
                     "median_depth": str(self.engine.dom_guard.current_median_depth()),
@@ -1463,6 +1740,12 @@ class HvnLivePaperRunner:
                 "basket_radar": radar,
                 "shadow_watchlist": list(SHADOW_WATCHLIST),
                 "nanoscope_status": nanoscope,
+                "darwin_shield": self.darwin_shield.get_summary(focus_sym),
+                "auto_zoom_frame": resolve_dynamic_zoom_frame(
+                    self.smc_evaluator.last_snapshot,
+                    has_position=(focus_sym in self.broker.open_positions),
+                    has_pending=(focus_sym in self.broker.pending_orders),
+                ),
                 "api_backoff": get_binance_backoff_status(),
                 "broker": self.broker.get_summary(active_contra_mode=bool(getattr(self.engine.cfg, "contra_mode", False))),
             }
