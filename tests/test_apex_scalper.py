@@ -726,4 +726,58 @@ def test_v2_rs_momentum_long_short_and_darwin_chop_shield():
     assert cd["ENAUSDT"]["remaining_seconds"] >= 1790
 
 
+def test_v2_blowoff_rs_ceiling_and_ratchet_60m_cooldown():
+    """Verify BOT-01 V2 vetoes >6.5% 4h RS blow-off exhaustion spikes and enforces 60m cooldown after RATCHET_STOP_HIT."""
+    from src.quant.config import FuturesSymbolConfig
+
+    engine = ApexScalperEngine()
+    now_u = datetime.datetime(2026, 12, 22, 12, 0, tzinfo=datetime.timezone.utc)
+    btc_flat = _build_rs_klines(Decimal("90000"), Decimal("10"), Decimal("20"), Decimal("1.1"), Decimal("0.52"))
+
+    # Blow-off spike (~+9.5% 4h RS): MUST be vetoed by max_rs_4h_pct=6.5%
+    blowoff_klines = _build_rs_klines(Decimal("1.0000"), Decimal("0.0005"), Decimal("0.0950"), Decimal("2.2"), Decimal("0.75"))
+    strk_cfg = FuturesSymbolConfig(
+        symbol="STRKUSDT", price_precision=4, quantity_precision=0,
+        min_quantity=Decimal("1"), min_notional=Decimal("5.0"),
+    )
+    vetoed_blowoff = engine.evaluate_rs_momentum_candidate(
+        symbol="STRKUSDT",
+        klines_15m=blowoff_klines,
+        btc_klines_15m=btc_flat,
+        current_time_utc=now_u,
+        symbol_cfg=strk_cfg,
+        adv_24h_usd=Decimal("120000000"),
+        max_rs_4h_pct=Decimal("6.5"),
+    )
+    assert vetoed_blowoff is None
+
+    # Healthy ~+4.5% 4h RS breakout: accepted, opened, and closed via RATCHET_STOP_HIT -> 60m (3600s) cooldown
+    healthy_klines = _build_rs_klines(Decimal("1.0000"), Decimal("0.0005"), Decimal("0.0450"), Decimal("1.9"), Decimal("0.72"))
+    cand = engine.evaluate_rs_momentum_candidate(
+        symbol="STRKUSDT",
+        klines_15m=healthy_klines,
+        btc_klines_15m=btc_flat,
+        current_time_utc=now_u,
+        symbol_cfg=strk_cfg,
+        adv_24h_usd=Decimal("120000000"),
+        max_rs_4h_pct=Decimal("6.5"),
+    )
+    assert cand is not None
+    assert Decimal("3.0") <= cand.relative_strength_4h_pct <= Decimal("6.5")
+
+    pos = engine.open_scalp(cand, account_equity=Decimal("200"), position_id="V2-RATCHET", current_time_utc=now_u, symbol_cfg=strk_cfg)
+    assert pos is not None
+    t_close = now_u + datetime.timedelta(minutes=30)
+    engine.close_scalp(
+        exit_price=pos.entry_price * Decimal("1.012"),
+        close_reason="RATCHET_STOP_HIT",
+        current_time_utc=t_close,
+        exchange_fees_usd=Decimal("0.05"),
+        trade_mode="PAPER",
+    )
+    cd = engine.get_cooldown_status(t_close)
+    assert cd["STRKUSDT"]["remaining_seconds"] >= 3590
+
+
+
 

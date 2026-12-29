@@ -804,6 +804,7 @@
                 <button type="button" class="b10-btn b10-btn-green" id="b01-btn-auto" onclick="window.bot01ToggleAuto()">Start Auto-Paper</button>
                 <button type="button" class="b10-btn b10-btn-primary" id="b01-btn-scan" onclick="window.bot01RunScan()">Run Scan</button>
                 <button type="button" class="b10-btn" id="b01-btn-paper" onclick="window.bot01PaperOrder()" title="Execute manual V2 paper order on selected symbol">Paper Order</button>
+                <button type="button" class="b10-btn" id="b01-btn-aws-live" onclick="window.bot01PushLiveAws()" style="border-color:rgba(251,191,36,0.7);background:rgba(217,119,6,0.22);color:#fef3c7;" title="Push selected asset + TP/SL to AWS EC2 for real live execution">⚡ Push Live to AWS</button>
                 <button type="button" class="b10-btn" onclick="window.bot01FlattenAll()">Flatten All</button>
                 <button type="button" class="b10-btn" onclick="window.bot01ResetCooldowns()">Clear Cooldowns</button>
                 <button type="button" class="b10-btn b10-btn-danger" onclick="window.bot01ResetPaper()">Reset $200</button>
@@ -2417,7 +2418,10 @@
                     <span class="panel-title">Paper Trading Performance &amp; Win/Loss History</span>
                 </div>
                 <div class="panel-header-actions">
-                    <span class="badge-regime badge-info">Persistent Memory Active</span>
+                    <select id="bot-paper-history-filter" class="form-select-compact" style="font-size: 11px; padding: 3px 8px; min-width: 150px;" onchange="if (window.refreshConsolidatedPaperHistory) window.refreshConsolidatedPaperHistory();">
+                        <option value="ALL">All Bots (Consolidated)</option>
+                    </select>
+                    <span class="badge-regime badge-info">All-Bot Consolidated</span>
                     <span id="bot-paper-winloss-badge" class="badge-regime badge-info">0 Wins vs 0 Losses (0.0%)</span>
                     <button type="button" class="btn-secondary btn-sm" onclick="resetPaperTrading()">Reset Equity ($200)</button>
                 </div>
@@ -2429,7 +2433,7 @@
                         <span class="field-label-compact text-cyan">Last Trade Memory:</span>
                         <span id="bot-last-trade-desc" style="font-size: 12.5px; font-family: var(--font-mono); color: var(--text-primary);">Awaiting initial trade exit...</span>
                     </div>
-                    <span class="panel-meta-text">Auto-saves to data/paper_trading_state.json</span>
+                    <span class="panel-meta-text">Consolidated across all paper bots (unified ledger + BOT-01..BOT-13)</span>
                 </div>
 
                 <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
@@ -2437,6 +2441,7 @@
                         <thead>
                             <tr>
                                 <th>Close Time (UTC)</th>
+                                <th>Bot</th>
                                 <th>Symbol</th>
                                 <th>Side</th>
                                 <th>Entry Price</th>
@@ -2452,7 +2457,7 @@
                         </thead>
                         <tbody id="bot-closed-trades-tbody">
                             <tr>
-                                <td colspan="12" class="empty-cell">No closed trades yet. Dynamic TP/SL triggers and temporal sweeps will log outcomes here.</td>
+                                <td colspan="13" class="empty-cell">No closed trades yet. Dynamic TP/SL triggers and temporal sweeps will log outcomes here.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -2536,239 +2541,133 @@
     </div>
 
     <!-- ======================================================================= -->
-    <!-- VIEW 4: REAL LIVE TRADING (BINANCE USD(S)-M FUTURES) -->
+    <!-- VIEW 4: REAL LIVE TRADING (PC BRAIN -> AWS HEADLESS EXECUTIONER) -->
     <!-- ======================================================================= -->
     <div id="view-live" class="app-view" style="display: none;">
         <div class="view-stack" data-drag-group="live-panels">
 
-        <!-- Live Trading Control Bar -->
+        <!-- AWS Executioner Control Bar -->
         <div class="panel panel-accent-live control-bar" data-drag-item="live-control">
             <div class="control-bar-metrics">
                 <div class="control-metric-item">
-                    <span class="control-metric-label">Real Live Engine</span>
-                    <span class="control-metric-value text-neg" id="live-state-badge">
-                        <span class="pulse-dot" style="background: var(--accent-red);"></span> STANDBY (PAUSED)
+                    <span class="control-metric-label">AWS Executioner Link</span>
+                    <span class="control-metric-value text-cyan" id="exec-aws-conn-badge">
+                        <span class="pulse-dot" style="background: var(--accent-cyan);"></span> CONNECTING...
                     </span>
                 </div>
                 <div class="control-metric-item">
-                    <span class="control-metric-label">Autonomous Cycle</span>
-                    <span class="control-metric-value text-cyan" id="live-cycle-timer">
-                        Next scan: <strong id="live-countdown" class="text-pos">60s</strong>
-                    </span>
+                    <span class="control-metric-label">48h Session Window</span>
+                    <span class="control-metric-value text-cyan" id="exec-window-countdown">--</span>
                 </div>
                 <div class="control-metric-item">
-                    <span class="control-metric-label">Scan Interval</span>
-                    <select id="live-interval-select" class="field-select field-select-sm" onchange="updateLiveInterval(this.value)">
-                        <option value="30">Every 30s</option>
-                        <option value="60" selected>Every 60s (Standard)</option>
-                        <option value="300">Every 5m</option>
-                    </select>
+                    <span class="control-metric-label">Margin &amp; Leverage Guard</span>
+                    <span class="control-metric-value text-amber" id="exec-margin-guard">ISOLATED · 8x</span>
                 </div>
                 <div class="control-metric-item">
-                    <span class="control-metric-label">Execution Rails</span>
-                    <span class="control-metric-value text-neg">Binance Futures (LIVE)</span>
-                </div>
-                <div class="control-metric-item">
-                    <span class="control-metric-label">Safety Guard</span>
-                    <span class="control-metric-value text-cyan">ISOLATED · &le;5x</span>
-                </div>
-                <div class="control-metric-item">
-                    <span class="control-metric-label">Micro Lot Ceiling</span>
-                    <span class="control-metric-value text-pos">$15 - $50 Notional</span>
+                    <span class="control-metric-label">Architecture</span>
+                    <span class="control-metric-value text-pos">PC Brain &rarr; AWS Executioner</span>
                 </div>
             </div>
 
             <div class="control-bar-actions">
-                <button type="button" class="btn-danger" id="btn-toggle-live-autopilot" onclick="toggleLiveAutopilot()">Live Auto-Pilot: OFF</button>
-                <button type="button" class="btn-secondary" id="live-scan-btn" onclick="triggerLiveScan()">Live Scan Now</button>
-                <button type="button" class="btn-danger-solid" onclick="flattenLivePositions()">Emergency Flatten All</button>
+                <button type="button" class="btn-danger" id="btn-exec-killswitch" onclick="toggleExecutionerKillSwitch()">Executioner: ARMED</button>
+                <button type="button" class="btn-secondary" onclick="extendExecutioner48h()">Reset 48h Window</button>
+                <button type="button" class="btn-secondary" onclick="refreshExecutionerStatus()">Refresh</button>
             </div>
         </div>
 
-        <!-- Binance API Whitelist Alert Banner -->
-        <div id="live-api-error-banner" class="alert-banner-danger" style="display: none;">
+        <!-- PC-Off Safety Notice Banner -->
+        <div class="alert-banner-muted">
             <div>
-                <strong style="color: var(--accent-red-soft); font-size: 13px;">Binance IP Whitelist Gate (HTTP 401):</strong>
-                <div style="color: #fecaca; font-size: 12px; margin-top: 2px;" id="live-api-error-text">
-                    Invalid API-key, IP, or permissions. Please add your current public IP to your Binance API key whitelist.
-                </div>
-            </div>
-            <div class="btn-row">
-                <span class="panel-meta-text">Public IP:</span>
-                <code id="live-detected-ip" style="background: var(--bg-elevated); color: var(--accent-cyan); font-weight: 700; font-size: 12.5px; padding: 4px 10px; border-radius: 5px; border: 1px solid var(--border-medium);">96.0.146.54</code>
-                <button type="button" class="btn-secondary btn-sm" onclick="copyTextWithToast('live-detected-ip', 'Public IP')">Copy IP</button>
-                <a href="https://www.binance.com/en/my/settings/api-management" target="_blank" rel="noopener noreferrer" class="btn-primary btn-sm">Binance API Settings</a>
-            </div>
-        </div>
-
-        <!-- Mutual Exclusion Warning Banner -->
-        <div id="live-mutual-exclusion-banner" class="alert-banner-muted">
-            <div>
-                <strong style="color: var(--accent-red-soft); font-size: 12.5px;">Strict Mutual Exclusion Active:</strong>
-                <span style="color: var(--text-secondary); font-size: 12px; margin-left: 6px;" id="mutual-exclusion-status-text">
-                    When Real Live Trading is turned ON, Paper Trading is automatically paused to prevent double-polling, rate-limit burning, and risk conflicts.
+                <strong style="color: var(--accent-cyan); font-size: 12.5px;">PC Brain &rarr; AWS Executioner Guardrails Active:</strong>
+                <span style="color: var(--text-secondary); font-size: 12px; margin-left: 6px;">
+                    All 11 bots &amp; Darwin run on your PC and push HMAC-SHA256 signed intents to AWS EC2. If your PC sleeps or disconnects, new entries pause automatically while open Binance positions stay protected by exchange-side SL/TP brackets.
                 </span>
             </div>
             <div class="btn-row">
-                <span class="badge-regime badge-info">Shared Brain &amp; ONNX</span>
-                <span class="badge-regime badge-amber">2.5x Weight on Live Lessons</span>
+                <span class="badge-regime badge-info">HMAC-SHA256</span>
+                <span class="badge-regime badge-amber">Anti-Cannibal Leases</span>
             </div>
         </div>
 
-        <!-- Real Binance Futures Metrics Row (5 Proportional Draggable KPI Cards) -->
-        <div class="metrics-grid-5" data-drag-group="live-kpis" data-drag-item="live-kpis-row">
-            <div class="metric-card" data-drag-item="lk-wallet">
+        <!-- 4 Live Executioner KPI Cards -->
+        <div class="metrics-grid-4" data-drag-group="live-kpis" data-drag-item="live-kpis-row">
+            <div class="metric-card" data-drag-item="lk-status">
                 <div class="card-header">
-                    <span class="card-title">Total Futures Wallet</span>
+                    <span class="card-title">AWS Executioner Gate</span>
                 </div>
-                <div class="card-value text-pos" id="live-wallet-balance-val">$0.00 USDT</div>
-                <div class="card-sub" id="live-wallet-subtext">Binance USD(S)-M Futures Wallet</div>
+                <div class="card-value text-pos" id="exec-kpi-status">--</div>
+                <div class="card-sub">Whitelisted EC2 (`127.0.0.1:7070`)</div>
             </div>
 
-            <div class="metric-card" data-drag-item="lk-avail">
+            <div class="metric-card" data-drag-item="lk-pnl">
                 <div class="card-header">
-                    <span class="card-title">Available Margin Collateral</span>
+                    <span class="card-title">Session PnL / Hard Loss Cap</span>
                 </div>
-                <div class="card-value text-cyan" id="live-avail-balance-val">$0.00 USDT</div>
-                <div class="card-sub">Free for new micro-bracket orders</div>
+                <div class="card-value text-pos" id="exec-kpi-pnl">$0.00 / -$25</div>
+                <div class="card-sub">Auto kill-switch on hard drawdown breach</div>
             </div>
 
-            <div class="metric-card" data-drag-item="lk-upnl">
+            <div class="metric-card" data-drag-item="lk-leases">
                 <div class="card-header">
-                    <span class="card-title">Total Unrealized PnL</span>
+                    <span class="card-title">Active Symbol Leases</span>
                 </div>
-                <div class="card-value" id="live-unrealized-pnl-val">$0.00 USDT</div>
-                <div class="card-sub" id="live-unrealized-subtext">Mark-to-market live valuation</div>
+                <div class="card-value text-cyan" id="exec-kpi-leases">0 / 3</div>
+                <div class="card-sub">1 bot per symbol · 5m reversal cooldown</div>
             </div>
 
-            <div class="metric-card" data-drag-item="lk-margin">
+            <div class="metric-card" data-drag-item="lk-intents">
                 <div class="card-header">
-                    <span class="card-title">Maintenance Margin Ratio</span>
+                    <span class="card-title">Signed Intents Processed</span>
                 </div>
-                <div class="card-value text-pos" id="live-margin-ratio-val">0.00%</div>
-                <div class="card-sub">
-                    <span id="live-margin-ratio-badge" class="badge-regime regime-bull">SAFE (&lt; 20%)</span>
-                </div>
-            </div>
-
-            <div class="metric-card" data-drag-item="lk-bnb">
-                <div class="card-header">
-                    <span class="card-title">BNB Fee Buffer</span>
-                </div>
-                <div class="card-value text-amber" id="live-bnb-balance-val">0.0000 BNB</div>
-                <div class="card-sub">
-                    <span id="live-bnb-fee-badge" class="badge-regime badge-amber">10% DISCOUNT ACTIVE</span>
-                </div>
+                <div class="card-value text-amber" id="exec-kpi-intents">0</div>
+                <div class="card-sub" id="exec-kpi-micro-sub">MICRO ceiling: $25 · Slippage &lt;= 25 bps</div>
             </div>
         </div>
 
-        <!-- KEV.ai 6-Point Supreme Veto Gate Visual Audit (Live Capital Guard) -->
-        <div class="panel" data-drag-item="live-gates" data-collapsible="true">
+        <!-- 11-Bot Promotion Matrix (SHADOW -> MICRO -> LIVE) -->
+        <div class="panel" data-drag-item="live-bot-matrix" data-collapsible="true">
             <div class="panel-header">
                 <div class="panel-header-left">
                     <div class="panel-title-group">
-                        <span class="panel-title">KEV.ai 6-Point Supreme Veto Gate (Live Pre-Clearance)</span>
-                        <span class="panel-subtitle">All live candidates must pass 100% of veto tests before real capital dispatch</span>
+                        <span class="panel-title">Fleet Promotion Gate (SHADOW &rarr; MICRO &rarr; LIVE)</span>
+                        <span class="panel-subtitle">Control which PC bots are authorized to execute real capital on AWS EC2</span>
                     </div>
+                </div>
+                <div class="panel-header-actions">
+                    <span class="badge-regime badge-amber">BOT-08 / 09 / 10 Armed</span>
                 </div>
             </div>
 
             <div class="panel-body-collapsible">
-                <div class="gate-grid-6" data-drag-group="live-gate-cards">
-                    <div class="gate-card" data-drag-item="lg-1">
-                        <span class="gate-num">Gate 1</span>
-                        <span class="gate-name">News Shield</span>
-                        <span class="gate-status-badge gate-pass" id="live-gate-1-badge">PASS: CLEAR</span>
-                    </div>
-                    <div class="gate-card" data-drag-item="lg-2">
-                        <span class="gate-num">Gate 2</span>
-                        <span class="gate-name">Macro Breadth</span>
-                        <span class="gate-status-badge gate-pass" id="live-gate-2-badge">PASS: &gt;60%</span>
-                    </div>
-                    <div class="gate-card" data-drag-item="lg-3">
-                        <span class="gate-num">Gate 3</span>
-                        <span class="gate-name">Net Fee Hurdle</span>
-                        <span class="gate-status-badge gate-pass" id="live-gate-3-badge">PASS: &gt;=0.50%</span>
-                    </div>
-                    <div class="gate-card" data-drag-item="lg-4">
-                        <span class="gate-num">Gate 4</span>
-                        <span class="gate-name">Funding Carry</span>
-                        <span class="gate-status-badge gate-pass" id="live-gate-4-badge">PASS: &lt;0.03%</span>
-                    </div>
-                    <div class="gate-card" data-drag-item="lg-5">
-                        <span class="gate-num">Gate 5</span>
-                        <span class="gate-name">Correlation &rho;</span>
-                        <span class="gate-status-badge gate-pass" id="live-gate-5-badge">PASS: &lt;0.85</span>
-                    </div>
-                    <div class="gate-card" data-drag-item="lg-6">
-                        <span class="gate-num">Gate 6</span>
-                        <span class="gate-name">Risk / Reward</span>
-                        <span class="gate-status-badge gate-pass" id="live-gate-6-badge">PASS: &gt;=1.50</span>
-                    </div>
+                <div class="table-scroll-wrap" data-pannable="x">
+                    <table class="quant-table">
+                        <thead>
+                            <tr>
+                                <th>Bot ID</th>
+                                <th>Strategy / Role</th>
+                                <th>Current Tier</th>
+                                <th>Promotion Control (Instant AWS Sync)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="exec-bot-matrix-tbody">
+                            <tr>
+                                <td colspan="4" class="empty-cell">Loading AWS Executioner bot tiers...</td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>
 
-        <!-- Real Live Apex Scalper Monitor -->
-        <div class="panel panel-accent-live" data-drag-item="live-apex-scalper" data-collapsible="true">
+        <!-- Active Symbol Execution Leases (Anti-Duplication / Anti-Cannibalization) -->
+        <div class="panel" data-drag-item="live-leases" data-collapsible="true">
             <div class="panel-header">
                 <div class="panel-header-left">
-                    <span class="panel-title text-neg">Live Apex Sequential Scalper (Real Binance Execution)</span>
+                    <span class="panel-title">Active Symbol Execution Leases (AWS Live Positions Lock)</span>
                 </div>
                 <div class="panel-header-actions">
-                    <span id="live-scalper-status-badge" class="badge-regime badge-live">LIVE SCALPER: STANDBY / PAPER</span>
-                    <span class="badge-regime regime-bull">Max Risk: 0.5% Account Equity</span>
-                </div>
-            </div>
-            <div class="panel-body-collapsible">
-                <div id="live-scalper-empty-state" class="empty-cell">
-                    No active live real capital scalp. When Live Trading is enabled, the #1 Apex candidate will be dispatched here with strict Isolated margin.
-                </div>
-                <div id="live-scalper-active-state" style="display: none;" class="strategy-subcard">
-                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span id="live-scalper-symbol" style="font-size: 16px; font-weight: 800; font-family: var(--font-mono);">--</span>
-                            <span id="live-scalper-side" class="badge-regime">--</span>
-                            <span id="live-scalper-pos-id" class="panel-meta-text">--</span>
-                        </div>
-                        <div style="font-size: 12px; color: var(--text-secondary);">
-                            Duration: <span id="live-scalper-duration" class="text-neg" style="font-weight: 700; font-family: var(--font-mono);">--</span> / 45m max
-                        </div>
-                    </div>
-                    <div class="sub-metrics-grid-4">
-                        <div class="sub-stat-box">
-                            <span class="sub-stat-label">Real Fill Price</span>
-                            <span id="live-scalper-entry" class="sub-stat-val">--</span>
-                        </div>
-                        <div class="sub-stat-box">
-                            <span class="sub-stat-label">Take-Profit Target</span>
-                            <span id="live-scalper-tp" class="sub-stat-val text-pos">--</span>
-                        </div>
-                        <div class="sub-stat-box">
-                            <span class="sub-stat-label">Stop-Loss Floor</span>
-                            <span id="live-scalper-sl" class="sub-stat-val text-neg">--</span>
-                        </div>
-                        <div class="sub-stat-box">
-                            <span class="sub-stat-label">Live Notional (USDT)</span>
-                            <span id="live-scalper-notional" class="sub-stat-val text-cyan">--</span>
-                        </div>
-                    </div>
-                    <div style="font-size: 11.5px; color: var(--text-muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-                        <span>Peak MFE: <b id="live-scalper-mfe" class="text-pos">--</b> · Max Drawdown MAE: <b id="live-scalper-mae" class="text-neg">--</b></span>
-                        <span class="text-neg" style="font-weight: 600;">Isolated Margin Guard Active</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Active Real Live Positions Monitor -->
-        <div class="panel" data-drag-item="live-positions" data-collapsible="true">
-            <div class="panel-header">
-                <div class="panel-header-left">
-                    <span class="panel-title">Active Real Live Futures Positions (/fapi/v2/positionRisk)</span>
-                </div>
-                <div class="panel-header-actions">
-                    <span class="panel-meta-text text-cyan">HMAC-SHA256 Authenticated Positions</span>
+                    <span class="panel-meta-text text-cyan">Zero Duplication · Zero Cannibalization</span>
                 </div>
             </div>
 
@@ -2778,22 +2677,15 @@
                         <thead>
                             <tr>
                                 <th>Symbol</th>
-                                <th>Side</th>
-                                <th>Position Amount</th>
-                                <th>Notional ($)</th>
-                                <th>Entry Price</th>
-                                <th>Mark Price</th>
-                                <th>% Gain</th>
-                                <th>Margin Mode</th>
-                                <th>Leverage</th>
-                                <th>Unrealized PnL ($)</th>
-                                <th>Net ROI</th>
-                                <th>Action</th>
+                                <th>Owner Bot</th>
+                                <th>Direction</th>
+                                <th>Order / Intent ID</th>
+                                <th>Opened (UTC)</th>
                             </tr>
                         </thead>
-                        <tbody id="live-active-positions-tbody">
+                        <tbody id="exec-leases-tbody">
                             <tr>
-                                <td colspan="12" class="empty-cell">No active real live positions on Binance Futures. Real positions will appear here when filled.</td>
+                                <td colspan="5" class="empty-cell">No active symbol leases on AWS.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -2801,15 +2693,14 @@
             </div>
         </div>
 
-        <!-- Real Live Executed Trade History & Realized PnL -->
-        <div class="panel" data-drag-item="live-trades" data-collapsible="true">
+        <!-- Live AWS Executioner Audit Trail -->
+        <div class="panel" data-drag-item="live-audit" data-collapsible="true">
             <div class="panel-header">
                 <div class="panel-header-left">
-                    <span class="panel-title">Real Live Trade &amp; Fill History (/fapi/v1/userTrades)</span>
+                    <span class="panel-title">AWS Executioner Intent Audit Trail (Last 30 Decisions)</span>
                 </div>
                 <div class="panel-header-actions">
-                    <span class="badge-regime badge-live">Real Capital Fills &amp; Commissions</span>
-                    <button type="button" class="btn-secondary btn-sm" onclick="loadLiveTradesHistory()">Refresh Live Trades</button>
+                    <span class="badge-regime badge-info">data/aws_executioner_audit.jsonl</span>
                 </div>
             </div>
 
@@ -2819,78 +2710,21 @@
                         <thead>
                             <tr>
                                 <th>Time (UTC)</th>
-                                <th>Order ID</th>
+                                <th>Bot</th>
                                 <th>Symbol</th>
-                                <th>Side</th>
-                                <th>Fill Price</th>
-                                <th>Quantity</th>
-                                <th>Commission Fee</th>
-                                <th>Realized PnL ($)</th>
+                                <th>Tier</th>
+                                <th>Status</th>
+                                <th>Guardrail / Reason</th>
+                                <th>Notional</th>
                             </tr>
                         </thead>
-                        <tbody id="live-trades-tbody">
+                        <tbody id="exec-audit-tbody">
                             <tr>
-                                <td colspan="8" class="empty-cell">Awaiting real executed live trades...</td>
+                                <td colspan="7" class="empty-cell">Awaiting signed Trade Intents from PC Bot Fleet...</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
-            </div>
-        </div>
-
-        <!-- Live Candidate Scan Decision Log -->
-        <div class="panel" data-drag-item="live-decisions" data-collapsible="true">
-            <div class="panel-header">
-                <div class="panel-header-left">
-                    <span class="panel-title">Latest Live Scan Decisions &amp; Adversarial Gate Logs</span>
-                </div>
-                <div class="panel-header-actions">
-                    <span class="panel-meta-text" id="live-scan-time-badge">Awaiting live scan execution...</span>
-                </div>
-            </div>
-
-            <div class="panel-body-collapsible">
-                <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
-                    <table class="quant-table">
-                        <thead>
-                            <tr>
-                                <th>Symbol</th>
-                                <th>Direction</th>
-                                <th>KEV Verdict</th>
-                                <th>Veto Gate / Live Ticket</th>
-                                <th>Veto Reason / Sizing Rationale</th>
-                                <th>Adversarial Devil's Advocate</th>
-                            </tr>
-                        </thead>
-                        <tbody id="live-scan-decisions-tbody">
-                            <tr>
-                                <td colspan="6" class="empty-cell">Click "Live Scan Now" to evaluate Top-10 assets against real-capital KEV.ai criteria.</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <!-- Bayesian Adaptive Learning & Shared Intelligence Section -->
-        <div class="panel" data-drag-item="live-brain" data-collapsible="true">
-            <div class="panel-header">
-                <div class="panel-header-left">
-                    <span class="panel-title">Shared Neural Brain &amp; Partitioned Bayesian Learning Engine</span>
-                </div>
-                <div class="panel-header-actions">
-                    <span class="badge-regime badge-info">SQLite data/lessons.db</span>
-                </div>
-            </div>
-            <div class="panel-body-collapsible" style="font-size: 12.5px; line-height: 1.65; color: var(--text-secondary);">
-                <p>
-                    <strong style="color: var(--text-primary);">Unified Intelligence Contract:</strong>
-                    The ONNX deep sequence forecaster, macro breadth index, carry specialist, and KEV.ai 6-point veto gates are shared universally between paper and live trading.
-                </p>
-                <p style="margin-top: 8px;">
-                    <strong class="text-amber">Partitioned Learning Governor:</strong>
-                    Real live trade outcomes receive <strong class="text-pos">2.5x priority weighting</strong> in Brier calibration score calculation over paper simulations. Live real-world fee drag and slippage directly reshape future position sizing.
-                </p>
             </div>
         </div>
 
@@ -4902,6 +4736,7 @@
                             <span style="font-size:11px; font-weight:700; letter-spacing:0.06em; color:var(--text-secondary);">TRI-LENS PIPELINE · MACROSCOPE → MICROSCOPE → NANOSCOPE</span>
                             <span class="badge-regime regime-chop" id="hvn-smc-regime-badge">WARMING_UP</span>
                             <span class="badge-regime regime-bull" id="hvn-api-backoff-badge" style="font-size:10px;">API: OK</span>
+                            <span class="badge-regime regime-chop" id="hvn-darwin-shield-badge" style="font-size:10px;">DARWIN: STANDBY</span>
                         </div>
                         <span style="font-size:11.5px; color:var(--text-secondary);" id="hvn-smc-cb-status">Circuit Breakers: ARMED (-2.5% Daily / -6.0% Max DD)</span>
                     </div>
@@ -4929,6 +4764,23 @@
                     </div>
                     <div id="hvn-smc-trigger-dist" style="margin-top:8px; padding:7px 10px; border-radius:6px; background:rgba(30,41,59,0.55); font-size:11.5px; color:#cbd5e1;">
                         Next Trigger Proximity: Warming up 1h bars...
+                    </div>
+
+                    <!-- Dynamic Tri-Lens Zoom Frame Chart (Macro 33d / Micro 72h VA Histogram / Nano L2 Bracket) -->
+                    <div id="hvn-trilens-chart-wrap" style="margin-top:10px; padding:10px 12px; border:1px solid rgba(56,189,248,0.20); border-radius:8px; background:rgba(2,6,23,0.68);">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <span style="font-size:11px; font-weight:700; letter-spacing:0.05em; color:#7dd3fc;">DYNAMIC ZOOM FRAME · 72H HVN PROFILE + 33D EMA(800)</span>
+                                <span style="font-size:10.5px; color:var(--text-secondary);" id="hvn-zoom-meta">AUTO → MICRO (96h) · Scroll wheel to zoom</span>
+                            </div>
+                            <div style="display:flex; gap:4px; flex-wrap:wrap;" id="hvn-zoom-controls">
+                                <button type="button" class="btn-primary btn-sm" data-hvn-zoom="AUTO" onclick="setHvnZoomFrame('AUTO')">AUTO</button>
+                                <button type="button" class="btn-secondary btn-sm" data-hvn-zoom="MACRO" onclick="setHvnZoomFrame('MACRO')">MACRO (33d)</button>
+                                <button type="button" class="btn-secondary btn-sm" data-hvn-zoom="MICRO" onclick="setHvnZoomFrame('MICRO')">MICRO (72h VA)</button>
+                                <button type="button" class="btn-secondary btn-sm" data-hvn-zoom="NANO" onclick="setHvnZoomFrame('NANO')">NANO (Live L2)</button>
+                            </div>
+                        </div>
+                        <canvas id="hvn-trilens-canvas" height="230" style="width:100%; height:230px; display:block; border-radius:6px; cursor:crosshair;"></canvas>
                     </div>
 
                     <!-- Cluster-Safe Multi-Asset Basket Radar -->
@@ -5182,11 +5034,11 @@
                 </div>
                 <div class="twin-cmd-right">
                     <select id="bot5-symbol-select" class="field-select field-select-sm" onchange="window.selectBot5Symbol(this.value)">
-                        <option value="BTCUSDT" selected>BTCUSDT</option>
-                        <option value="ETHUSDT">ETHUSDT</option>
-                        <option value="SOLUSDT">SOLUSDT</option>
-                        <option value="BNBUSDT">BNBUSDT</option>
-                        <option value="LINKUSDT">LINKUSDT</option>
+                        <option value="BTCUSDT" selected>BTCUSDT (Darwin)</option>
+                        <option value="LINKUSDT">LINKUSDT (Darwin)</option>
+                        <option value="LTCUSDT">LTCUSDT (Darwin)</option>
+                        <option value="AVAXUSDT">AVAXUSDT (Darwin)</option>
+                        <option value="NEARUSDT">NEARUSDT (Darwin)</option>
                     </select>
                     <button type="button" class="btn-primary btn-sm" onclick="window.loadBot5Dashboard()">Scan Closed Bars</button>
                     <button type="button" class="btn-danger btn-sm" id="bot5-toggle-btn" onclick="window.toggleBot5Engine()">Pause BOT-05</button>
@@ -5234,6 +5086,7 @@
                         </div>
                     </div>
                     <div id="bot5-candle-chart" class="twin-chart-host"></div>
+                    <div id="bot5-strategy-subchart" class="twin-subchart-host" style="height:122px;margin-top:8px;border-top:1px solid rgba(51,65,85,0.45);padding-top:4px;"></div>
                     <div class="twin-bracket-strip">
                         <div class="twin-bracket-cell"><span>Confirmed Entry</span><strong class="text-cyan" id="bot5-brk-entry">--</strong></div>
                         <div class="twin-bracket-cell"><span>Protective SL</span><strong class="text-neg" id="bot5-brk-sl">--</strong></div>
@@ -5372,11 +5225,11 @@
                 </div>
                 <div class="twin-cmd-right">
                     <select id="bot6-symbol-select" class="field-select field-select-sm" onchange="window.selectBot6Symbol(this.value)">
-                        <option value="LINKUSDT" selected>LINKUSDT</option>
-                        <option value="BTCUSDT">BTCUSDT</option>
-                        <option value="ETHUSDT">ETHUSDT</option>
-                        <option value="SOLUSDT">SOLUSDT</option>
-                        <option value="BNBUSDT">BNBUSDT</option>
+                        <option value="LINKUSDT" selected>LINKUSDT (Darwin)</option>
+                        <option value="BTCUSDT">BTCUSDT (Darwin)</option>
+                        <option value="LTCUSDT">LTCUSDT (Darwin)</option>
+                        <option value="AVAXUSDT">AVAXUSDT (Darwin)</option>
+                        <option value="NEARUSDT">NEARUSDT (Darwin)</option>
                     </select>
                     <button type="button" class="btn-primary btn-sm" onclick="window.loadBot6Dashboard()">Scan Value Pockets</button>
                     <button type="button" class="btn-danger btn-sm" id="bot6-toggle-btn" onclick="window.toggleBot6Engine()">Pause BOT-06</button>
@@ -5424,6 +5277,7 @@
                         </div>
                     </div>
                     <div id="bot6-candle-chart" class="twin-chart-host"></div>
+                    <div id="bot6-strategy-subchart" class="twin-subchart-host" style="height:122px;margin-top:8px;border-top:1px solid rgba(51,65,85,0.45);padding-top:4px;"></div>
                     <div class="twin-bracket-strip">
                         <div class="twin-bracket-cell"><span>Current Mark</span><strong id="bot6-brk-mark">--</strong></div>
                         <div class="twin-bracket-cell"><span>GTX Passive Limit</span><strong style="color:#2dd4bf;" id="bot6-brk-limit">--</strong></div>
@@ -5552,7 +5406,11 @@
     <script src="/static/js/terminal.js?v=20261226f"></script>
     <script src="/static/js/kronos_bot_dash.js?v=20261219b"></script>
     <script src="/static/js/tv_chart_zoom.js?v=20261225b"></script>
-    <script src="/static/js/bot01_dash.js?v=20261226c"></script>
+    <script src="/static/js/kronos_base_chart.js?v=20261229b"></script>
+    <script src="/static/js/kronos_table.js?v=20261229b"></script>
+    <script src="/static/js/core_cartridge_view.js?v=20261229a"></script>
+    <script src="/static/js/aws_quick_trade.js?v=20261229a"></script>
+    <script src="/static/js/bot01_dash.js?v=20261229b"></script>
     <script src="/static/js/bot02_dash.js?v=20261226e"></script>
     <script src="/static/js/bot03_dash.js?v=20261226a"></script>
     <script src="/static/js/bot04_dash.js?v=20261227a"></script>
@@ -5568,6 +5426,7 @@
     <script src="/static/js/neon_strategy.js"></script>
     <script src="/static/js/hvn_absorption.js"></script>
     <script src="/static/js/bot5_bot6_dash.js"></script>
+    <script src="/static/js/live_executioner.js?v=20261228a"></script>
     <script src="/static/js/workspace_interactions.js"></script>
 </body>
 </html>

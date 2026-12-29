@@ -655,6 +655,26 @@ def bot04_page():
     """Dedicated Independent BOT-04 STORM V2 (4H Trend Momentum) Dashboard"""
     return render_template('index.html', initial_view='bot04')
 
+@app.route('/bot07')
+def bot07_page():
+    """Dedicated Independent BOT-07 HVN-DOM Absorption Dashboard"""
+    return render_template('index.html', initial_view='hvn')
+
+@app.route('/bot08')
+def bot08_page():
+    """Dedicated Independent BOT-08 Kronos Neural Forecaster Dashboard"""
+    return render_template('index.html', initial_view='forecaster')
+
+@app.route('/bot09')
+def bot09_page():
+    """Dedicated Independent BOT-09 Sigma-Stat AI Dashboard"""
+    return render_template('index.html', initial_view='bot09')
+
+@app.route('/bot10')
+def bot10_page():
+    """Dedicated Independent BOT-10 Whale-Flow AI Dashboard"""
+    return render_template('index.html', initial_view='bot10')
+
 @app.route('/bot11')
 def bot11_page():
     """Dedicated Independent BOT-11 ONE-MODEL V2 (MTF FVG Chain) Dashboard"""
@@ -1262,6 +1282,28 @@ try:
     bot04_storm_runner = getattr(_bot04_bp, "bot04_runner", None)
 except Exception as _bot04_err:
     logger.warning(f"BOT-04 Storm V2 Blueprint init notice: {_bot04_err}")
+
+# Register Independent BOT-05 (NEON-5 Trend Runner) & BOT-06 (NEON-6 GTX Maker) Blueprint
+bot5_bot6_controller = None
+try:
+    from webui.bot5_bot6_blueprint import create_bot5_bot6_blueprint
+    _bot56_bp = create_bot5_bot6_blueprint(
+        darwin_daemon=darwin_daemon,
+        experience_recorder=alpha_experience_recorder,
+    )
+    app.register_blueprint(_bot56_bp)
+    bot5_bot6_controller = getattr(_bot56_bp, "twin_controller", None)
+except Exception as _bot56_err:
+    logger.warning(f"BOT-05/06 NEON Twins Blueprint init notice: {_bot56_err}")
+
+# Register Modular Core Base Blueprint (/api/core/*)
+try:
+    from webui.core_base_blueprint import core_base_bp as _core_base_bp, attach_core_darwin as _attach_core_darwin
+    if darwin_daemon is not None:
+        _attach_core_darwin(darwin_daemon)
+    app.register_blueprint(_core_base_bp)
+except Exception as _core_base_err:
+    logger.warning(f"Core Base Blueprint init notice: {_core_base_err}")
 
 @app.route('/api/macro/overview', methods=['GET'])
 def get_macro_overview():
@@ -3042,6 +3084,183 @@ def post_neon_execute():
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+_AWS_DISPATCH_NONCES: Dict[str, float] = {}
+
+
+@app.route('/api/aws/dispatch-live-order', methods=['POST'])
+def dispatch_live_order_to_aws():
+    """
+    Universal 1-Click PC -> AWS Live Bracket Order Dispatcher (AGENTS.md Invariant #8).
+    - On Local PC (KRONOS_INSTANCE_TAG != 'AWS'): validates TP/SL/ROI, signs an HMAC-SHA256
+      60s-TTL packet, and forwards over the encrypted SSH tunnel (`aws_bridge`) to AWS EC2.
+      Local PC NEVER executes live Binance orders directly.
+    - On AWS EC2 (KRONOS_INSTANCE_TAG == 'AWS'): verifies signature/TTL/nonce, quantizes via
+      dynamic exchangeInfo config, and executes `submit_live_bracket_order` (Entry + TP + SL).
+    """
+    import hashlib
+    import hmac
+    import secrets
+    from decimal import ROUND_HALF_UP
+
+    try:
+        req = request.get_json(silent=True) or {}
+        symbol = str(req.get("symbol", "")).upper().strip()
+        side = str(req.get("side", "")).upper().strip()
+        bot_id = str(req.get("bot_id", "BOT-01")).upper().strip()
+        if not symbol or not symbol.endswith("USDT"):
+            return jsonify({"success": False, "error": "Invalid symbol (must be USDT perpetual)."}), 400
+        if side not in ("BUY", "SELL"):
+            return jsonify({"success": False, "error": "Invalid side (must be BUY or SELL)."}), 400
+
+        entry_p = Decimal(str(req.get("entry_price", "0")))
+        sl_p = Decimal(str(req.get("stop_loss", "0")))
+        tp_p = Decimal(str(req.get("take_profit", "0")))
+        margin_usd = Decimal(str(req.get("margin_usd", "15.00")))
+        leverage = max(1, min(5, int(req.get("leverage", 3))))
+
+        if entry_p <= Decimal("0") or sl_p <= Decimal("0") or tp_p <= Decimal("0"):
+            return jsonify({"success": False, "error": "Entry, Stop-Loss, and Take-Profit must be > 0."}), 400
+        if margin_usd < Decimal("5.00") or margin_usd > Decimal("250.00"):
+            return jsonify({"success": False, "error": "Margin must be between $5.00 and $250.00."}), 400
+
+        # Lesson #11: Strict Inverted Bracket Guard
+        if side == "BUY" and not (sl_p < entry_p < tp_p):
+            return jsonify({"success": False, "error": "Inverted BUY bracket: require SL < Entry < TP."}), 400
+        if side == "SELL" and not (tp_p < entry_p < sl_p):
+            return jsonify({"success": False, "error": "Inverted SELL bracket: require TP < Entry < SL."}), 400
+
+        sl_dist = abs(entry_p - sl_p)
+        tp_dist = abs(tp_p - entry_p)
+        sl_pct = (sl_dist / entry_p) * Decimal("100")
+        tp_pct = (tp_dist / entry_p) * Decimal("100")
+        rr_ratio = (tp_dist / sl_dist) if sl_dist > Decimal("0") else Decimal("0")
+        max_sl_roi_pct = sl_pct * Decimal(leverage)
+
+        # Lesson #25: Hard SL ROI Safety Guard
+        if max_sl_roi_pct > Decimal("8.0"):
+            return jsonify({
+                "success": False,
+                "error": f"SL ROI {max_sl_roi_pct:.1f}% exceeds 8.0% safety ceiling (reduce leverage or tighten SL).",
+            }), 400
+
+        secret = (os.getenv("KRONOS_BRIDGE_SECRET") or os.getenv("KRONOS_TELEMETRY_SECRET") or "").strip()
+        instance_tag = os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper()
+
+        # 1. LOCAL PC PATH: Forward signed packet over encrypted AWS tunnel (NEVER execute live on PC)
+        if instance_tag != "AWS":
+            if not (aws_bridge and aws_bridge.is_connected()):
+                return jsonify({
+                    "success": False,
+                    "error": "AWS EC2 tunnel is offline. Local PC is strictly forbidden from executing live Binance orders.",
+                }), 503
+
+            ts_ms = int(time.time() * 1000)
+            nonce = secrets.token_hex(12)
+            fwd_payload = {
+                "symbol": symbol,
+                "side": side,
+                "bot_id": bot_id,
+                "entry_price": str(entry_p),
+                "stop_loss": str(sl_p),
+                "take_profit": str(tp_p),
+                "margin_usd": str(margin_usd),
+                "leverage": leverage,
+                "ts_ms": ts_ms,
+                "nonce": nonce,
+                "ttl_sec": 60,
+            }
+            if secret:
+                canonical = f"{symbol}|{side}|{entry_p}|{sl_p}|{tp_p}|{margin_usd}|{leverage}|{ts_ms}|{nonce}"
+                fwd_payload["signature"] = hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+
+            logger.info("[AWS-DISPATCH] Forwarding 1-click live %s %s (%s) to AWS EC2...", side, symbol, bot_id)
+            remote_res = aws_bridge.post_remote_json('/api/aws/dispatch-live-order', fwd_payload, timeout=15.0)
+            status_code = 200 if (isinstance(remote_res, dict) and remote_res.get("success")) else 502
+            return jsonify(remote_res if isinstance(remote_res, dict) else {"success": False, "error": "Invalid AWS response."}), status_code
+
+        # 2. AWS EC2 EXCLUSIVE EXECUTION PATH
+        ts_ms = int(req.get("ts_ms", 0) or 0)
+        nonce = str(req.get("nonce", "") or "")
+        ttl_sec = int(req.get("ttl_sec", 60) or 60)
+        now_ms = int(time.time() * 1000)
+        if ts_ms > 0 and abs(now_ms - ts_ms) > (ttl_sec * 1000):
+            return jsonify({"success": False, "error": "Order packet expired (TTL exceeded)."}), 400
+        if nonce:
+            # Prune expired nonces and block replay
+            cutoff = time.time() - 180.0
+            for k in [nk for nk, nt in _AWS_DISPATCH_NONCES.items() if nt < cutoff]:
+                _AWS_DISPATCH_NONCES.pop(k, None)
+            if nonce in _AWS_DISPATCH_NONCES:
+                return jsonify({"success": False, "error": "Duplicate order nonce rejected (replay protection)."}), 409
+            _AWS_DISPATCH_NONCES[nonce] = time.time()
+        if secret:
+            sig = str(req.get("signature", "") or "")
+            canonical = f"{symbol}|{side}|{entry_p}|{sl_p}|{tp_p}|{margin_usd}|{leverage}|{ts_ms}|{nonce}"
+            expected_sig = hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(sig, expected_sig):
+                return jsonify({"success": False, "error": "Invalid HMAC signature."}), 403
+
+        sym_cfg = quant_bot.index_engine.resolve_symbol_config(symbol)
+        if not sym_cfg:
+            return jsonify({"success": False, "error": f"Unable to resolve Binance Futures config for {symbol}."}), 400
+
+        notional_usd = margin_usd * Decimal(leverage)
+        if notional_usd < sym_cfg.min_notional:
+            notional_usd = sym_cfg.min_notional + Decimal("1.00")
+        qty = sym_cfg.quantize_quantity(notional_usd / entry_p)
+        if qty < sym_cfg.min_quantity:
+            qty = sym_cfg.min_quantity
+
+        ticket = TradeTicket(
+            symbol=symbol,
+            side=side,
+            entry_price=sym_cfg.quantize_price(entry_p),
+            stop_loss=sym_cfg.quantize_price(sl_p),
+            take_profit=sym_cfg.quantize_price(tp_p),
+            quantity=qty,
+            notional_usd=(qty * entry_p).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            effective_leverage=leverage,
+            risk_budget_usd=margin_usd,
+            reward_risk_ratio=rr_ratio.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            net_expected_gain_pct=(tp_pct / Decimal("100")).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP),
+            is_scalp=(bot_id == "BOT-01"),
+        )
+        p_state, m_snap = quant_bot.executor.fetch_live_risk_snapshots(
+            symbol=ticket.symbol,
+            fallback_price=ticket.entry_price,
+        )
+        pos = quant_bot.executor.submit_live_bracket_order(
+            ticket,
+            portfolio_state=p_state,
+            market_snapshot=m_snap,
+        )
+        if pos.state == PositionState.REJECTED:
+            return jsonify({"success": False, "error": f"AWS Executor Rejected: {pos.close_reason}"}), 400
+
+        return jsonify({
+            "success": True,
+            "executed_on": "AWS_EC2",
+            "message": f"AWS Live {side} Bracket executed for {symbol} ({bot_id})",
+            "position": {
+                "position_id": pos.position_id,
+                "symbol": pos.symbol,
+                "side": pos.side,
+                "entry_price": str(pos.entry_price),
+                "stop_loss": str(pos.stop_loss),
+                "take_profit": str(pos.take_profit),
+                "quantity": str(pos.quantity),
+                "leverage": leverage,
+                "state": str(pos.state),
+                "entry_order_id": getattr(pos, "entry_order_id", None),
+                "take_profit_order_id": getattr(pos, "take_profit_order_id", None),
+                "stop_loss_order_id": getattr(pos, "stop_loss_order_id", None),
+            },
+        })
+    except Exception as e:
+        logger.warning("[AWS-DISPATCH] Error: %s", e)
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @app.route('/api/neon/candlesticks', methods=['GET'])
 def get_neon_candlesticks():
     """NEON Top 25 Candlestick Confluence Engine & Decision Gate Audit."""
@@ -3693,6 +3912,95 @@ def health_check():
         "bot_state": "ACTIVE" if live_trading_enabled else "STANDBY_PAUSED",
         "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()
     })
+
+_latest_aws_executioner_report = {}
+_latest_aws_executioner_rx_ms = 0
+
+
+@app.route('/api/executioner/aws-report', methods=['POST'])
+def receive_aws_executioner_report():
+    """Receive 15s joint-state heartbeat and immediate trade-commit pushes from AWS Executioner."""
+    global _latest_aws_executioner_report, _latest_aws_executioner_rx_ms
+    try:
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return jsonify({"ok": False, "error": "INVALID_JSON"}), 400
+        _latest_aws_executioner_rx_ms = int(time.time() * 1000)
+        payload["pc_received_ms"] = _latest_aws_executioner_rx_ms
+        _latest_aws_executioner_report = payload
+        # Atomically mirror to disk so all 11 PC bots & Darwin can read AWS store without network latency
+        state_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "aws_executioner_state.json")
+        tmp_path = state_path + f".tmp.{os.getpid()}"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+        os.replace(tmp_path, state_path)
+        return jsonify({"ok": True, "event": payload.get("event", "HEARTBEAT_SYNC")})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route('/api/executioner/status', methods=['GET'])
+def proxy_executioner_status():
+    """Proxy live status, leases, bot tiers, and audit trail from AWS Headless Executioner."""
+    try:
+        if aws_bridge:
+            remote = aws_bridge.fetch_remote_json('/api/executioner/status', timeout=4.0)
+            if remote and remote.get('ok'):
+                remote['aws_connected'] = True
+                remote['pc_received_ms'] = _latest_aws_executioner_rx_ms
+                return jsonify(remote)
+        if _latest_aws_executioner_report and (int(time.time() * 1000) - _latest_aws_executioner_rx_ms) < 45000:
+            cached = dict(_latest_aws_executioner_report)
+            cached['ok'] = True
+            cached['aws_connected'] = True
+            return jsonify(cached)
+        # Fallback to local policy snapshot when SSH tunnel is offline
+        pol_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "aws_executioner_policy.json")
+        pol = {}
+        if os.path.exists(pol_path):
+            with open(pol_path, "r", encoding="utf-8") as f:
+                pol = json.load(f)
+        return jsonify({
+            "ok": True,
+            "aws_connected": False,
+            "instance_tag": "OFFLINE_CACHE",
+            "enabled": bool(pol.get("enabled", False)),
+            "active_leases": {},
+            "seen_intents_count": 0,
+            "daily_realized_pnl": "0",
+            "bot_tiers": pol.get("bot_tiers", {}),
+            "policy": pol,
+            "recent_audit": [],
+        })
+    except Exception as e:
+        return jsonify({"ok": False, "aws_connected": False, "error": str(e)}), 500
+
+
+@app.route('/api/executioner/policy', methods=['POST'])
+def proxy_executioner_policy():
+    """Push policy updates (kill-switch, bot promotion SHADOW/MICRO/LIVE, 48h window, loss cap) to AWS Executioner."""
+    try:
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return jsonify({"ok": False, "error": "INVALID_JSON"}), 400
+        if not aws_bridge:
+            return jsonify({"ok": False, "error": "AWS_BRIDGE_UNAVAILABLE"}), 503
+        remote = aws_bridge.post_remote_json('/api/executioner/policy', payload, timeout=5.0)
+        if remote and remote.get('ok'):
+            # Mirror updated policy locally for offline visibility
+            try:
+                pol_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "aws_executioner_policy.json")
+                if isinstance(remote.get("policy"), dict):
+                    with open(pol_path, "w", encoding="utf-8") as f:
+                        json.dump(remote["policy"], f, indent=2)
+            except Exception:
+                pass
+            remote['aws_connected'] = True
+            return jsonify(remote)
+        return jsonify({"ok": False, "error": (remote or {}).get("error", "AWS_EXECUTIONER_UNREACHABLE")}), 502
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
 
 @app.route('/api/live/status', methods=['GET'])
 def get_live_status():
@@ -5098,6 +5406,7 @@ def _get_hvn_paper_runner():
             broker=NearRealityPaperBroker(
                 fee_mode=default_fee,
                 experience_recorder=alpha_experience_recorder,
+                enable_unified_ledger=("PYTEST_CURRENT_TEST" not in os.environ),
             ),
             record_capture=False,
         )
@@ -5523,11 +5832,42 @@ def api_bots_catalog():
 @app.route('/api/trades/consolidated', methods=['GET'])
 def api_trades_consolidated():
     """
-    Canonical unified paper & live trades endpoint backed strictly by ONE repository:
-    `data/unified_trade_ledger.db` (SQLite WAL). Feeds both Paper Bot Panel and Macro Dashboard.
+    Canonical unified paper & live trades endpoint consolidating:
+    - `data/unified_trade_ledger.db` (SQLite WAL: BOT-05..BOT-13)
+    - Per-bot JSON paper state ledgers (BOT-01..BOT-04 & legacy paper_trading_state.json)
+    Uses Decimal math for all monetary totals and deduplicates by trade_id / close key.
     """
     try:
+        from decimal import Decimal, InvalidOperation
         from ledger.writer import UnifiedLedgerWriter
+
+        def _dec(val, default="0"):
+            try:
+                if val is None or val == "":
+                    return Decimal(default)
+                return Decimal(str(val))
+            except (InvalidOperation, ValueError, TypeError):
+                return Decimal(default)
+
+        def _iso_from_ms(ms_val):
+            try:
+                ms_i = int(float(ms_val or 0))
+                if ms_i <= 0:
+                    return "", 0
+                dt = datetime.datetime.fromtimestamp(ms_i / 1000.0, tz=datetime.timezone.utc)
+                return dt.isoformat().replace("+00:00", "Z"), ms_i
+            except Exception:
+                return "", 0
+
+        def _ms_from_iso(iso_val):
+            s = str(iso_val or "").strip()
+            if not s:
+                return 0
+            try:
+                return int(datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() * 1000)
+            except Exception:
+                return 0
+
         mode_arg = str(request.args.get("mode", "ALL")).strip().upper()
         bot_arg = str(request.args.get("bot_id", "ALL")).strip()
         limit = max(1, min(500, int(request.args.get("limit", "120"))))
@@ -5535,13 +5875,13 @@ def api_trades_consolidated():
         mode_filter = mode_arg if mode_arg in ("PAPER", "LIVE") else None
         bot_filter = bot_arg if (bot_arg and bot_arg.upper() != "ALL") else None
 
-        w = UnifiedLedgerWriter(start_async_worker=False)
-        rows = w.query_trades(bot_id=bot_filter, mode=mode_filter, limit=limit)
-        # Compute honest summary directly from repository (latest up to 1000 matching rows)
-        all_rows = w.query_trades(limit=1000)
-        w.close()
-
         label_map = {
+            "BOT01_LIGHTNING": "BOT-01 LIGHTNING",
+            "BOT02_TIGER": "BOT-02 TIGER",
+            "BOT03_MACRO": "BOT-03 MACRO",
+            "BOT04_STORM": "BOT-04 STORM",
+            "PAPER_BOT": "PAPER-BOT",
+            "LIGHTNING": "BOT-01 LIGHTNING",
             "one_model_mtf_fvg": "BOT-11 ONE-MODEL",
             "orderflow_trap": "BOT-12 ORDERFLOW",
             "ALPHA_SLEEVE_1": "BOT-13 ALPHA-BRAIN",
@@ -5558,63 +5898,186 @@ def api_trades_consolidated():
             "NEON_5": "BOT-05 NEON-5",
             "NEON_6": "BOT-06 NEON-6",
         }
-        trades_out = []
-        for r in rows:
+
+        w = UnifiedLedgerWriter(start_async_worker=False)
+        db_rows = w.query_trades(bot_id=None, mode=mode_filter, limit=1500)
+        w.close()
+
+        consolidated: List[Dict[str, Any]] = []
+        seen_keys = set()
+
+        def _add_trade(item: Dict[str, Any]):
+            tid = str(item.get("trade_id") or "").strip()
+            dedup_key = (
+                f"id:{tid}" if tid else
+                f"k:{item.get('bot_id')}:{item.get('symbol')}:{item.get('side')}:{int(item.get('timestamp_ms') or 0) // 1000}"
+            )
+            if dedup_key in seen_keys:
+                return
+            seen_keys.add(dedup_key)
+            consolidated.append(item)
+
+        for r in db_rows:
             bid = str(r.get("bot_id") or "UNKNOWN")
-            pnl = float(r.get("net_pnl") or 0.0)
-            fees = float(r.get("fees_paid") or 0.0)
-            ep = float(r.get("entry_price") or 0.0)
-            xp = float(r.get("exit_price") or 0.0)
-            qty = float(r.get("position_size") or 0.0)
-            slip_bps = float(r.get("slippage_bps") or 0.0)
-            notional = round(ep * qty, 4)
-            slip_usd = round(((ep + xp) / 2.0) * qty * slip_bps / 10000.0, 6)
+            pnl = _dec(r.get("net_pnl"))
+            fees = _dec(r.get("fees_paid"))
+            ep = _dec(r.get("entry_price"))
+            xp = _dec(r.get("exit_price"))
+            qty = _dec(r.get("position_size"))
+            slip_bps = _dec(r.get("slippage_bps"))
+            notional = (ep * qty).quantize(Decimal("0.0001"))
+            slip_usd = (((ep + xp) / Decimal("2")) * qty * slip_bps / Decimal("10000")).quantize(Decimal("0.000001"))
+            gross_pnl = (pnl + fees + slip_usd).quantize(Decimal("0.000001"))
+            ret_pct = (_dec(r.get("net_pnl_pct")) * Decimal("100")).quantize(Decimal("0.0001"))
             t_close = str(r.get("timestamp_close") or "")
-            ts_ms = 0
-            try:
-                ts_ms = int(datetime.datetime.fromisoformat(t_close.replace("Z", "+00:00")).timestamp() * 1000)
-            except Exception:
-                pass
-            trades_out.append({
+            ts_ms = _ms_from_iso(t_close)
+            side_raw = str(r.get("side") or "").upper()
+            side_norm = "BUY" if side_raw in ("LONG", "BUY") else "SELL"
+            outcome = str(r.get("outcome") or ("WIN" if pnl > 0 else "LOSS" if pnl < 0 else "EVEN")).upper()
+            _add_trade({
                 "trade_id": r.get("trade_id"),
                 "bot_id": bid,
                 "bot_label": label_map.get(bid, bid.upper()),
-                "execution_mode": r.get("mode", "PAPER"),
+                "execution_mode": str(r.get("mode") or "PAPER").upper(),
                 "symbol": r.get("symbol"),
-                "side": "BUY" if str(r.get("side")).upper() == "LONG" else "SELL",
-                "direction": r.get("side"),
-                "entry_price": ep,
-                "exit_price": xp,
-                "quantity": qty,
-                "notional_usd": notional,
-                "gross_pnl_usd": round(pnl + fees + slip_usd, 6),
-                "fee_usd": round(fees, 6),
-                "slippage_usd": slip_usd,
-                "realized_pnl_usd": round(pnl, 6),
-                "return_pct": round(float(r.get("net_pnl_pct") or 0.0) * 100.0, 4),
-                "result": r.get("outcome"),
-                "outcome": r.get("outcome"),
-                "reason": r.get("strategy_tag"),
-                "exit_reason": r.get("strategy_tag"),
+                "side": side_norm,
+                "direction": side_raw or ("LONG" if side_norm == "BUY" else "SHORT"),
+                "entry_price": float(ep),
+                "exit_price": float(xp),
+                "quantity": float(qty),
+                "notional_usd": float(notional),
+                "gross_pnl_usd": float(gross_pnl),
+                "fee_usd": float(fees.quantize(Decimal("0.000001"))),
+                "slippage_usd": float(slip_usd),
+                "realized_pnl_usd": float(pnl.quantize(Decimal("0.000001"))),
+                "return_pct": float(ret_pct),
+                "result": outcome,
+                "outcome": outcome,
+                "reason": r.get("strategy_tag") or r.get("win_reason") or r.get("loss_reason") or "--",
+                "exit_reason": r.get("strategy_tag") or r.get("win_reason") or r.get("loss_reason") or "--",
                 "entry_time": r.get("timestamp_open"),
                 "close_time": t_close,
                 "timestamp_ms": ts_ms,
                 "apha_processed": r.get("apha_processed", 0),
+                "_pnl_dec": pnl,
             })
 
+        # Merge per-bot JSON paper state ledgers (BOT-01..BOT-04 & legacy paper_trading_state.json)
+        if mode_filter in (None, "PAPER"):
+            json_sources = [
+                ("BOT01_LIGHTNING", os.path.join("data", "bot01_lightning_v2", "bot_state.json"), ("closed_trades",)),
+                ("BOT02_TIGER", os.path.join("data", "bot02_tiger_v3", "bot_state.json"), ("closed_trades",)),
+                ("BOT03_MACRO", os.path.join("data", "bot03_macro_v2", "bot_state.json"), ("paper_trades", "closed_trades")),
+                ("BOT04_STORM", os.path.join("data", "bot04_storm_v2", "bot_state.json"), ("paper_trades", "closed_trades")),
+                ("PAPER_BOT", os.path.join("data", "paper_trading_state.json"), ("closed_trades",)),
+            ]
+            for default_bid, path, keys in json_sources:
+                if not os.path.exists(path):
+                    continue
+                try:
+                    with open(path, "r", encoding="utf-8") as fh:
+                        blob = json.load(fh)
+                except Exception:
+                    continue
+                raw_list = []
+                for k in keys:
+                    if isinstance(blob.get(k), list):
+                        raw_list = blob.get(k)
+                        break
+                for t in raw_list:
+                    if not isinstance(t, dict):
+                        continue
+                    exec_mode = str(t.get("execution_mode") or "PAPER").upper()
+                    if exec_mode != "PAPER":
+                        continue
+                    bid = str(t.get("bot_id") or default_bid)
+                    ep = _dec(t.get("entry_price"))
+                    xp = _dec(t.get("exit_price"))
+                    notional = _dec(t.get("notional_usd"))
+                    qty = _dec(t.get("quantity"))
+                    if qty <= 0 and ep > 0 and notional > 0:
+                        qty = (notional / ep).quantize(Decimal("0.000001"))
+                    elif notional <= 0 and ep > 0 and qty > 0:
+                        notional = (ep * qty).quantize(Decimal("0.0001"))
+                    pnl = _dec(t.get("net_pnl_usd") if t.get("net_pnl_usd") is not None else t.get("realized_pnl_usd"))
+                    fees = _dec(
+                        t.get("fees_usd") if t.get("fees_usd") is not None else
+                        (t.get("fee_usd") if t.get("fee_usd") is not None else t.get("friction_usd"))
+                    )
+                    slip = _dec(t.get("slippage_usd"))
+                    gross = _dec(t.get("gross_pnl_usd")) if t.get("gross_pnl_usd") is not None else (pnl + fees + slip)
+                    ret_pct = _dec(t.get("net_ret_pct") if t.get("net_ret_pct") is not None else t.get("return_pct"))
+                    if t.get("exit_ts_ms"):
+                        t_close, ts_ms = _iso_from_ms(t.get("exit_ts_ms"))
+                    else:
+                        t_close = str(t.get("close_time") or t.get("closed_at_utc") or "")
+                        ts_ms = _ms_from_iso(t_close)
+                    if t.get("entry_ts_ms"):
+                        t_open, _ = _iso_from_ms(t.get("entry_ts_ms"))
+                    else:
+                        t_open = str(t.get("entry_time") or "")
+                    side_raw = str(t.get("side") or t.get("direction") or "").upper()
+                    side_norm = "BUY" if side_raw in ("BUY", "LONG") else "SELL"
+                    res_raw = str(t.get("result") or t.get("outcome") or "").upper()
+                    if res_raw not in ("WIN", "LOSS", "EVEN"):
+                        if t.get("is_win") is True or pnl > 0:
+                            res_raw = "WIN"
+                        elif t.get("is_win") is False or pnl < 0:
+                            res_raw = "LOSS"
+                        else:
+                            res_raw = "EVEN"
+                    _add_trade({
+                        "trade_id": t.get("trade_id") or t.get("position_id"),
+                        "bot_id": bid,
+                        "bot_label": label_map.get(bid, bid.upper()),
+                        "execution_mode": "PAPER",
+                        "symbol": t.get("symbol"),
+                        "side": side_norm,
+                        "direction": "LONG" if side_norm == "BUY" else "SHORT",
+                        "entry_price": float(ep),
+                        "exit_price": float(xp),
+                        "quantity": float(qty),
+                        "notional_usd": float(notional),
+                        "gross_pnl_usd": float(gross.quantize(Decimal("0.000001"))),
+                        "fee_usd": float(fees.quantize(Decimal("0.000001"))),
+                        "slippage_usd": float(slip.quantize(Decimal("0.000001"))),
+                        "realized_pnl_usd": float(pnl.quantize(Decimal("0.000001"))),
+                        "return_pct": float(ret_pct.quantize(Decimal("0.0001"))),
+                        "result": res_raw,
+                        "outcome": res_raw,
+                        "reason": t.get("reason") or t.get("exit_reason") or t.get("setup_type") or "--",
+                        "exit_reason": t.get("exit_reason") or t.get("reason") or t.get("setup_type") or "--",
+                        "entry_time": t_open,
+                        "close_time": t_close,
+                        "timestamp_ms": ts_ms,
+                        "apha_processed": 0,
+                        "_pnl_dec": pnl,
+                    })
+
+        # Sort newest-first across all sources
+        consolidated.sort(key=lambda x: int(x.get("timestamp_ms") or 0), reverse=True)
+
+        # Compute summary across all bots in the selected mode, and filtered rows for the table
         bot_counts: Dict[str, int] = {}
-        live_cnt = paper_cnt = wins = losses = 0
-        net_sum = 0.0
-        for r in all_rows:
-            bid = str(r.get("bot_id") or "UNKNOWN")
+        for item in consolidated:
+            bid = str(item.get("bot_id") or "UNKNOWN")
             bot_counts[bid] = bot_counts.get(bid, 0) + 1
-            if str(r.get("mode")).upper() == "LIVE":
+
+        filtered = [
+            item for item in consolidated
+            if (not bot_filter or str(item.get("bot_id") or "") == bot_filter)
+        ]
+
+        live_cnt = paper_cnt = wins = losses = 0
+        net_sum = Decimal("0")
+        for item in filtered:
+            if str(item.get("execution_mode")).upper() == "LIVE":
                 live_cnt += 1
             else:
                 paper_cnt += 1
-            if r.get("outcome") in ("WIN", "LOSS"):
-                net_sum += float(r.get("net_pnl") or 0.0)
-                if r.get("outcome") == "WIN":
+            if item.get("outcome") in ("WIN", "LOSS"):
+                net_sum += item.get("_pnl_dec", Decimal("0"))
+                if item.get("outcome") == "WIN":
                     wins += 1
                 else:
                     losses += 1
@@ -5623,14 +6086,24 @@ def api_trades_consolidated():
             {"bot_id": bid, "bot_label": label_map.get(bid, bid.upper()), "total_trades": cnt}
             for bid, cnt in sorted(bot_counts.items(), key=lambda x: -x[1])
         ]
+
+        trades_out = []
+        for item in filtered[:limit]:
+            clean = {k: v for k, v in item.items() if k != "_pnl_dec"}
+            trades_out.append(clean)
+
         return jsonify({
             "success": True,
-            "source": "unified_trade_ledger.db",
+            "source": "unified_trade_ledger.db + per_bot_paper_ledgers",
             "count": len(trades_out),
+            "total_matching": len(filtered),
             "summary": {
+                "total_trades": len(filtered),
+                "wins": wins,
+                "losses": losses,
                 "live_count": live_cnt,
                 "paper_count": paper_cnt,
-                "net_pnl_usd": round(net_sum, 2),
+                "net_pnl_usd": float(net_sum.quantize(Decimal("0.01"))),
                 "win_rate_pct": round((wins / wl * 100.0), 1) if wl else 0.0,
                 "available_bots": available_bots,
             },

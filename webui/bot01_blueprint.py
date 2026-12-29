@@ -53,6 +53,7 @@ DEFAULT_STATE_PATH = os.path.join("data", "bot01_lightning_v2", "bot_state.json"
 
 DEFAULT_KNOBS: Dict[str, Any] = {
     "min_rs_4h_pct": "3.0",
+    "max_rs_4h_pct": "6.5",
     "min_vol_ratio": "1.30",
     "min_taker_imbalance": "0.05",
     "sl_atr_mult": "2.00",
@@ -127,6 +128,13 @@ class Bot01LightningV2Runner:
         self.state_path = state_path
         self._lock = threading.RLock()
         self._friction_cfg = ExecutionFrictionConfig(stress_multiplier=Decimal("1.0"))
+        self._unified_ledger_writer: Any = None
+        self._symbol_coordinator: Any = None
+        try:
+            from webui.core_base_blueprint import _SHARED_COORDINATOR
+            self._symbol_coordinator = _SHARED_COORDINATOR
+        except Exception:
+            self._symbol_coordinator = None
 
         self.auto_trade: bool = True  # 24/7 PC Paper Sandbox enabled by default
         self.paper_equity_usd: Decimal = Decimal("200.00")
@@ -245,9 +253,18 @@ class Bot01LightningV2Runner:
                     opp = float(row.get("opportunity_score", 0) or 0)
                 except Exception:
                     opp = 0.0
-                slot_map[sym] = {"cell_micro": cell, "stage": stage, "opportunity_score": opp}
+                tox_obj = row.get("toxicity") if isinstance(row.get("toxicity"), dict) else {}
+                tox_verdict = str(tox_obj.get("verdict") or row.get("toxicity_verdict") or "CLEAN").upper()
+                bleeder_q = bool(row.get("bleeder_quarantined") or row.get("quarantined") or (stage == "COOLDOWN_BENCH"))
+                slot_map[sym] = {
+                    "cell_micro": cell,
+                    "stage": stage,
+                    "opportunity_score": opp,
+                    "toxicity_verdict": tox_verdict,
+                    "bleeder_quarantined": bleeder_q,
+                }
                 counts["total_slots"] += 1
-                if cell == "CELL_C_TOXIC_CHOP":
+                if cell == "CELL_C_TOXIC_CHOP" or tox_verdict == "HARD_BLOCK" or bleeder_q:
                     counts["chop_shielded"] += 1
                 else:
                     counts["non_chop"] += 1
@@ -261,6 +278,8 @@ class Bot01LightningV2Runner:
                 if sym != "BTCUSDT"
                 and sym not in LIVE_EXCLUDED_SYMBOLS
                 and info["cell_micro"] != "CELL_C_TOXIC_CHOP"
+                and info.get("toxicity_verdict") != "HARD_BLOCK"
+                and not info.get("bleeder_quarantined", False)
             ],
             key=lambda x: x[0],
             reverse=True,
@@ -287,9 +306,11 @@ class Bot01LightningV2Runner:
         micro_data: Any = None,
     ) -> Dict[str, Any]:
         sym = symbol.upper()
-        dw_info = slot_map.get(sym, {"cell_micro": "UNTRACKED", "stage": "FALLBACK", "opportunity_score": 0.0})
+        dw_info = slot_map.get(sym, {"cell_micro": "UNTRACKED", "stage": "FALLBACK", "opportunity_score": 0.0, "toxicity_verdict": "CLEAN", "bleeder_quarantined": False})
         cell_micro = dw_info["cell_micro"]
-        darwin_ok = cell_micro != "CELL_C_TOXIC_CHOP"
+        tox_verdict = str(dw_info.get("toxicity_verdict", "CLEAN")).upper()
+        bleeder_q = bool(dw_info.get("bleeder_quarantined", False))
+        darwin_ok = (cell_micro != "CELL_C_TOXIC_CHOP") and (tox_verdict != "HARD_BLOCK") and (not bleeder_q)
 
         now_ts = int(now_utc.timestamp())
         cd_entry = self.cooldowns.get(sym)
@@ -297,6 +318,7 @@ class Bot01LightningV2Runner:
         cd_rem = max(0, int(cd_entry.get("expires_ts", 0)) - now_ts) if in_cooldown else 0
 
         min_rs = _d(self.knobs.get("min_rs_4h_pct", "3.0"), "3.0")
+        max_rs = _d(self.knobs.get("max_rs_4h_pct", "6.5"), "6.5")
         min_vr = _d(self.knobs.get("min_vol_ratio", "1.30"), "1.30")
         min_ti = _d(self.knobs.get("min_taker_imbalance", "0.05"), "0.05")
         sl_mult = _d(self.knobs.get("sl_atr_mult", "2.00"), "2.00")
@@ -398,17 +420,17 @@ class Bot01LightningV2Runner:
         btc_bull = btc_now > btc_ema50
         ema_trend = "BULL" if (alt_bull and btc_bull) else ("BEAR" if ((not alt_bull) and (not btc_bull)) else "DIVERGED")
 
-        # Determine directional bias & evaluate all 8 institutional gates cleanly
+        # Determine directional bias & evaluate all 8 institutional gates cleanly (with upper RS blow-off cap!)
         if rs_4h >= ZERO:
             proposed_side = "BUY"
-            rs_ok = rs_4h >= min_rs
+            rs_ok = (min_rs <= rs_4h <= max_rs)
             ema_ok = alt_bull and btc_bull
             donchian_ok = c_now > hi16
             taker_ok = taker_imb >= min_ti
             knife_ok = (ret_24h > Decimal("-10.0")) and (abs(ret_24h) <= Decimal("35.0"))
         else:
             proposed_side = "SELL"
-            rs_ok = rs_4h <= -min_rs
+            rs_ok = (-max_rs <= rs_4h <= -min_rs)
             ema_ok = (not alt_bull) and (not btc_bull)
             donchian_ok = c_now < lo16
             taker_ok = taker_imb <= -min_ti
@@ -474,8 +496,8 @@ class Bot01LightningV2Runner:
         )
 
         gates = {
-            "DARWIN_CELL": {"pass": darwin_ok, "detail": cell_micro},
-            "RS_4H_BTC": {"pass": rs_ok, "detail": f"{float(rs_4h):+.2f}% (min ±{float(min_rs):.1f}%)"},
+            "DARWIN_CELL": {"pass": darwin_ok, "detail": f"{cell_micro}" + (f"/{tox_verdict}" if tox_verdict != "CLEAN" else "") + ("/BLEEDER" if bleeder_q else "")},
+            "RS_4H_BTC": {"pass": rs_ok, "detail": f"{float(rs_4h):+.2f}% ({float(min_rs):.1f}–{float(max_rs):.1f}%)"},
             "EMA50_TREND": {"pass": ema_ok, "detail": ema_trend},
             "DONCHIAN_4H": {"pass": donchian_ok, "detail": donchian_break},
             "VOL_SURGE": {"pass": vol_ok, "detail": f"{float(vol_ratio):.2f}x (min {float(min_vr):.2f}x)"},
@@ -488,11 +510,11 @@ class Bot01LightningV2Runner:
         if in_cooldown:
             veto_reasons.append(f"COOLDOWN({cd_rem}s)")
         if not darwin_ok:
-            veto_reasons.append("DARWIN_TOXIC_CHOP")
+            veto_reasons.append("DARWIN_TOXIC_OR_BLEEDER" if (tox_verdict == "HARD_BLOCK" or bleeder_q) else "DARWIN_TOXIC_CHOP")
         if not liq_ok:
             veto_reasons.append("LIQ_OR_SPREAD_CAP")
         if not rs_ok:
-            veto_reasons.append(f"RS_4H<{float(min_rs):.1f}%")
+            veto_reasons.append(f"RS_BLOWOFF>{float(max_rs):.1f}%" if abs(rs_4h) > max_rs else f"RS_4H<{float(min_rs):.1f}%")
         if not ema_ok:
             veto_reasons.append(f"EMA50_{ema_trend}")
         if not donchian_ok:
@@ -677,13 +699,76 @@ class Bot01LightningV2Runner:
         }
         self.closed_trades.append(record)
 
-        # Asymmetric Cooldown (Lesson #50): 15m after TP/win, 30m after SL/loss
-        cd_sec = 900 if pnl.net_pnl_usd > ZERO else 1800
+        # Asymmetric Cooldown (Lesson #50 + 60m Post-Ratchet Momentum Reset)
+        if "RATCHET" in reason.upper():
+            cd_sec = 3600
+        elif pnl.net_pnl_usd > ZERO:
+            cd_sec = 900
+        else:
+            cd_sec = 1800
         self.cooldowns[symbol] = {
             "expires_ts": int(now_utc.timestamp()) + cd_sec,
             "duration_sec": cd_sec,
             "reason": reason,
         }
+        # Release FleetSymbolCoordinator lease
+        if self._symbol_coordinator is not None:
+            try:
+                self._symbol_coordinator.release("PAPER", symbol, "BOT-01")
+            except Exception:
+                pass
+        # Emit to UnifiedLedgerWriter (APHA SQLite WAL)
+        try:
+            from ledger.writer import UnifiedLedgerWriter
+            if self._unified_ledger_writer is None:
+                self._unified_ledger_writer = UnifiedLedgerWriter(start_async_worker=True)
+            ts_open = datetime.datetime.fromtimestamp(int(pos["entry_ts_ms"]) / 1000.0, tz=datetime.timezone.utc).isoformat()
+            ts_close = datetime.datetime.fromtimestamp(now_ms / 1000.0, tz=datetime.timezone.utc).isoformat()
+            qty_est = (notl / ep) if ep > ZERO else ZERO
+            self._unified_ledger_writer.enqueue_trade({
+                "trade_id": pos["position_id"],
+                "timestamp_open": ts_open,
+                "timestamp_close": ts_close,
+                "bot_id": "BOT-01",
+                "mode": "PAPER",
+                "strategy_tag": "RS_MOMENTUM_V2",
+                "symbol": symbol,
+                "side": "LONG" if pos["side"] == "BUY" else "SHORT",
+                "entry_price": ep,
+                "exit_price": exit_price,
+                "position_size": qty_est,
+                "fees_paid": pnl.friction_usd,
+                "slippage_bps": Decimal("5.0"),
+                "net_pnl": pnl.net_pnl_usd,
+                "exit_reason": reason,
+            })
+        except Exception as led_err:
+            logger.debug("BOT-01 V2 unified ledger emit skipped: %s", led_err)
+        # Seal closed trade in AlphaExperienceRecorder (BOT-13 18D Meta-Brain)
+        if self.experience_recorder is not None:
+            try:
+                from src.quant.alpha.schemas import TradeProvenance
+                self.experience_recorder.seal_closed_trade(
+                    trade_key=pos["position_id"],
+                    bot_id="APEX_SCALPER",
+                    symbol=symbol,
+                    side=pos["side"],
+                    provenance=TradeProvenance.REALISTIC_PAPER,
+                    strategy_archetype="TREND",
+                    entry_price=ep,
+                    exit_price=exit_price,
+                    stop_loss=_d(pos["stop_loss"]),
+                    take_profit=_d(pos["take_profit"]),
+                    notional_usd=notl,
+                    expected_slippage_pct=Decimal("0.0005"),
+                    realized_slippage_pct=Decimal("0.0005"),
+                    fee_pct=max(Decimal("0.0004"), pnl.total_fee_pct),
+                    net_return_pct=pnl.net_return_pct,
+                    entry_ts_ms=int(pos["entry_ts_ms"]),
+                    exit_ts_ms=now_ms,
+                )
+            except Exception as exp_err:
+                logger.debug("BOT-01 V2 alpha experience seal skipped: %s", exp_err)
         self._save_state()
         return record
 
@@ -696,6 +781,15 @@ class Bot01LightningV2Runner:
             return False, f"Max concurrent BOT-01 slots ({max_slots}) occupied.", None
 
         side = row.get("signal_side") if row.get("signal_side") in ("BUY", "SELL") else row.get("proposed_side", "BUY")
+        # Fleet-Wide Anti-Cannibalization Lease (Core Base SymbolCoordinator)
+        if self._symbol_coordinator is not None:
+            try:
+                coord_side = "LONG" if side == "BUY" else "SHORT"
+                ok_lease, lease_reason = self._symbol_coordinator.acquire("PAPER", sym, "BOT-01", coord_side)
+                if not ok_lease:
+                    return False, f"FleetSymbolCoordinator blocked {sym}: {lease_reason}", None
+            except Exception:
+                pass
         notl = _d(self.knobs.get("paper_notional_usd", "50.00"), "50.00")
         adv_d = max(_d(row.get("adv_24h_usd", "80000000")), Decimal("1000000"))
         raw_ep = _d(row.get("entry_price") or row.get("mark_price"))
@@ -733,6 +827,58 @@ class Bot01LightningV2Runner:
             "max_hold_hours": int(self.knobs.get("max_hold_hours", 8)),
         }
         self.open_positions[sym] = pos
+        # 1. Capture 18D entry state for BOT-13 ALPHA Meta-Brain
+        if self.experience_recorder is not None:
+            try:
+                self.experience_recorder.capture_entry_state(
+                    trade_key=pos["position_id"],
+                    bot_id="APEX_SCALPER",
+                    symbol=sym,
+                    side=side,
+                    entry_ts_ms=pos["entry_ts_ms"],
+                )
+            except Exception:
+                pass
+        # 2. Fire real-time email/signal alert (fixed TP/SL keys!)
+        try:
+            from src.quant.trade_signal_notifier import trade_signal_notifier
+            trade_signal_notifier.notify_trade_signal_async(
+                bot_name="BOT-01",
+                symbol=sym,
+                side=side,
+                entry_price=fill_p,
+                take_profit=tp_p,
+                stop_loss=sl_p,
+                probability=round(float(row.get("score", 0.5)) * 100.0, 1),
+                rationale=f"BOT-01 Lightning V2 breakout entry (RS 4H: {row.get('rs_4h_pct', 0)}%) - Live trade opportunity",
+            )
+        except Exception:
+            pass
+        # 3. Emit signed TradeIntent to AWS Headless Executioner v1.0 (SHADOW/MICRO/LIVE gated on AWS)
+        try:
+            from src.quant.aws_executioner import sign_intent_payload
+            from src.quant.aws_telemetry_bridge import aws_bridge
+            if aws_bridge and aws_bridge.is_connected() and os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper() != "AWS":
+                intent_payload = {
+                    "intent_id": pos["position_id"],
+                    "bot_id": "BOT-01",
+                    "symbol": sym,
+                    "side": "LONG" if side == "BUY" else "SHORT",
+                    "entry_price": str(fill_p),
+                    "stop_loss": str(sl_p),
+                    "take_profit": str(tp_p),
+                    "notional_usd": str(notl),
+                    "leverage": int(pos["leverage"]),
+                    "strategy_tag": "RS_MOMENTUM_V2",
+                    "created_at_ms": pos["entry_ts_ms"],
+                    "expires_at_ms": pos["entry_ts_ms"] + 60_000,
+                }
+                exec_secret = os.getenv("KRONOS_EXECUTIONER_SECRET", "").strip()
+                if exec_secret:
+                    intent_payload["signature"] = sign_intent_payload(intent_payload, exec_secret)
+                aws_bridge.post_remote_json("/api/executioner/intent", intent_payload, timeout=5.0)
+        except Exception:
+            pass
         self._save_state()
         return True, f"Opened BOT-01 V2 PAPER {side} on {sym} @ ${float(fill_p):.4f}", pos
 

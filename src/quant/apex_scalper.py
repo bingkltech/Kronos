@@ -515,6 +515,7 @@ class ApexScalperEngine:
         symbol_cfg: Optional[FuturesSymbolConfig] = None,
         adv_24h_usd: Optional[Decimal] = None,
         min_rs_4h_pct: Decimal = Decimal("3.0"),
+        max_rs_4h_pct: Decimal = Decimal("6.5"),
         min_vol_ratio: Decimal = Decimal("1.30"),
         min_taker_imbalance: Decimal = Decimal("0.05"),
         max_spread_bps: Decimal = Decimal("2.50"),
@@ -645,9 +646,9 @@ class ApexScalperEngine:
         path_sum = sum((abs(closed[i]["close"] - closed[i - 1]["close"]) for i in range(len(closed) - 16, len(closed))), Decimal("0"))
         er16 = (net_move / path_sum) if path_sum > Decimal("0") else Decimal("0")
 
-        # 8. Signal Conditions
+        # 8. Signal Conditions (with upper RS blow-off exhaustion ceiling <= max_rs_4h_pct)
         is_long = (
-            rs_4h_pct >= min_rs_4h_pct
+            min_rs_4h_pct <= rs_4h_pct <= max_rs_4h_pct
             and c_now > ema50
             and btc_now > btc_ema50
             and c_now > prior_16_high
@@ -655,7 +656,7 @@ class ApexScalperEngine:
             and ret_24h_pct > Decimal("-10.0")  # Lesson #43 Falling Knife Guard
         )
         is_short = (
-            rs_4h_pct <= -min_rs_4h_pct
+            -max_rs_4h_pct <= rs_4h_pct <= -min_rs_4h_pct
             and c_now < ema50
             and btc_now < btc_ema50
             and c_now < prior_16_low
@@ -1222,9 +1223,16 @@ class ApexScalperEngine:
             except Exception:
                 pass
 
-        # Asymmetric Post-Exit Quarantine (Lesson #50): 15m after TP/win, 30m after SL/loss
+        # Asymmetric Post-Exit Quarantine (Lesson #50 + Post-Ratchet Momentum Reset):
+        # 60m after RATCHET_STOP_HIT (prevents chasing broken trend), 30m after SL/loss, 15m after TP
+        is_ratchet_exit = "RATCHET" in close_reason.upper()
         is_loss_exit = (telemetry.net_pnl_usd <= Decimal("0")) or ("STOP_LOSS" in close_reason.upper())
-        cd_duration = max(1800, self.cooldown_seconds * 2) if (self.cooldown_seconds > 0 and is_loss_exit) else self.cooldown_seconds
+        if self.cooldown_seconds > 0 and is_ratchet_exit:
+            cd_duration = max(3600, self.cooldown_seconds * 4)
+        elif self.cooldown_seconds > 0 and is_loss_exit:
+            cd_duration = max(1800, self.cooldown_seconds * 2)
+        else:
+            cd_duration = self.cooldown_seconds
         self.register_symbol_cooldown(
             symbol=pos.symbol,
             current_time_utc=current_time_utc,
