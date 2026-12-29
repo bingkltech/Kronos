@@ -338,14 +338,19 @@
     }
 
     const FLEET_VIEW_CONFIG = {
-        'view-bot02': { botId: 'BOT-02', stateUrl: '/api/bot02/state', leverage: 3, selectFn: 'selectBot02Symbol' },
-        'view-bot03': { botId: 'BOT-03', stateUrl: '/api/bot03/state', leverage: 3, selectFn: 'selectBot03Symbol' },
-        'view-bot04': { botId: 'BOT-04', stateUrl: '/api/bot04/state', leverage: 2, selectFn: 'selectBot04Symbol' },
-        'view-hvn':   { botId: 'BOT-07', stateUrl: '/api/hvn-absorption/status', leverage: 3 },
-        'view-bot':   { botId: 'BOT-08', stateUrl: '/api/kronos-bot/state', leverage: 3 },
-        'view-bot09': { botId: 'BOT-09', stateUrl: '/api/bot09/state', leverage: 3, selectFn: 'selectBot09Symbol' },
-        'view-bot10': { botId: 'BOT-10', stateUrl: '/api/bot10/state', leverage: 3, selectFn: 'selectBot10Symbol' },
-        'view-bot11': { botId: 'BOT-11', stateUrl: '/api/bot11/state', leverage: 3 },
+        'view-bot02':      { botId: 'BOT-02', stateUrl: '/api/bot02/state', leverage: 3, selectFn: 'selectBot02Symbol' },
+        'view-bot03':      { botId: 'BOT-03', stateUrl: '/api/bot03/state', leverage: 3, selectFn: 'selectBot03Symbol' },
+        'view-bot04':      { botId: 'BOT-04', stateUrl: '/api/bot04/state', leverage: 2, selectFn: 'selectBot04Symbol' },
+        'view-hvn':        { botId: 'BOT-07', stateUrl: '/api/hvn-absorption/status', leverage: 3 },
+        'view-bot':        { botId: 'BOT-08', stateUrl: '/api/kronos-bot/state', leverage: 3, selectFn: 'selectPureKronosSymbol' },
+        'view-bot09':      { botId: 'BOT-09', stateUrl: '/api/bot09/state', leverage: 3, selectFn: 'selectBot09Symbol' },
+        'view-bot10':      { botId: 'BOT-10', stateUrl: '/api/bot10/state', leverage: 3, selectFn: 'selectBot10Symbol' },
+        'view-bot11':      { botId: 'BOT-11', stateUrl: '/api/bot11/state', leverage: 3 },
+        'view-tiger':      { botId: 'BOT-02', stateUrl: '/api/bot02/state', leverage: 3 },
+        'view-scalper':    { botId: 'BOT-01', stateUrl: '/api/bot01/state', leverage: 3 },
+        'view-forecaster': { botId: 'BOT-08', stateUrl: '/api/kronos-bot/state', leverage: 3 },
+        'view-live':       { botId: 'LIVE',   stateUrl: '/api/kronos-bot/state', leverage: 3 },
+        'view-dashboard':  { botId: 'FLEET',  stateUrl: '/api/kronos-bot/state', leverage: 3 },
     };
 
     const _fleetStateCache = {};
@@ -369,14 +374,14 @@
 
     function _findSelectedSymbolInView(viewEl, rawTarget) {
         const target = (rawTarget && rawTarget.nodeType === 1) ? rawTarget : (rawTarget && rawTarget.parentElement);
-        // 1. Direct clicked row/card/chip (including .b10-wl-row used by BOT-02/03/04/09/10)
-        const row = target && target.closest ? target.closest('.b10-wl-row, tr, [data-symbol], [data-sym], [onclick*="USDT"], .watchlist-row, .scanner-row, .symbol-card, .asset-card, .kb-row') : null;
+        // 1. Direct clicked row/card/chip (including .b10-wl-row and .kb-wl-row used by BOT-02..10)
+        const row = target && target.closest ? target.closest('.b10-wl-row, .kb-wl-row, tr, [data-symbol], [data-sym], [onclick*="USDT"], .watchlist-row, .scanner-row, .symbol-card, .asset-card, .kb-row') : null;
         let sym = _extractSymbolFromNode(row);
         if (sym) return { sym, row };
 
         // 2. Currently selected/active row or symbol selector in the view
         const selectors = [
-            '.b10-wl-row.active', 'tr.active', 'tr.selected', '.watchlist-row.active', '.scanner-row.active',
+            '.b10-wl-row.active', '.kb-wl-row.active', 'tr.active', 'tr.selected', '.watchlist-row.active', '.scanner-row.active',
             '[data-symbol].active', '[data-sym].active', '[onclick*="USDT"].active',
             'select[id*="symbol"]', 'select[id*="sym"]',
             '[id*="chart-sym"]', '[id*="selected-sym"]', '[id*="active-sym"]',
