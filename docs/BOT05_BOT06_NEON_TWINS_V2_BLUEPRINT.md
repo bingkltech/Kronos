@@ -38,3 +38,11 @@
 - **Zero-Float Accounting (`AGENTS.md` #1):** Strict `decimal.Decimal` across sizing, fees, slippage, funding, and ledger writes.
 - **AWS Live Exclusivity (`AGENTS.md` #8):** `webui/bot5_bot6_blueprint.py` runs strictly fail-closed `PAPER` on PC; AWS live execution remains gated inside `scripts/headless_worker.py`.
 - **Falsification Suite (`22/22` passed):** `python -m pytest tests/test_bot5_bot6_v2_reassessment.py tests/test_bot5_bot6_twins.py tests/test_paper_fleet.py tests/test_neon_paper_daemon.py tests/test_smoke.py -q --tb=short`.
+
+
+## 7. V2.1 Operational Upgrades (Top-30 4h Roster, Persistent 512h Cache & Unified UX)
+- **4-Hour Pinned Top-30 Darwin Focus Roster (`data/bot56_focus_roster.json`):** Pins the top 30 healthiest non-chop Darwin perpetuals for 4 hours (`FOCUS_ROSTER_TTL_MS = 4h`) to prevent universe thrashing. Any pinned symbol that turns toxic (`CELL_C_TOXIC_CHOP`, `HARD_BLOCK`, `bleeder_quarantined`, `COOLDOWN_BENCH`, or adaptive-blocked) is immediately evicted and backfilled from the next highest-ranked Darwin candidate.
+- **Persistent 512h Kline History & Parallel Fetch (`data/bot56_klines_history/`):** Preserves up to 512 hours (~21 days) of 1h klines per symbol in RAM + disk without deleting historical bars. Uses `ThreadPoolExecutor(max_workers=8)` for cold starts and 5-minute 12-bar delta tail merges (`~6 weight/min` = `0.25%` of Binance's `2,400 weight/min` limit; `~2.5 MB` total disk).
+- **BOT-01 Blueprint Layout & Auto-Scan:** Darwin Assets table on the **left** (`0.95fr`), BIG drag-resizable `KronosBaseChart` + synced Wilder ADX sub-chart stacked on the **right** (`1.85fr`). Manual Scan buttons removed in favor of automatic load-on-open (`MutationObserver`) + 30-second live refresh.
+- **1-Click AWS Live Dispatch & View Persistence:** Right-clicking any Darwin asset row or chart opens `KronosAwsQuickTrade` prefilled with exact bot parameters (`POST /api/aws/dispatch-live-order`). `app_router.js` persists the active view in `localStorage` + URL hash so `Ctrl+Shift+R` / `F5` stays on the current page.
+- **Latest Verification (`32/32` passed):** `python -m pytest tests/test_smoke.py tests/test_bot5_bot6_twins.py tests/test_bot5_bot6_v2_reassessment.py tests/test_core_base_falsification.py -q --tb=short`.
