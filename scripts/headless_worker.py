@@ -979,10 +979,17 @@ def execute_neon_cycle():
             max_duration_hours=int(bot5_cfg.get("max_hold_hours", 10))
         )
 
-        # 1. Fetch live 1h klines for Tier-1 Core Universe
+        # 1. Resolve Darwin Arena Non-Chop Universe + Adaptive Live-Trade Memory (Lesson #52)
+        from src.quant.neon_twin_base import compute_adaptive_symbol_memory, resolve_darwin_neon_universe
+        adaptive_mem = compute_adaptive_symbol_memory()
+        darwin_universe, _, _ = resolve_darwin_neon_universe(
+            adaptive_memory=adaptive_mem,
+            max_symbols=12,
+            allow_quarantined=bool(bot5_cfg.get("allow_quarantined_symbols", False)),
+        )
         live_candles: Dict[str, List[Dict[str, Any]]] = {}
         live_tickers: Dict[str, Any] = {}
-        for sym in NEON_CORE_UNIVERSE:
+        for sym in darwin_universe:
             try:
                 klines = quant_bot.index_engine.fetch_recent_klines(sym, interval="1h", limit=120)
                 if klines and len(klines) >= 35:

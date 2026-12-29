@@ -6512,6 +6512,7 @@ if __name__ == '__main__':
             _start_bot_watchdog("BOT-02", bot02_tiger_runner)
             _start_bot_watchdog("BOT-03", bot03_macro_runner)
             _start_bot_watchdog("BOT-04", bot04_storm_runner)
+            _start_bot_watchdog("BOT-05/06", bot5_bot6_controller)
             _start_bot_watchdog("BOT-08", kronos_pure_bot_runner)
             _start_bot_watchdog("BOT-09", bot09_sigma_runner)
             _start_bot_watchdog("BOT-10", bot10_whale_runner)

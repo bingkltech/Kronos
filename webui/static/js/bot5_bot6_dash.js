@@ -26,6 +26,168 @@
   }
 
   // ==========================================================================
+  // UNIFIED KRONOS BASE CHART + SYNCED SUB-CHART + 1-CLICK AWS QUICK TRADE
+  // ==========================================================================
+  const baseChartRegistry = new Map();
+
+  function openTwinAwsContextMenu(ev, botId, sym, snapshot) {
+    if (!window.KronosAwsQuickTrade) return;
+    const targetSym = String(sym || 'BTCUSDT').toUpperCase();
+    const evals = (snapshot && snapshot.scanner && snapshot.scanner.evaluations) || [];
+    const row = evals.find((r) => r.symbol === targetSym) || {};
+    const tk = row.ticket || {};
+    const isBot6 = botId === 'BOT-06';
+    window.KronosAwsQuickTrade.openMenu(ev, {
+      symbol: targetSym,
+      bot_id: botId,
+      side: tk.side || (row.direction === 'SHORT' ? 'SELL' : 'BUY'),
+      entry_price: Number(tk.entry_price || row.passive_limit_price || row.mark_price || 0),
+      mark_price: Number(row.mark_price || 0),
+      stop_loss: Number(tk.stop_loss || 0),
+      take_profit: Number(tk.take_profit || 0),
+      leverage: Number((snapshot && snapshot.config && snapshot.config.max_leverage) || (isBot6 ? 3 : 3.5)),
+      verdict: row.approved ? 'GO' : (row.veto_reason || 'WAIT'),
+      onInspect: (s) => (isBot6 ? window.selectBot6Symbol(s) : window.selectBot5Symbol(s)),
+      onPaperOrder: (s) => (isBot6 ? window.dispatchBot6OrderUI(s, !row.approved) : window.dispatchBot5OrderUI(s, !row.approved)),
+    });
+  }
+
+  function renderUnifiedKronosTwinChart(containerId, subContainerId, chartPayload, opts) {
+    const container = document.getElementById(containerId);
+    const subContainer = document.getElementById(subContainerId);
+    if (!container) return;
+    if (!window.KronosBaseChart) {
+      renderLightweightCandleChart(containerId, chartPayload, opts);
+      renderStrategyGateSubchart(subContainerId, (chartPayload && chartPayload.overlay) || chartPayload, opts && opts.mode);
+      return;
+    }
+
+    const overlay = (chartPayload && chartPayload.overlay) || chartPayload || {};
+    const candles = Array.isArray(overlay.candles) ? overlay.candles : [];
+    const activePos = chartPayload && chartPayload.active_position;
+    const ev = chartPayload && chartPayload.evaluation;
+    const ticket = (ev && ev.ticket) || null;
+    const bracketSrc = activePos || ticket;
+    const mode = (opts && opts.mode) || 'bot5';
+    const botId = mode === 'bot6' ? 'BOT-06' : 'BOT-05';
+
+    let rec = baseChartRegistry.get(containerId);
+    if (!rec) {
+      container.innerHTML = `<canvas id="${containerId}-canvas" style="display:block;width:100%;height:100%;"></canvas>`;
+      const mainCanvas = document.getElementById(`${containerId}-canvas`);
+      const mainChart = window.KronosBaseChart.create(mainCanvas, {
+        height: Math.max(260, container.clientHeight || 350),
+        showPoc: false,
+        showVolume: true,
+        showBracket: true,
+        onContextMenu: (e) => {
+          const snap = mode === 'bot6' ? b6.snapshot : b5.snapshot;
+          const sym = mode === 'bot6' ? b6.symbol : b5.symbol;
+          openTwinAwsContextMenu(e, botId, sym, snap);
+        },
+      });
+      let subChart = null;
+      if (subContainer) {
+        subContainer.innerHTML = `<canvas id="${subContainerId}-canvas" style="display:block;width:100%;height:100%;"></canvas>`;
+        const subCanvas = document.getElementById(`${subContainerId}-canvas`);
+        subChart = window.KronosBaseChart.createSubChart(subCanvas, {
+          height: Math.max(106, subContainer.clientHeight || 118),
+          mainChart,
+        });
+      }
+      rec = { mainChart, subChart };
+      baseChartRegistry.set(containerId, rec);
+    }
+
+    const chartOverlays = [];
+    if (mode === 'bot6' && Array.isArray(overlay.maker_pocket_high) && Array.isArray(overlay.maker_pocket_low)) {
+      chartOverlays.push({
+        type: 'band',
+        upper: overlay.maker_pocket_high.map((p) => Number(p.value)),
+        lower: overlay.maker_pocket_low.map((p) => Number(p.value)),
+        fillColor: 'rgba(45, 212, 191, 0.08)',
+        strokeColor: 'rgba(45, 212, 191, 0.65)',
+        dashed: true,
+      });
+    }
+    if (Array.isArray(overlay.ema_9) && overlay.ema_9.length) {
+      chartOverlays.push({ type: 'line', values: overlay.ema_9.map((p) => Number(p.value)), color: '#38bdf8', width: 1.2 });
+    }
+    if (Array.isArray(overlay.ema_21) && overlay.ema_21.length) {
+      chartOverlays.push({ type: 'line', values: overlay.ema_21.map((p) => Number(p.value)), color: '#a855f7', width: 1.8 });
+    }
+    if (Array.isArray(overlay.ema_55) && overlay.ema_55.length) {
+      chartOverlays.push({ type: 'line', values: overlay.ema_55.map((p) => Number(p.value)), color: '#f59e0b', width: 1.2 });
+    }
+    if (Array.isArray(overlay.vwap_24h) && overlay.vwap_24h.length) {
+      chartOverlays.push({ type: 'line', values: overlay.vwap_24h.map((p) => Number(p.value)), color: '#94a3b8', width: 1.0 });
+    }
+
+    const bracket = bracketSrc ? {
+      side: bracketSrc.side || (bracketSrc.direction === 'SHORT' ? 'SELL' : 'BUY'),
+      entry: Number(bracketSrc.entry_price) || null,
+      sl: Number(bracketSrc.stop_loss) || null,
+      tp: Number(bracketSrc.take_profit) || null,
+      ratchet: Number(bracketSrc.be_lock_trigger || bracketSrc.trail_start_trigger) || null,
+      ratchetActive: Boolean(bracketSrc.be_locked || bracketSrc.trail_active),
+      active: Boolean(activePos || (ev && ev.approved)),
+    } : null;
+
+    rec.mainChart.setData({
+      candles: candles.map((c) => ({
+        time: Number(c.time),
+        open: Number(c.open),
+        high: Number(c.high),
+        low: Number(c.low),
+        close: Number(c.close),
+        volume: Number(c.volume || 0),
+      })),
+      live_mark_price: ev ? Number(ev.mark_price) : (candles.length ? Number(candles[candles.length - 1].close) : null),
+      overlays: chartOverlays,
+      bracket,
+    });
+
+    if (rec.subChart && Array.isArray(overlay.adx_14_series) && overlay.adx_14_series.length) {
+      const adxVals = overlay.adx_14_series.map((p) => Number(p.value));
+      rec.subChart.setData({
+        title: mode === 'bot6' ? 'Wilder ADX(14) [15–34 Maker Band]' : 'Wilder ADX(14) [22–55 Trend Band]',
+        series: [{ values: adxVals, color: mode === 'bot6' ? '#2dd4bf' : '#22d3ee', width: 1.8 }],
+        hlines: mode === 'bot6'
+          ? [{ value: 15, color: '#2dd4bf', label: '15' }, { value: 34, color: '#f43f5e', label: '34 Veto' }]
+          : [{ value: 22, color: '#22d3ee', label: '22' }, { value: 55, color: '#f59e0b', label: '55' }],
+      });
+    }
+  }
+
+  function renderUnifiedTwinScannerTable(tbodyId, rows, botId, onSelectSym, onOrderSym, snapshot) {
+    const tbody = document.getElementById(tbodyId);
+    if (!tbody) return;
+    const wrap = tbody.closest('.table-scroll-wrap') || tbody.parentElement;
+    if (window.KronosTable && wrap) {
+      const isBot6 = botId === 'BOT-06';
+      window.KronosTable.render(wrap, {
+        rows: rows || [],
+        defaultSort: { key: 'conviction_pct', dir: 'desc' },
+        emptyText: `No ${botId} Darwin candidates evaluated yet.`,
+        rowTitle: 'Left-click to inspect · Right-click for 1-Click AWS Live Order',
+        onRowClick: (r) => onSelectSym(r.symbol),
+        onRowContextMenu: (ev, r) => openTwinAwsContextMenu(ev, botId, r.symbol, snapshot),
+        columns: [
+          { key: 'symbol', label: 'Symbol', render: (r) => `<strong>${esc(r.symbol)}</strong><div class="text-muted" style="font-size:10px;">${esc(r.darwin_cell || 'DARWIN')} · ${esc(r.adaptive_risk_scale || '1')}x</div>` },
+          { key: 'mark_price', label: 'Mark', mono: true, sortValue: (r) => Number(r.mark_price || 0), render: (r) => fmtPrice(r.mark_price) },
+          ...(isBot6 ? [{ key: 'passive_limit_price', label: 'GTX Limit', mono: true, sortValue: (r) => Number(r.limit_discount_bps || 0), render: (r) => `<span class="text-cyan">${fmtPrice(r.passive_limit_price)} (-${esc(r.limit_discount_bps)}bps)</span>` }] : []),
+          { key: 'direction', label: 'Dir', render: (r) => `<span class="badge-regime ${r.direction === 'LONG' ? 'regime-bull' : r.direction === 'SHORT' ? 'regime-bear' : 'regime-chop'}">${esc(r.direction)}</span>` },
+          { key: 'adx_14', label: isBot6 ? 'ADX / RSI' : 'ADX / Ext', mono: true, sortValue: (r) => Number(r.adx_14 || 0), render: (r) => isBot6 ? `${esc(r.adx_14)} / ${esc(r.rsi_14)}` : `${esc(r.adx_14)} / ${esc(r.extension_atr)}x` },
+          { key: 'conviction_pct', label: 'Score', mono: true, sortValue: (r) => Number(r.conviction_pct || 0), render: (r) => `<strong>${r.conviction_pct}%</strong>` },
+          { key: 'veto_reason', label: 'Gate Status', render: (r) => `<span style="font-size:11px;">${esc(r.veto_reason || 'All 6 Gates Passed')}</span>` },
+          { key: 'action', label: 'Action', sortable: false, render: (r) => r.ticket ? `<button type="button" class="${r.approved ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="event.stopPropagation();${onOrderSym}('${esc(r.symbol)}', ${!r.approved})">${r.approved ? (isBot6 ? 'Post GTX' : 'Execute') : 'Stage'}</button>` : '--' },
+        ],
+      });
+      return;
+    }
+  }
+
+  // ==========================================================================
   // SHARED TRADINGVIEW LIGHTWEIGHT CHART RENDERER WITH BRACKET PRICE LINES
   // ==========================================================================
   const chartRegistry = new Map();
@@ -47,12 +209,15 @@
       return;
     }
 
-    // Dispose prior chart cleanly to refresh price lines cleanly
+    // Dispose prior chart & observer cleanly to refresh price lines
     const prev = chartRegistry.get(containerId);
-    if (prev && prev.chart) {
-      try {
-        prev.chart.remove();
-      } catch (_) {}
+    if (prev) {
+      if (prev.ro) {
+        try { prev.ro.disconnect(); } catch (_) {}
+      }
+      if (prev.chart) {
+        try { prev.chart.remove(); } catch (_) {}
+      }
       chartRegistry.delete(containerId);
     }
     container.innerHTML = '';
@@ -78,8 +243,22 @@
       crosshair: {
         mode: LWC.CrosshairMode ? LWC.CrosshairMode.Normal : 0,
       },
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: true,
+      },
+      handleScale: {
+        axisPressedMouseMove: { time: true, price: true },
+        axisDoubleClickReset: { time: true, price: true },
+        mouseWheel: true,
+        pinch: true,
+      },
       rightPriceScale: {
         borderColor: 'rgba(71, 85, 105, 0.5)',
+        autoScale: true,
+        scaleMargins: { top: 0.08, bottom: 0.08 },
       },
       timeScale: {
         borderColor: 'rgba(71, 85, 105, 0.5)',
@@ -152,6 +331,27 @@
         lastValueVisible: false,
       });
       vwap.setData(overlay.vwap_24h);
+    }
+
+    if (opts && opts.showMakerPocket && Array.isArray(overlay.maker_pocket_low) && overlay.maker_pocket_low.length) {
+      const pocketLo = chart.addLineSeries({
+        color: 'rgba(45, 212, 191, 0.72)',
+        lineWidth: 1,
+        lineStyle: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      pocketLo.setData(overlay.maker_pocket_low);
+    }
+    if (opts && opts.showMakerPocket && Array.isArray(overlay.maker_pocket_high) && overlay.maker_pocket_high.length) {
+      const pocketHi = chart.addLineSeries({
+        color: 'rgba(45, 212, 191, 0.45)',
+        lineWidth: 1,
+        lineStyle: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      pocketHi.setData(overlay.maker_pocket_high);
     }
 
     // Draw Active Position OR Staged Ticket Exact-Decimal Price Lines
@@ -227,7 +427,53 @@
     }
 
     chart.timeScale().fitContent();
-    chartRegistry.set(containerId, { chart, candleSeries });
+
+    // Dynamic vertical price zoom via Shift+Wheel or Wheel on right price axis + Double-click auto-fit
+    let vMargin = 0.08;
+    const onWheelVerticalZoom = (e) => {
+      const cRect = container.getBoundingClientRect();
+      const onRightAxis = (cRect.right - e.clientX) <= 76;
+      if (!e.shiftKey && !onRightAxis) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.deltaY > 0 ? 0.025 : -0.025;
+      vMargin = Math.max(0.01, Math.min(0.42, vMargin + delta));
+      chart.priceScale('right').applyOptions({
+        autoScale: true,
+        scaleMargins: { top: vMargin, bottom: vMargin },
+      });
+    };
+    const onDblClickReset = () => {
+      vMargin = 0.08;
+      chart.priceScale('right').applyOptions({
+        autoScale: true,
+        scaleMargins: { top: 0.08, bottom: 0.08 },
+      });
+      chart.timeScale().fitContent();
+    };
+    if (container._vZoomHandler) container.removeEventListener('wheel', container._vZoomHandler, { capture: true });
+    if (container._vResetHandler) container.removeEventListener('dblclick', container._vResetHandler);
+    container._vZoomHandler = onWheelVerticalZoom;
+    container._vResetHandler = onDblClickReset;
+    container.addEventListener('wheel', onWheelVerticalZoom, { passive: false, capture: true });
+    container.addEventListener('dblclick', onDblClickReset);
+
+    // Dynamic ResizeObserver so dragging the chart frame vertically/horizontally resizes smoothly
+    let ro = null;
+    if (typeof window.ResizeObserver !== 'undefined') {
+      ro = new window.ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const w = Math.floor(entry.contentRect.width);
+          const h = Math.floor(entry.contentRect.height);
+          if (w > 120 && h > 120) {
+            chart.applyOptions({ width: w, height: h });
+          }
+        }
+      });
+      ro.observe(container);
+    }
+
+    chartRegistry.set(containerId, { chart, candleSeries, ro });
   }
 
   function resizeRegisteredChart(containerId) {
@@ -235,8 +481,8 @@
     const el = document.getElementById(containerId);
     if (!rec || !rec.chart || !el) return;
     const rect = el.getBoundingClientRect();
-    if (rect.width > 120) {
-      rec.chart.applyOptions({ width: Math.floor(rect.width) });
+    if (rect.width > 120 && rect.height > 120) {
+      rec.chart.applyOptions({ width: Math.floor(rect.width), height: Math.floor(rect.height) });
     }
   }
 
@@ -355,6 +601,97 @@
       .text(`Edge vs ${secondaryLabel}: ${diff >= 0 ? '+' : ''}$${diff.toFixed(2)} (512 x 1h bars)`);
   }
 
+  function hydrateDarwinSymbolSelect(selectId, evaluations, selectedSym) {
+    const sel = document.getElementById(selectId);
+    if (!sel || !Array.isArray(evaluations) || !evaluations.length) return;
+    const html = evaluations
+      .map((r) => {
+        const cell = r.darwin_cell ? r.darwin_cell.replace('CELL_', '') : 'CORE';
+        const scale = r.adaptive_risk_scale !== undefined ? `${r.adaptive_risk_scale}x` : '1x';
+        const tag = r.adaptive_status === 'PROVEN_LIVE_WINNER' ? '★' : (r.adaptive_risk_scale === '0' ? '⛔' : '●');
+        return `<option value="${esc(r.symbol)}">${tag} ${esc(r.symbol)} · ${esc(cell)} (${esc(scale)})</option>`;
+      })
+      .join('');
+    sel.innerHTML = html;
+    if (evaluations.some((r) => r.symbol === selectedSym)) {
+      sel.value = selectedSym;
+    }
+  }
+
+  function renderStrategyGateSubchart(containerId, overlay, mode) {
+    const host = document.getElementById(containerId);
+    if (!host || typeof window.d3 === 'undefined') return;
+    host.innerHTML = '';
+    const adx = Array.isArray(overlay && overlay.adx_14_series) ? overlay.adx_14_series.slice(-96) : [];
+    const rsi = Array.isArray(overlay && overlay.rsi_14_series) ? overlay.rsi_14_series.slice(-96) : [];
+    const ext = Array.isArray(overlay && overlay.ext_atr_series) ? overlay.ext_atr_series.slice(-96) : [];
+    if (adx.length < 2) {
+      host.innerHTML = '<div style="padding:12px;color:#94a3b8;font-size:11px;">Awaiting strategy gate telemetry...</div>';
+      return;
+    }
+
+    const d3 = window.d3;
+    const width = Math.max(300, host.clientWidth || 680);
+    const height = Math.max(106, host.clientHeight || 118);
+    const m = { top: 18, right: 12, bottom: 16, left: 36 };
+    const iw = width - m.left - m.right;
+    const ih = height - m.top - m.bottom;
+
+    const svg = d3.select(host).append('svg').attr('width', width).attr('height', height);
+    const g = svg.append('g').attr('transform', `translate(${m.left},${m.top})`);
+    const x = d3.scaleLinear().domain([0, adx.length - 1]).range([0, iw]);
+    const y = d3.scaleLinear().domain([0, 80]).range([ih, 0]);
+
+    const bandLo = mode === 'bot5' ? 22 : 15;
+    const bandHi = mode === 'bot5' ? 55 : 34;
+    const bandColor = mode === 'bot5' ? 'rgba(34, 211, 238, 0.14)' : 'rgba(45, 212, 191, 0.16)';
+    const lineColor = mode === 'bot5' ? '#22d3ee' : '#2dd4bf';
+
+    // Shaded valid ADX regime sweet-spot band
+    g.append('rect')
+      .attr('x', 0)
+      .attr('y', y(bandHi))
+      .attr('width', iw)
+      .attr('height', Math.max(1, y(bandLo) - y(bandHi)))
+      .attr('fill', bandColor);
+
+    if (mode === 'bot6') {
+      // Red runaway-train veto zone (ADX > 34)
+      g.append('rect')
+        .attr('x', 0)
+        .attr('y', y(80))
+        .attr('width', iw)
+        .attr('height', Math.max(1, y(34) - y(80)))
+        .attr('fill', 'rgba(244, 63, 94, 0.10)');
+    }
+
+    const adxLine = d3.line().x((_, i) => x(i)).y((d) => y(Math.min(80, Math.max(0, Number(d.value || 0)))));
+    g.append('path').datum(adx).attr('fill', 'none').attr('stroke', lineColor).attr('stroke-width', 2).attr('d', adxLine);
+
+    if (mode === 'bot6' && rsi.length === adx.length) {
+      const rsiLine = d3.line().x((_, i) => x(i)).y((d) => y(Math.min(80, Math.max(0, Number(d.value || 50)))));
+      g.append('path').datum(rsi).attr('fill', 'none').attr('stroke', '#a855f7').attr('stroke-width', 1.3).attr('stroke-dasharray', '3,3').attr('d', rsiLine);
+    }
+
+    g.append('g').call(d3.axisLeft(y).tickValues([15, 34, 55])).attr('color', '#64748b').style('font-size', '9px');
+
+    const lastAdx = Number(adx[adx.length - 1].value || 0).toFixed(1);
+    const lastRsi = rsi.length ? Number(rsi[rsi.length - 1].value || 50).toFixed(1) : '--';
+    const lastExt = ext.length ? Number(ext[ext.length - 1].value || 0).toFixed(2) : '--';
+    const title =
+      mode === 'bot5'
+        ? `BOT-05 Gate Telemetry: Wilder ADX ${lastAdx} (Band [22–55]) · EMA21 Ext ${lastExt}x ATR (<=2.0x)`
+        : `BOT-06 Maker Telemetry: Bounded ADX ${lastAdx} (Band [15–34], >34 Veto) · RSI ${lastRsi} (Pullback Zone)`;
+    svg
+      .append('text')
+      .attr('x', m.left + 4)
+      .attr('y', 12)
+      .attr('fill', '#cbd5e1')
+      .style('font-size', '10px')
+      .style('font-family', "'JetBrains Mono', monospace")
+      .text(title);
+  }
+
   // ==========================================================================
   // BOT 5 (BOT-05 · NEON-5): CONFIRMED-CLOSE TREND RUNNER DASHBOARD
   // ==========================================================================
@@ -387,8 +724,9 @@
     const fnd = (s.live_foundation && s.live_foundation.bot5_cohort) || {};
     const chart = s.chart || {};
 
+    hydrateDarwinSymbolSelect('bot5-symbol-select', scan.evaluations || [], b5.symbol);
     const symSel = document.getElementById('bot5-symbol-select');
-    if (symSel) symSel.value = b5.symbol;
+    if (symSel && b5.symbol) symSel.value = b5.symbol;
 
     setText('bot5-status-chip', cfg.enabled ? 'ACTIVE · CONFIRMED 1H CLOSE' : 'STANDBY');
     setText('bot5-session-chip', `${scan.session_window || '--'} · ${scan.macro_regime || '--'} (${scan.macro_breadth_pct ?? 0}%)`);
@@ -412,8 +750,8 @@
     setText('bot5-kpi-guard', `${cfg.sl_cooldown_minutes}m SL / Closed-Bar`);
     setText('bot5-kpi-guard-sub', `Drops unclosed 1h wick · Top-25 Anti-Knife Veto ON`);
 
-    // Primary Candlestick Chart + Bracket Strip
-    renderLightweightCandleChart('bot5-candle-chart', chart, { upColor: '#22d3ee', showTrail: true });
+    // Unified KronosBaseChart + Synced Strategy Sub-Chart + 1-Click AWS Right-Click
+    renderUnifiedKronosTwinChart('bot5-candle-chart', 'bot5-strategy-subchart', chart, { upColor: '#22d3ee', showTrail: true, mode: 'bot5' });
     const ev = chart.evaluation || (scan.evaluations || []).find((x) => x.symbol === b5.symbol);
     const t = (chart.active_position || (ev && ev.ticket)) || null;
     setText('bot5-brk-entry', t ? fmtPrice(t.entry_price) : '--');
@@ -449,30 +787,17 @@
         .join('');
     }
 
-    // Live Tier-1 Scanner Table
-    const scanTbody = document.getElementById('bot5-scanner-tbody');
-    if (scanTbody) {
-      const rows = scan.evaluations || [];
-      scanTbody.innerHTML = rows
-        .map((r) => {
-          const dirCls = r.direction === 'LONG' ? 'regime-bull' : r.direction === 'SHORT' ? 'regime-bear' : 'regime-chop';
-          const tk = r.ticket;
-          const btn = tk
-            ? `<button type="button" class="${r.approved ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="window.dispatchBot5OrderUI('${esc(r.symbol)}', ${!r.approved})">${r.approved ? 'Execute Runner' : 'Stage Paper'}</button>`
-            : '--';
-          return `<tr onclick="window.selectBot5Symbol('${esc(r.symbol)}')" style="cursor:pointer;">
-            <td><strong>${esc(r.symbol)}</strong><div class="text-muted" style="font-size:10px;">${r.dropped_unclosed_bar ? 'Closed 1h Bar' : 'Confirmed'}</div></td>
-            <td class="mono">${fmtPrice(r.mark_price)}</td>
-            <td><span class="badge-regime ${dirCls}">${esc(r.direction)}</span></td>
-            <td class="mono">${esc(r.adx_14)} / ${esc(r.extension_atr)}x</td>
-            <td class="mono">${esc(r.candle_gate_action)} (${r.candle_composite_score})</td>
-            <td class="mono"><strong>${r.conviction_pct}%</strong></td>
-            <td style="font-size:11px;">${esc(r.veto_reason || 'All 6 Runner Gates Passed')}</td>
-            <td class="mono">${tk ? `SL ${fmtPrice(tk.stop_loss)} · TP ${fmtPrice(tk.take_profit)}` : '--'}</td>
-            <td onclick="event.stopPropagation()">${btn}</td>
-          </tr>`;
-        })
-        .join('');
+    // Unified KronosTable Scanner (sortable + right-click 1-click AWS live dispatch)
+    if (window.KronosTable) {
+      renderUnifiedTwinScannerTable('bot5-scanner-tbody', scan.evaluations || [], 'BOT-05', window.selectBot5Symbol, 'window.dispatchBot5OrderUI', s);
+    } else {
+      const scanTbody = document.getElementById('bot5-scanner-tbody');
+      if (scanTbody) {
+        const rows = scan.evaluations || [];
+        scanTbody.innerHTML = rows
+          .map((r) => `<tr onclick="window.selectBot5Symbol('${esc(r.symbol)}')" style="cursor:pointer;"><td><strong>${esc(r.symbol)}</strong></td><td class="mono">${fmtPrice(r.mark_price)}</td><td>${esc(r.direction)}</td><td class="mono">${esc(r.adx_14)}</td><td>--</td><td class="mono">${r.conviction_pct}%</td><td>${esc(r.veto_reason || 'OK')}</td><td>--</td><td>--</td></tr>`)
+          .join('');
+      }
     }
 
     // Open Positions & Closed Trades Table
@@ -560,8 +885,9 @@
     const fnd = (s.live_foundation && s.live_foundation.bot6_cohort) || {};
     const chart = s.chart || {};
 
+    hydrateDarwinSymbolSelect('bot6-symbol-select', scan.evaluations || [], b6.symbol);
     const symSel = document.getElementById('bot6-symbol-select');
-    if (symSel) symSel.value = b6.symbol;
+    if (symSel && b6.symbol) symSel.value = b6.symbol;
 
     setText('bot6-status-chip', cfg.enabled ? 'ACTIVE · GTX POST-ONLY 2BPS' : 'STANDBY');
     setText('bot6-session-chip', `${scan.session_window || '--'} · Watchdog ${cfg.limit_cancel_timeout_minutes}m`);
@@ -585,8 +911,8 @@
     setText('bot6-kpi-watchdog', `${cfg.limit_cancel_timeout_minutes}m Auto-Cancel`);
     setText('bot6-kpi-watchdog-sub', `${(acct.expired_unfilled_limits_count ?? 0) + (bt.unfilled_expired_limits ?? 0)} stale limits canceled ($0 fee)`);
 
-    // Primary Candlestick Chart + Passive Limit Bracket Strip
-    renderLightweightCandleChart('bot6-candle-chart', chart, { upColor: '#2dd4bf', showTrail: false });
+    // Unified KronosBaseChart (with EMA-21 ± 0.25x ATR Maker Pocket) + Synced Sub-Chart + 1-Click AWS Right-Click
+    renderUnifiedKronosTwinChart('bot6-candle-chart', 'bot6-strategy-subchart', chart, { upColor: '#2dd4bf', showTrail: false, showMakerPocket: true, mode: 'bot6' });
     const ev = chart.evaluation || (scan.evaluations || []).find((x) => x.symbol === b6.symbol);
     const t = (chart.active_position || (ev && ev.ticket)) || null;
     setText('bot6-brk-mark', ev ? fmtPrice(ev.mark_price) : '--');
@@ -622,30 +948,17 @@
         .join('');
     }
 
-    // Live Maker Queue Scanner Table
-    const scanTbody = document.getElementById('bot6-scanner-tbody');
-    if (scanTbody) {
-      const rows = scan.evaluations || [];
-      scanTbody.innerHTML = rows
-        .map((r) => {
-          const dirCls = r.direction === 'LONG' ? 'regime-bull' : r.direction === 'SHORT' ? 'regime-bear' : 'regime-chop';
-          const tk = r.ticket;
-          const btn = tk
-            ? `<button type="button" class="${r.approved ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="window.dispatchBot6OrderUI('${esc(r.symbol)}', ${!r.approved})">${r.approved ? 'Post GTX Limit' : 'Stage GTX'}</button>`
-            : '--';
-          return `<tr onclick="window.selectBot6Symbol('${esc(r.symbol)}')" style="cursor:pointer;">
-            <td><strong>${esc(r.symbol)}</strong><div class="text-muted" style="font-size:10px;">GTX Post-Only</div></td>
-            <td class="mono">${fmtPrice(r.mark_price)}</td>
-            <td class="mono text-cyan">${fmtPrice(r.passive_limit_price)} (-${esc(r.limit_discount_bps)}bps)</td>
-            <td><span class="badge-regime ${dirCls}">${esc(r.direction)}</span></td>
-            <td class="mono">${esc(r.adx_14)} / RSI ${esc(r.rsi_14)}</td>
-            <td class="mono"><strong>${r.conviction_pct}%</strong></td>
-            <td style="font-size:11px;">${esc(r.veto_reason || 'All 6 GTX Maker Gates Passed')}</td>
-            <td class="mono">${tk ? `SL ${fmtPrice(tk.stop_loss)} · TP ${fmtPrice(tk.take_profit)}` : '--'}</td>
-            <td onclick="event.stopPropagation()">${btn}</td>
-          </tr>`;
-        })
-        .join('');
+    // Unified KronosTable Maker Scanner (sortable + right-click 1-click AWS live dispatch)
+    if (window.KronosTable) {
+      renderUnifiedTwinScannerTable('bot6-scanner-tbody', scan.evaluations || [], 'BOT-06', window.selectBot6Symbol, 'window.dispatchBot6OrderUI', s);
+    } else {
+      const scanTbody = document.getElementById('bot6-scanner-tbody');
+      if (scanTbody) {
+        const rows = scan.evaluations || [];
+        scanTbody.innerHTML = rows
+          .map((r) => `<tr onclick="window.selectBot6Symbol('${esc(r.symbol)}')" style="cursor:pointer;"><td><strong>${esc(r.symbol)}</strong></td><td class="mono">${fmtPrice(r.mark_price)}</td><td class="mono">${fmtPrice(r.passive_limit_price)}</td><td>${esc(r.direction)}</td><td class="mono">${esc(r.adx_14)}</td><td class="mono">${r.conviction_pct}%</td><td>${esc(r.veto_reason || 'OK')}</td><td>--</td><td>--</td></tr>`)
+          .join('');
+      }
     }
 
     // Resting Limits & Active Maker Positions Table
