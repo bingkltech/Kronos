@@ -189,7 +189,7 @@
         emptyText: `No ${botId} Darwin candidates evaluated yet.`,
         rowTitle: 'Left-click to inspect · Right-click for 1-Click AWS Live Order',
         onRowClick: (r) => onSelectSym(r.symbol),
-        onRowContextMenu: (ev, r) => openTwinAwsContextMenu(ev, botId, r.symbol, snapshot),
+        onRowContextMenu: (r, ev) => openTwinAwsContextMenu(ev, botId, r.symbol, snapshot),
         columns: [
           { key: 'symbol', label: 'Symbol', render: (r) => `<strong>${esc(r.symbol)}</strong><div class="text-muted" style="font-size:10px;">${esc(r.darwin_cell || 'DARWIN')} · ${esc(r.adaptive_risk_scale || '1')}x</div>` },
           { key: 'mark_price', label: 'Mark', mono: true, sortValue: (r) => Number(r.mark_price || 0), render: (r) => fmtPrice(r.mark_price) },
