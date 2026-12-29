@@ -13,6 +13,44 @@
     let modalEl = null;
     let currentCtx = null;
 
+    const FROZEN_STORAGE_KEY = 'kronos_aws_frozen_symbols_v1';
+    function _loadFrozenSet() {
+        try {
+            const raw = sessionStorage.getItem(FROZEN_STORAGE_KEY);
+            const arr = raw ? JSON.parse(raw) : [];
+            return new Set(Array.isArray(arr) ? arr.map((s) => String(s).toUpperCase()) : []);
+        } catch (_) {
+            return new Set();
+        }
+    }
+    const frozenSymbols = _loadFrozenSet();
+    function _saveFrozenSet() {
+        try { sessionStorage.setItem(FROZEN_STORAGE_KEY, JSON.stringify(Array.from(frozenSymbols))); } catch (_) {}
+    }
+    function freezeSymbol(sym) {
+        const s = String(sym || '').toUpperCase().trim();
+        if (!s) return;
+        frozenSymbols.add(s);
+        _saveFrozenSet();
+    }
+    function unfreezeSymbol(sym) {
+        const s = String(sym || '').toUpperCase().trim();
+        if (!s) return;
+        if (frozenSymbols.delete(s)) _saveFrozenSet();
+    }
+    async function fetchAwsActiveSymbols() {
+        try {
+            const r = await fetch('/api/aws/active-positions', { cache: 'no-store' });
+            if (r.ok) {
+                const j = await r.json();
+                if (j && j.success && Array.isArray(j.symbols)) {
+                    return { ok: true, symbols: new Set(j.symbols.map((s) => String(s).toUpperCase())) };
+                }
+            }
+        } catch (_) {}
+        return { ok: false, symbols: new Set() };
+    }
+
     function esc(s) {
         return String(s ?? '').replace(/[&<>"']/g, (m) => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -188,18 +226,46 @@
             + `SL: <span style="color:${roiOk ? '#fb7185' : '#ef4444'};">-${slPct.toFixed(2)}% (-${slRoi.toFixed(1)}% ROI)</span> · `
             + `TP: <span style="color:#34d399;">+${tpPct.toFixed(2)}% (+${tpRoi.toFixed(1)}% ROI)</span>`
             + (!roiOk ? `<br><span style="color:#fb7185;font-weight:700;">✕ SL ROI exceeds 8.0% safety ceiling</span>` : '');
+
+        if (frozenSymbols.has(currentCtx.symbol)) {
+            box.innerHTML += `<br><span style="color:#fbbf24;font-weight:700;">🔒 ${esc(currentCtx.symbol)} already committed / active on AWS — button frozen to prevent duplicate trade.</span>`;
+            btn.disabled = true;
+            btn.style.opacity = '0.45';
+            btn.textContent = `🔒 ${currentCtx.symbol} Active on AWS`;
+            return;
+        }
+        btn.textContent = '⚡ Confirm & Push to AWS';
         btn.disabled = !roiOk;
         btn.style.opacity = roiOk ? '1' : '0.45';
     }
 
     async function submitToAws() {
         if (!modalEl || !currentCtx) return;
+        const sym = String(currentCtx.symbol || '').toUpperCase();
         const btn = modalEl.querySelector('#kqt-submit');
+        if (frozenSymbols.has(sym)) {
+            notify('warning', `⚠️ ${sym} is already active on AWS — locked to prevent duplicate trade.`);
+            updateModalMetrics();
+            return;
+        }
+
         btn.disabled = true;
-        btn.textContent = 'Pushing to AWS...';
+        btn.style.opacity = '0.65';
+        btn.textContent = 'Checking AWS active positions...';
         try {
+            // 1. Immediately check AWS if the same asset is already committed/active
+            const activeCheck = await fetchAwsActiveSymbols();
+            if (activeCheck.ok && activeCheck.symbols.has(sym)) {
+                freezeSymbol(sym);
+                notify('warning', `⚠️ ${sym} already has an active committed position on AWS! Duplicate trade blocked.`);
+                updateModalMetrics();
+                return;
+            }
+
+            // 2. Proceed to dispatch live bracket order to AWS
+            btn.textContent = 'Pushing to AWS...';
             const payload = {
-                symbol: currentCtx.symbol,
+                symbol: sym,
                 side: currentCtx.side,
                 bot_id: currentCtx.bot_id || 'BOT-01',
                 entry_price: modalEl.querySelector('#kqt-entry').value,
@@ -214,17 +280,24 @@
                 body: JSON.stringify(payload),
             });
             const data = await resp.json();
+            if (data && data.already_active) {
+                freezeSymbol(sym);
+                notify('warning', data.error || `⚠️ ${sym} already has an active position on AWS!`);
+                updateModalMetrics();
+                return;
+            }
             if (data && data.success) {
-                notify('success', data.message || `AWS Live ${payload.side} executed on ${payload.symbol}!`);
-                closeModal();
+                freezeSymbol(sym);
+                notify('success', data.message || `AWS Live ${payload.side} executed on ${sym}! Button locked to prevent re-trade.`);
+                updateModalMetrics();
+                setTimeout(() => closeModal(), 900);
             } else {
                 notify('error', (data && data.error) || 'AWS Live dispatch failed.');
+                updateModalMetrics();
             }
         } catch (err) {
             notify('error', `AWS Dispatch error: ${err.message || err}`);
-        } finally {
-            btn.disabled = false;
-            btn.textContent = '⚡ Confirm & Push to AWS';
+            updateModalMetrics();
         }
     }
 
@@ -259,6 +332,20 @@
         modalEl.querySelector('#kqt-lev').value = Math.max(1, Math.min(5, Number(payload.leverage || 3)));
         setModalSide(side);
         modalEl.style.display = 'flex';
+
+        // Sync live AWS active positions so already-open symbols show frozen immediately,
+        // and closed symbols automatically unfreeze.
+        fetchAwsActiveSymbols().then((res) => {
+            if (!res.ok) return;
+            if (res.symbols.has(sym)) {
+                freezeSymbol(sym);
+            } else if (frozenSymbols.has(sym)) {
+                unfreezeSymbol(sym);
+            }
+            if (modalEl && modalEl.style.display !== 'none' && currentCtx && currentCtx.symbol === sym) {
+                updateModalMetrics();
+            }
+        });
 
         if (ep <= 0) {
             const box = modalEl.querySelector('#kqt-metrics');

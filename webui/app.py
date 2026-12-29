@@ -3087,6 +3087,60 @@ def post_neon_execute():
 _AWS_DISPATCH_NONCES: Dict[str, float] = {}
 
 
+def _extract_active_aws_positions(status_payload):
+    """Extract list of active open position dicts and uppercase symbol set from /api/live/status payload."""
+    active_list = []
+    if not isinstance(status_payload, dict):
+        return [], set()
+    candidates = (
+        status_payload.get("positions")
+        or status_payload.get("active_positions")
+        or status_payload.get("open_positions")
+        or (status_payload.get("account") or {}).get("positions")
+        or (status_payload.get("live") or {}).get("positions")
+        or []
+    )
+    if isinstance(candidates, dict):
+        candidates = list(candidates.values())
+    syms = set()
+    for p in candidates:
+        if not isinstance(p, dict):
+            continue
+        sym = str(p.get("symbol") or "").upper().strip()
+        if not sym:
+            continue
+        try:
+            amt = abs(Decimal(str(p.get("positionAmt") or p.get("quantity") or p.get("size") or p.get("notional_usd") or p.get("notional") or "0")))
+        except Exception:
+            amt = Decimal("0")
+        if amt > Decimal("0") or p.get("is_open") is True:
+            syms.add(sym)
+            active_list.append(p)
+    return active_list, syms
+
+
+@app.route('/api/aws/active-positions', methods=['GET'])
+def get_aws_active_positions():
+    """Check AWS EC2 live active positions to prevent duplicate commits on the same asset."""
+    try:
+        instance_tag = os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper()
+        if instance_tag != "AWS":
+            if not (aws_bridge and aws_bridge.is_connected()):
+                return jsonify({"success": False, "connected": False, "symbols": [], "positions": [], "error": "AWS EC2 tunnel offline."}), 200
+            remote_st = aws_bridge.fetch_remote_json('/api/live/status', timeout=5.0)
+            positions, syms = _extract_active_aws_positions(remote_st)
+            return jsonify({"success": True, "connected": True, "symbols": sorted(syms), "positions": positions})
+        # On AWS EC2 directly
+        live_st = None
+        if hasattr(quant_bot, "get_live_status"):
+            live_st = quant_bot.get_live_status()
+        positions, syms = _extract_active_aws_positions(live_st)
+        return jsonify({"success": True, "connected": True, "symbols": sorted(syms), "positions": positions})
+    except Exception as exc:
+        logger.warning("get_aws_active_positions error: %s", exc)
+        return jsonify({"success": False, "connected": False, "symbols": [], "positions": [], "error": str(exc)}), 200
+
+
 @app.route('/api/aws/dispatch-live-order', methods=['POST'])
 def dispatch_live_order_to_aws():
     """
@@ -3153,6 +3207,20 @@ def dispatch_live_order_to_aws():
                     "success": False,
                     "error": "AWS EC2 tunnel is offline. Local PC is strictly forbidden from executing live Binance orders.",
                 }), 503
+
+            # Pre-flight duplicate-asset guard: verify AWS does not already hold an active position on this symbol
+            try:
+                remote_st = aws_bridge.fetch_remote_json('/api/live/status', timeout=5.0)
+                _, active_syms = _extract_active_aws_positions(remote_st)
+                if symbol in active_syms:
+                    return jsonify({
+                        "success": False,
+                        "already_active": True,
+                        "symbol": symbol,
+                        "error": f"{symbol} already has an active committed position on AWS. Duplicate trade blocked.",
+                    }), 409
+            except Exception as chk_err:
+                logger.warning("[AWS-DISPATCH] Pre-flight AWS position check warning for %s: %s", symbol, chk_err)
 
             ts_ms = int(time.time() * 1000)
             nonce = secrets.token_hex(12)

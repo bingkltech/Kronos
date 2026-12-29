@@ -79,3 +79,18 @@ def test_bot04_notifier_does_not_fallback_to_entry_price():
         src = f.read()
     assert 'pos.get("tp_price", fill_px)' not in src
     assert 'pos.get("sl_price", fill_px)' not in src
+
+
+def test_aws_active_position_extraction_detects_committed_symbol():
+    os.environ["KRONOS_DISABLE_DAEMONS"] = "1"
+    from webui.app import _extract_active_aws_positions
+    payload = {
+        "positions": [
+            {"symbol": "SOLUSDT", "positionAmt": "1.5"},
+            {"symbol": "ETHUSDT", "positionAmt": "0"},
+            {"symbol": "BTCUSDT", "notional_usd": "45.00"},
+        ]
+    }
+    active_list, syms = _extract_active_aws_positions(payload)
+    assert syms == {"SOLUSDT", "BTCUSDT"}
+    assert len(active_list) == 2
