@@ -327,13 +327,13 @@
     function _extractSymbolFromNode(el) {
         if (!el) return '';
         const attrSym = el.getAttribute && (el.getAttribute('data-symbol') || el.getAttribute('data-sym') || '');
-        if (attrSym) return attrSym.toUpperCase().trim();
-        if (el.value && /^[A-Z0-9]{2,12}USDT$/i.test(String(el.value).trim())) {
-            return String(el.value).toUpperCase().trim();
+        if (attrSym) return attrSym.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (el.value && /^[A-Z0-9]{2,12}[\/\-]?USDT$/i.test(String(el.value).trim())) {
+            return String(el.value).toUpperCase().replace(/[^A-Z0-9]/g, '');
         }
         const txt = (el.textContent || '').toUpperCase();
-        const m = txt.match(/\b([A-Z0-9]{2,12}USDT)\b/);
-        return m ? m[1] : '';
+        const m = txt.match(/\b([A-Z0-9]{2,12})[\/\-]?(USDT)\b/);
+        return m ? (m[1] + m[2]) : '';
     }
 
     function _findSelectedSymbolInView(viewEl, target) {
@@ -348,17 +348,19 @@
             '[data-symbol].active', '[data-sym].active',
             'select[id*="symbol"]', 'select[id*="sym"]',
             '[id*="chart-sym"]', '[id*="selected-sym"]', '[id*="active-sym"]',
-            '[id*="hero-sym"]', '.chart-symbol-title', '.active-symbol'
+            '[id*="hero-sym"]', '[id*="sym-title"]', '[id*="asset-title"]',
+            '.chart-symbol-title', '.active-symbol', 'h2', 'h3'
         ];
         for (const sel of selectors) {
-            const el = viewEl.querySelector(sel);
-            sym = _extractSymbolFromNode(el);
-            if (sym) return { sym, row: el };
+            const els = viewEl.querySelectorAll(sel);
+            for (const el of els) {
+                sym = _extractSymbolFromNode(el);
+                if (sym) return { sym, row: el };
+            }
         }
-        // 3. Fallback: first USDT symbol in a chart header or title inside the view
-        const hdr = viewEl.querySelector('h2, h3, .panel-title, .chart-header, .chart-title');
-        sym = _extractSymbolFromNode(hdr);
-        return { sym, row: null };
+        // 3. Fallback: first USDT symbol anywhere in the view
+        sym = _extractSymbolFromNode(viewEl);
+        return { sym: sym || 'BTCUSDT', row: null };
     }
 
     async function _hydrateBracketFromState(cfg, sym) {
@@ -406,13 +408,11 @@
         if (document.body.dataset.kronosFleetQtBound === '1') return;
         document.body.dataset.kronosFleetQtBound = '1';
         document.addEventListener('contextmenu', (ev) => {
+            if (ev.target && ev.target.closest && ev.target.closest('input, textarea, #kronos-aws-ctx-menu, #kronos-aws-qt-modal')) return;
             const viewEl = ev.target && ev.target.closest ? ev.target.closest('.app-view') : null;
             if (!viewEl) return;
             const cfg = FLEET_VIEW_CONFIG[viewEl.id];
             if (!cfg) return;
-            // Allow right-click on any row, card, chart, canvas, or selected-asset container
-            const interactive = ev.target.closest('tr, canvas, [data-symbol], [data-sym], .watchlist-row, .scanner-row, .symbol-card, .asset-card, .chart-container, .chart-panel, .panel, .card');
-            if (!interactive) return;
 
             const { sym, row } = _findSelectedSymbolInView(viewEl, ev.target);
             if (!sym) return;
@@ -448,7 +448,7 @@
                     if (sellBtn) sellBtn.onclick = () => openModal({ ...merged, side: 'SELL', leverage: lev });
                 });
             }
-        });
+        }, true);
     }
 
     if (document.readyState === 'loading') {
