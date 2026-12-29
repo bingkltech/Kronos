@@ -293,20 +293,33 @@ class Bot03MacroV2Runner:
                 cell_macro = str(row.get("cell_macro") or row.get("cell_micro") or "CELL_A_TREND").upper()
                 cell_micro = str(row.get("cell_micro") or "CELL_A_TREND").upper()
                 stage = str(row.get("stage", "UNKNOWN")).upper()
+                tox_verdict = str(row.get("toxicity_verdict", "OK")).upper()
+                bleeder_q = bool(row.get("bleeder_quarantined") or row.get("quarantined"))
+                status_val = str(row.get("status", row.get("slot_status", ""))).upper()
                 try:
                     opp = float(row.get("opportunity_score", 0) or 0)
                 except Exception:
                     opp = 0.0
-                is_chop = (cell_macro == "CELL_C_TOXIC_CHOP" and cell_micro == "CELL_C_TOXIC_CHOP")
+                from src.quant.core_base_plumbing import is_darwin_slot_blocked
+                blocked, _ = is_darwin_slot_blocked({
+                    "cell_micro": cell_micro,
+                    "toxicity_verdict": tox_verdict,
+                    "bleeder_quarantined": bleeder_q,
+                    "status": status_val,
+                })
+                is_chop = blocked or (cell_macro == "CELL_C_TOXIC_CHOP" and cell_micro == "CELL_C_TOXIC_CHOP")
                 slot_map[sym] = {
                     "cell_macro": cell_macro,
-                    "cell_micro": cell_micro,
-                    "effective_cell": "CELL_C_TOXIC_CHOP" if cell_micro == "CELL_C_TOXIC_CHOP" else cell_macro,
+                    "cell_micro": "CELL_C_TOXIC_CHOP" if blocked else cell_micro,
+                    "effective_cell": "CELL_C_TOXIC_CHOP" if is_chop else cell_macro,
                     "stage": stage,
                     "opportunity_score": opp,
+                    "toxicity_verdict": tox_verdict,
+                    "bleeder_quarantined": bleeder_q,
+                    "status": status_val,
                 }
                 counts["total_slots"] += 1
-                if cell_micro == "CELL_C_TOXIC_CHOP" or is_chop:
+                if is_chop:
                     counts["chop_shielded"] += 1
                 else:
                     counts["non_chop"] += 1
@@ -830,6 +843,23 @@ class Bot03MacroV2Runner:
             "until_ms": int(cd_until.timestamp() * 1000),
             "reason": f"{'WIN' if is_win else 'LOSS'}_{reason} ({cd_min}m)",
         }
+        from src.quant.core_base_plumbing import emit_unified_ledger_trade, release_fleet_lease
+        release_fleet_lease("PAPER", symbol, "BOT-03")
+        emit_unified_ledger_trade(
+            trade_id=str(pos.get("trade_id", f"BOT03_{symbol}_{now_ms}")),
+            bot_id="BOT-03",
+            strategy_tag=str(pos.get("setup_type", "SQUEEZE_12H_COIL")),
+            symbol=symbol,
+            side=side,
+            entry_price=ep,
+            exit_price=exit_price,
+            notional_usd=notional,
+            fees_paid=fee_only_usd,
+            net_pnl=total_net_usd,
+            exit_reason=reason,
+            entry_ts_ms=entry_ms,
+            exit_ts_ms=now_ms,
+        )
 
         # Quant Consultant Post-Trade Reflection
         btc_ep = _d(pos.get("btc_entry_price", "0"), "0")
@@ -964,6 +994,15 @@ class Bot03MacroV2Runner:
         if side not in ("BUY", "SELL"):
             return False, f"No directional setup on {sym}", None
 
+        from src.quant.core_base_plumbing import (
+            acquire_fleet_lease,
+            emit_aws_executioner_intent,
+            emit_trade_signal_alert,
+        )
+        ok_lease, lease_reason = acquire_fleet_lease("PAPER", sym, "BOT-03", side)
+        if not ok_lease:
+            return False, f"FleetSymbolCoordinator blocked {sym}: {lease_reason}", None
+
         ref_px = _d(cand_row.get("live_price") or cand_row.get("entry_ref_price"))
         if ref_px <= ZERO:
             return False, "Invalid reference price", None
@@ -1020,6 +1059,29 @@ class Bot03MacroV2Runner:
                 )
             except Exception:
                 pass
+        emit_trade_signal_alert(
+            bot_name="BOT-03",
+            symbol=sym,
+            side=side,
+            entry_price=fill_px,
+            take_profit=tp_px,
+            stop_loss=sl_px,
+            probability=float(_d(cand_row.get("golden_score", "0.60"), "0.60") * HUNDRED),
+            rationale=f"BOT-03 Macro V2 entry (ACR={cand_row.get('consultant_acr', '0.60')}) - Live trade opportunity",
+        )
+        emit_aws_executioner_intent(
+            intent_id=trade_id,
+            bot_id="BOT-03",
+            symbol=sym,
+            side=side,
+            entry_price=fill_px,
+            stop_loss=sl_px,
+            take_profit=tp_px,
+            notional_usd=notional,
+            leverage=int(pos["leverage"]),
+            strategy_tag=str(pos.get("setup_type", "SQUEEZE_12H_COIL")),
+            created_at_ms=now_ms,
+        )
         return True, f"Opened realistic PAPER {side} on {sym} @ {fill_px} (slip {pos['entry_slip_bps']} bps)", pos
 
     # ------------------------------------------------------------------

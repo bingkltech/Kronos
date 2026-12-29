@@ -312,5 +312,64 @@
         menuEl.style.display = 'block';
     }
 
-    window.KronosAwsQuickTrade = { openMenu, openModal, hideMenu, closeModal };
+    const FLEET_VIEW_BOT_MAP = {
+        'view-bot02': 'BOT-02',
+        'view-bot03': 'BOT-03',
+        'view-bot04': 'BOT-04',
+        'view-hvn': 'BOT-07',
+        'view-kronos-bot': 'BOT-08',
+        'view-bot09': 'BOT-09',
+        'view-bot10': 'BOT-10',
+    };
+
+    function _extractSymbolFromNode(el) {
+        if (!el) return '';
+        const attrSym = el.getAttribute('data-symbol') || el.getAttribute('data-sym') || '';
+        if (attrSym) return attrSym.toUpperCase().trim();
+        const txt = (el.textContent || '').toUpperCase();
+        const m = txt.match(/\b([A-Z0-9]{2,12}USDT)\b/);
+        return m ? m[1] : '';
+    }
+
+    function attachFleetDelegation() {
+        if (document.body.dataset.kronosFleetQtBound === '1') return;
+        document.body.dataset.kronosFleetQtBound = '1';
+        document.addEventListener('contextmenu', (ev) => {
+            const viewEl = ev.target && ev.target.closest ? ev.target.closest('.app-view') : null;
+            if (!viewEl) return;
+            const botId = FLEET_VIEW_BOT_MAP[viewEl.id];
+            if (!botId) return;
+            const row = ev.target.closest('tr, [data-symbol], [data-sym], .watchlist-row, .scanner-row');
+            const canvas = ev.target.closest('canvas');
+            if (!row && !canvas) return;
+            let sym = _extractSymbolFromNode(row);
+            if (!sym) {
+                const symEl = viewEl.querySelector('[data-symbol], select[id*="symbol"], .active-symbol, [id*="selected-sym"]');
+                sym = symEl ? (symEl.value || _extractSymbolFromNode(symEl)) : '';
+            }
+            if (!sym) return;
+            const ep = Number((row && row.getAttribute('data-price')) || 0);
+            const sl = Number((row && row.getAttribute('data-sl')) || 0);
+            const tp = Number((row && row.getAttribute('data-tp')) || 0);
+            const lev = Number((row && row.getAttribute('data-leverage')) || 3);
+            const sideAttr = (row && (row.getAttribute('data-side') || '')).toUpperCase();
+            openMenu(ev, {
+                bot_id: botId,
+                symbol: sym,
+                side: sideAttr === 'SELL' || sideAttr === 'SHORT' ? 'SELL' : 'BUY',
+                entry_price: ep,
+                stop_loss: sl,
+                take_profit: tp,
+                leverage: lev,
+            });
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', attachFleetDelegation);
+    } else {
+        attachFleetDelegation();
+    }
+
+    window.KronosAwsQuickTrade = { openMenu, openModal, hideMenu, closeModal, attachFleetDelegation };
 })();

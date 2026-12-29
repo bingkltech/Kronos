@@ -768,11 +768,20 @@ class PureKronosBotRunner:
                 return False, f"SIGNAL_NOT_QUALIFIED:{ev.veto_reason}", None
             if ev.is_stale():
                 return False, "SIGNAL_STALE_PAST_TTL", None
-            # Darwin First-Defense entry shield: never open a trade into TOXIC_CHOP, COOLDOWN_BENCH, or against CELL_A_TREND
+            # Darwin First-Defense entry shield: never open a trade into TOXIC_CHOP, HARD_BLOCK, bleeder_quarantined, COOLDOWN_BENCH, or against CELL_A_TREND
+            from src.quant.core_base_plumbing import (
+                acquire_fleet_lease,
+                emit_aws_executioner_intent,
+                is_darwin_slot_blocked,
+            )
             if self.cfg.use_darwin_selection and self.cfg.darwin_block_toxic_chop:
                 d_meta = self.latest_darwin_meta.get(ev.symbol)
-                if d_meta is not None and not d_meta.get("approved", True):
-                    return False, f"DARWIN_FIRST_DEFENSE_BLOCK:{d_meta.get('reason', 'TOXIC_CHOP')}", None
+                if d_meta is not None:
+                    blocked, block_reason = is_darwin_slot_blocked(d_meta)
+                    if blocked:
+                        return False, f"DARWIN_FIRST_DEFENSE_BLOCK:{block_reason}", None
+                    if not d_meta.get("approved", True):
+                        return False, f"DARWIN_FIRST_DEFENSE_BLOCK:{d_meta.get('reason', 'TOXIC_CHOP')}", None
                 if (
                     d_meta is not None
                     and getattr(self.cfg, "darwin_enforce_trend_direction", True)
@@ -781,6 +790,11 @@ class PureKronosBotRunner:
                     xt = d(d_meta.get("x_t", "0"))
                     if (xt > ZERO and ev.direction == "SHORT") or (xt < ZERO and ev.direction == "LONG"):
                         return False, f"DARWIN_TREND_DIRECTION_MISMATCH:x_t={xt},dir={ev.direction}", None
+
+            bot_tag = self.bot_source or "BOT-08"
+            ok_lease, lease_reason = acquire_fleet_lease("PAPER", ev.symbol, bot_tag, ev.direction)
+            if not ok_lease:
+                return False, f"FLEET_COORDINATOR_BLOCK:{lease_reason}", None
 
             sym_cfg = ALL_SUPPORTED_SYMBOLS.get(ev.symbol)
             qty_prec = sym_cfg.quantity_precision if sym_cfg else 4
@@ -855,6 +869,20 @@ class PureKronosBotRunner:
                 alpha_shadow_verdict=alpha_shadow_verdict,
             )
             self.active_positions[ev.symbol] = pos
+            try:
+                from src.quant.trade_signal_notifier import trade_signal_notifier
+                trade_signal_notifier.notify_trade_signal_async(
+                    bot_name=self.bot_source or "BOT-08",
+                    symbol=pos.symbol,
+                    side=pos.side,
+                    entry_price=pos.entry_price,
+                    take_profit=pos.take_profit,
+                    stop_loss=pos.stop_loss,
+                    probability=pos.p_dir,
+                    rationale=f"[{source}] {self.bot_source or 'BOT-08'} EV={pos.ev_net_predicted_pct}% - Live trade opportunity",
+                )
+            except Exception:
+                pass
             if self.experience_recorder is not None:
                 try:
                     self.experience_recorder.capture_entry_state(
@@ -866,6 +894,19 @@ class PureKronosBotRunner:
                     )
                 except Exception as rec_err:
                     logger.debug("Alpha experience entry capture skipped: %s", rec_err)
+            emit_aws_executioner_intent(
+                intent_id=pos.position_id,
+                bot_id=bot_tag,
+                symbol=pos.symbol,
+                side=pos.side,
+                entry_price=ev.entry_price,
+                stop_loss=ev.stop_loss,
+                take_profit=ev.take_profit,
+                notional_usd=notional,
+                leverage=self.cfg.max_leverage,
+                strategy_tag=f"KRONOS_PURE_{str(getattr(self.cfg, 'timeframe', '1h')).upper()}",
+                created_at_ms=now_ms,
+            )
             self._record_event(
                 "PAPER_ENTRY",
                 f"[{source}] Opened {pos.direction} {pos.symbol} @ {pos.entry_price} | SL {pos.stop_loss} | TP {pos.take_profit} | Notional ${pos.notional_usd}",
@@ -941,6 +982,8 @@ class PureKronosBotRunner:
                 alpha_shadow_verdict=getattr(pos, "alpha_shadow_verdict", "UNAVAILABLE"),
             )
             self.closed_trades.append(closed)
+            from src.quant.core_base_plumbing import release_fleet_lease
+            release_fleet_lease("PAPER", pos.symbol, self.bot_source or "BOT-08")
             self._emit_to_unified_ledger(closed)
             if self.experience_recorder is not None:
                 try:
