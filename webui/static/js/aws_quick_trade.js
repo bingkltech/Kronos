@@ -312,23 +312,94 @@
         menuEl.style.display = 'block';
     }
 
-    const FLEET_VIEW_BOT_MAP = {
-        'view-bot02': 'BOT-02',
-        'view-bot03': 'BOT-03',
-        'view-bot04': 'BOT-04',
-        'view-hvn': 'BOT-07',
-        'view-kronos-bot': 'BOT-08',
-        'view-bot09': 'BOT-09',
-        'view-bot10': 'BOT-10',
+    const FLEET_VIEW_CONFIG = {
+        'view-bot02': { botId: 'BOT-02', stateUrl: '/api/bot02/state', leverage: 3 },
+        'view-bot03': { botId: 'BOT-03', stateUrl: '/api/bot03/state', leverage: 3 },
+        'view-bot04': { botId: 'BOT-04', stateUrl: '/api/bot04/state', leverage: 2 },
+        'view-hvn':   { botId: 'BOT-07', stateUrl: '/api/hvn/state', leverage: 3 },
+        'view-bot':   { botId: 'BOT-08', stateUrl: '/api/kronos-bot/state', leverage: 3 },
+        'view-bot09': { botId: 'BOT-09', stateUrl: '/api/bot09/state', leverage: 3 },
+        'view-bot10': { botId: 'BOT-10', stateUrl: '/api/bot10/state', leverage: 3 },
     };
+
+    const _fleetStateCache = {};
 
     function _extractSymbolFromNode(el) {
         if (!el) return '';
-        const attrSym = el.getAttribute('data-symbol') || el.getAttribute('data-sym') || '';
+        const attrSym = el.getAttribute && (el.getAttribute('data-symbol') || el.getAttribute('data-sym') || '');
         if (attrSym) return attrSym.toUpperCase().trim();
+        if (el.value && /^[A-Z0-9]{2,12}USDT$/i.test(String(el.value).trim())) {
+            return String(el.value).toUpperCase().trim();
+        }
         const txt = (el.textContent || '').toUpperCase();
         const m = txt.match(/\b([A-Z0-9]{2,12}USDT)\b/);
         return m ? m[1] : '';
+    }
+
+    function _findSelectedSymbolInView(viewEl, target) {
+        // 1. Direct clicked row/card/chip
+        const row = target && target.closest ? target.closest('tr, [data-symbol], [data-sym], .watchlist-row, .scanner-row, .symbol-card, .asset-card, .kb-row') : null;
+        let sym = _extractSymbolFromNode(row);
+        if (sym) return { sym, row };
+
+        // 2. Currently selected/active row or symbol selector in the view
+        const selectors = [
+            'tr.active', 'tr.selected', '.watchlist-row.active', '.scanner-row.active',
+            '[data-symbol].active', '[data-sym].active',
+            'select[id*="symbol"]', 'select[id*="sym"]',
+            '[id*="chart-sym"]', '[id*="selected-sym"]', '[id*="active-sym"]',
+            '[id*="hero-sym"]', '.chart-symbol-title', '.active-symbol'
+        ];
+        for (const sel of selectors) {
+            const el = viewEl.querySelector(sel);
+            sym = _extractSymbolFromNode(el);
+            if (sym) return { sym, row: el };
+        }
+        // 3. Fallback: first USDT symbol in a chart header or title inside the view
+        const hdr = viewEl.querySelector('h2, h3, .panel-title, .chart-header, .chart-title');
+        sym = _extractSymbolFromNode(hdr);
+        return { sym, row: null };
+    }
+
+    async function _hydrateBracketFromState(cfg, sym) {
+        try {
+            const now = Date.now();
+            let snap = _fleetStateCache[cfg.botId];
+            if (!snap || (now - snap._ts) > 15000) {
+                const res = await fetch(cfg.stateUrl);
+                if (res.ok) {
+                    const data = await res.json();
+                    snap = { data, _ts: now };
+                    _fleetStateCache[cfg.botId] = snap;
+                }
+            }
+            const d = snap && snap.data ? snap.data : {};
+            const lists = [
+                d.watchlist, d.candidates, d.evaluations, d.qualified_pins,
+                d.scanner && d.scanner.evaluations,
+                d.state && d.state.watchlist,
+                d.state && d.state.evaluations,
+            ].filter(Array.isArray);
+            for (const arr of lists) {
+                const hit = arr.find((r) => String(r && r.symbol || '').toUpperCase() === sym);
+                if (hit) {
+                    const ep = Number(hit.live_price || hit.mark_price || hit.entry_price || hit.entry_ref_price || hit.last_price || 0);
+                    const sl = Number(hit.stop_loss || hit.sl_price || 0);
+                    const tp = Number(hit.take_profit || hit.tp_price || 0);
+                    const rawSide = String(hit.signal_side || hit.side || hit.direction || '').toUpperCase();
+                    const side = (rawSide === 'SELL' || rawSide === 'SHORT') ? 'SELL' : 'BUY';
+                    return {
+                        entry_price: ep,
+                        mark_price: ep,
+                        stop_loss: sl,
+                        take_profit: tp,
+                        side,
+                        verdict: hit.verdict || (hit.approved ? 'GO' : (hit.veto_reason || '')),
+                    };
+                }
+            }
+        } catch (_) {}
+        return {};
     }
 
     function attachFleetDelegation() {
@@ -337,31 +408,46 @@
         document.addEventListener('contextmenu', (ev) => {
             const viewEl = ev.target && ev.target.closest ? ev.target.closest('.app-view') : null;
             if (!viewEl) return;
-            const botId = FLEET_VIEW_BOT_MAP[viewEl.id];
-            if (!botId) return;
-            const row = ev.target.closest('tr, [data-symbol], [data-sym], .watchlist-row, .scanner-row');
-            const canvas = ev.target.closest('canvas');
-            if (!row && !canvas) return;
-            let sym = _extractSymbolFromNode(row);
-            if (!sym) {
-                const symEl = viewEl.querySelector('[data-symbol], select[id*="symbol"], .active-symbol, [id*="selected-sym"]');
-                sym = symEl ? (symEl.value || _extractSymbolFromNode(symEl)) : '';
-            }
+            const cfg = FLEET_VIEW_CONFIG[viewEl.id];
+            if (!cfg) return;
+            // Allow right-click on any row, card, chart, canvas, or selected-asset container
+            const interactive = ev.target.closest('tr, canvas, [data-symbol], [data-sym], .watchlist-row, .scanner-row, .symbol-card, .asset-card, .chart-container, .chart-panel, .panel, .card');
+            if (!interactive) return;
+
+            const { sym, row } = _findSelectedSymbolInView(viewEl, ev.target);
             if (!sym) return;
-            const ep = Number((row && row.getAttribute('data-price')) || 0);
-            const sl = Number((row && row.getAttribute('data-sl')) || 0);
-            const tp = Number((row && row.getAttribute('data-tp')) || 0);
-            const lev = Number((row && row.getAttribute('data-leverage')) || 3);
-            const sideAttr = (row && (row.getAttribute('data-side') || '')).toUpperCase();
-            openMenu(ev, {
-                bot_id: botId,
+
+            const ep = Number((row && row.getAttribute && row.getAttribute('data-price')) || 0);
+            const sl = Number((row && row.getAttribute && row.getAttribute('data-sl')) || 0);
+            const tp = Number((row && row.getAttribute && row.getAttribute('data-tp')) || 0);
+            const lev = Number((row && row.getAttribute && row.getAttribute('data-leverage')) || cfg.leverage || 3);
+            const sideAttr = (row && row.getAttribute && (row.getAttribute('data-side') || '')).toUpperCase();
+
+            const basePayload = {
+                bot_id: cfg.botId,
                 symbol: sym,
                 side: sideAttr === 'SELL' || sideAttr === 'SHORT' ? 'SELL' : 'BUY',
                 entry_price: ep,
                 stop_loss: sl,
                 take_profit: tp,
                 leverage: lev,
-            });
+            };
+
+            openMenu(ev, basePayload);
+
+            // Hydrate live mark/SL/TP in background if not present on DOM attributes
+            if (ep <= 0) {
+                _hydrateBracketFromState(cfg, sym).then((live) => {
+                    if (!live || !live.entry_price) return;
+                    const menu = document.getElementById('kronos-aws-ctx-menu');
+                    if (!menu || menu.style.display === 'none') return;
+                    const merged = { ...basePayload, ...live };
+                    const buyBtn = menu.querySelector('[data-act="aws_buy"]');
+                    const sellBtn = menu.querySelector('[data-act="aws_sell"]');
+                    if (buyBtn) buyBtn.onclick = () => openModal({ ...merged, side: 'BUY', leverage: lev });
+                    if (sellBtn) sellBtn.onclick = () => openModal({ ...merged, side: 'SELL', leverage: lev });
+                });
+            }
         });
     }
 
