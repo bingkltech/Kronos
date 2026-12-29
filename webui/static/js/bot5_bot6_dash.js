@@ -1164,4 +1164,44 @@
       loadBot6Dashboard();
     }
   };
+
+  // ==========================================================================
+  // AUTO-LOAD & LIVE AUTO-SCAN (No manual "Scan" button required)
+  // ==========================================================================
+  function _isViewVisible(id) {
+    const el = document.getElementById(id);
+    return Boolean(el && el.style.display !== 'none' && el.offsetParent !== null);
+  }
+
+  function _bindAutoLoad(viewId, loaderFn) {
+    const el = document.getElementById(viewId);
+    if (!el) return;
+    let wasVisible = _isViewVisible(viewId);
+    if (wasVisible) loaderFn();
+    if (typeof window.MutationObserver !== 'undefined') {
+      const mo = new window.MutationObserver(() => {
+        const nowVisible = _isViewVisible(viewId);
+        if (nowVisible && !wasVisible) {
+          loaderFn();
+        }
+        wasVisible = nowVisible;
+      });
+      mo.observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
+    }
+  }
+
+  function _initBot56AutoScan() {
+    _bindAutoLoad('view-bot5', () => window.loadBot5Dashboard());
+    _bindAutoLoad('view-bot6', () => window.loadBot6Dashboard());
+    window.setInterval(() => {
+      if (_isViewVisible('view-bot5')) window.loadBot5Dashboard();
+      if (_isViewVisible('view-bot6')) window.loadBot6Dashboard();
+    }, 30000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', _initBot56AutoScan);
+  } else {
+    _initBot56AutoScan();
+  }
 })();
