@@ -1200,7 +1200,50 @@
     }
   }
 
+  function _initTwinSplitResizers() {
+    const saved = Number(localStorage.getItem('kronos_twin_split_pct') || 35);
+    const initPct = Number.isFinite(saved) && saved >= 18 && saved <= 65 ? saved : 35;
+    document.querySelectorAll('.twin-main-grid').forEach((grid) => {
+      if (grid.dataset.resizerBound) return;
+      const panels = Array.from(grid.children).filter((el) => el.classList && el.classList.contains('twin-panel'));
+      if (panels.length < 2) return;
+      grid.dataset.resizerBound = '1';
+      grid.style.setProperty('--twin-left-w', `${initPct}%`);
+      const handle = document.createElement('div');
+      handle.className = 'twin-col-resizer';
+      handle.title = 'Drag left/right to resize Darwin Assets table vs. Charts';
+      grid.insertBefore(handle, panels[1]);
+
+      let dragging = false;
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        dragging = true;
+        handle.classList.add('is-dragging');
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        const rect = grid.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const pct = Math.max(18, Math.min(65, ((e.clientX - rect.left) / rect.width) * 100));
+        grid.style.setProperty('--twin-left-w', `${pct.toFixed(1)}%`);
+        try { localStorage.setItem('kronos_twin_split_pct', pct.toFixed(1)); } catch (_) {}
+        window.dispatchEvent(new Event('resize'));
+      });
+      window.addEventListener('mouseup', () => {
+        if (!dragging) return;
+        dragging = false;
+        handle.classList.remove('is-dragging');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        window.dispatchEvent(new Event('resize'));
+      });
+    });
+  }
+
   function _initBot56AutoScan() {
+    _initTwinSplitResizers();
     _bindAutoLoad('view-bot5', () => window.loadBot5Dashboard());
     _bindAutoLoad('view-bot6', () => window.loadBot6Dashboard());
     window.setInterval(() => {

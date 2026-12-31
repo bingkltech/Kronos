@@ -111,14 +111,44 @@
 
 .twin-main-grid {
   display: grid;
-  grid-template-columns: minmax(320px, 0.95fr) minmax(0, 1.85fr);
-  gap: 14px;
+  grid-template-columns: var(--twin-left-w, 35%) 8px minmax(0, 1fr);
+  gap: 6px;
   align-items: start;
+}
+
+.twin-col-resizer {
+  width: 8px;
+  min-height: 460px;
+  align-self: stretch;
+  cursor: col-resize;
+  border-radius: 4px;
+  background: rgba(51, 65, 85, 0.35);
+  transition: background 0.15s ease;
+  position: relative;
+}
+
+.twin-col-resizer:hover,
+.twin-col-resizer.is-dragging {
+  background: rgba(34, 211, 238, 0.55);
+}
+
+.twin-col-resizer::after {
+  content: "⋮";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(148, 163, 184, 0.85);
+  font-size: 13px;
+  pointer-events: none;
 }
 
 @media (max-width: 1200px) {
   .twin-main-grid {
     grid-template-columns: 1fr;
+  }
+  .twin-col-resizer {
+    display: none;
   }
 }
 
