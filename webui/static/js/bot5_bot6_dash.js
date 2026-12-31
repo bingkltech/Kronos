@@ -189,6 +189,9 @@
     }
     if (window.KronosTable && wrap) {
       const isBot6 = botId === 'BOT-06';
+      const gatesPassed = (r) => (Array.isArray(r.gates) ? r.gates.filter((g) => g && g.passed).length : 0);
+      const gatesTotal = (r) => (Array.isArray(r.gates) && r.gates.length ? r.gates.length : 6);
+      const approvalRank = (r) => (r.approved ? 10000 : 0) + gatesPassed(r) * 1000 + Number(r.conviction_pct || 0);
       window.KronosTable.render(wrap, {
         rows: rows || [],
         searchable: true,
@@ -203,7 +206,7 @@
           ...(isBot6 ? [{ key: 'passive_limit_price', label: 'GTX Limit', mono: true, sortValue: (r) => Number(r.limit_discount_bps || 0), render: (r) => `<span class="text-cyan">${fmtPrice(r.passive_limit_price)} (-${esc(r.limit_discount_bps)}bps)</span>` }] : []),
           { key: 'direction', label: 'Dir', render: (r) => `<span class="badge-regime ${r.direction === 'LONG' ? 'regime-bull' : r.direction === 'SHORT' ? 'regime-bear' : 'regime-chop'}">${esc(r.direction)}</span>` },
           { key: 'adx_14', label: isBot6 ? 'ADX / RSI' : 'ADX / Ext', mono: true, sortValue: (r) => Number(r.adx_14 || 0), render: (r) => isBot6 ? `${esc(r.adx_14)} / ${esc(r.rsi_14)}` : `${esc(r.adx_14)} / ${esc(r.extension_atr)}x` },
-          { key: 'conviction_pct', label: 'Score', mono: true, sortValue: (r) => Number(r.conviction_pct || 0), render: (r) => `<strong>${r.conviction_pct}%</strong>` },
+          { key: 'conviction_pct', label: 'Gates / Score', mono: true, sortValue: approvalRank, render: (r) => `<strong class="${r.approved ? 'text-pos' : ''}">${gatesPassed(r)}/${gatesTotal(r)}</strong> <span class="text-muted">${r.conviction_pct}%</span>` },
           { key: 'veto_reason', label: 'Gate Status', render: (r) => `<span style="font-size:11px;">${esc(r.veto_reason || 'All 6 Gates Passed')}</span>` },
           { key: 'action', label: 'Action', sortable: false, render: (r) => r.ticket ? `<button type="button" class="${r.approved ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="event.stopPropagation();${onOrderSym}('${esc(r.symbol)}', ${!r.approved})">${r.approved ? (isBot6 ? 'Post GTX' : 'Execute') : 'Stage'}</button>` : '--' },
         ],
