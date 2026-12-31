@@ -177,10 +177,16 @@
     }
   }
 
+  const twinTableWrapCache = new Map();
+
   function renderUnifiedTwinScannerTable(tbodyId, rows, botId, onSelectSym, onOrderSym, snapshot) {
-    const tbody = document.getElementById(tbodyId);
-    if (!tbody) return;
-    const wrap = tbody.closest('.table-scroll-wrap') || tbody.parentElement;
+    let wrap = twinTableWrapCache.get(tbodyId);
+    if (!wrap || !document.body.contains(wrap)) {
+      const tbody = document.getElementById(tbodyId);
+      if (!tbody) return;
+      wrap = tbody.closest('.table-scroll-wrap') || tbody.parentElement;
+      if (wrap) twinTableWrapCache.set(tbodyId, wrap);
+    }
     if (window.KronosTable && wrap) {
       const isBot6 = botId === 'BOT-06';
       window.KronosTable.render(wrap, {
