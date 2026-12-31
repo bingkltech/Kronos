@@ -770,6 +770,8 @@
             { title: 'Macro Dashboard', sub: 'VIEW · Overview, Live Ledger & VWAP Radar', run: () => window.switchAppView && window.switchAppView('dashboard') },
             { title: 'Universal Bot Settings Base', sub: 'CONFIG · Unified Fleet Settings, Quota Reset & Backtests', run: () => window.switchAppView && window.switchAppView('bot-settings') },
             { title: 'Darwin & ALPHA Intelligence Core', sub: 'INTEL · 50->12 Natural Selection, ELO Arena & Reality Gap', run: () => window.switchAppView && window.switchAppView('intelligence') },
+            { title: 'Model & Predict Lab + Manual Ticket', sub: 'LAB · Neural Model Loader, Binance/CSV Predict & Ledger Report', run: () => window.switchAppView && window.switchAppView('model-lab') },
+            { title: 'Sync Scalper Rules to AWS Relay', sub: 'SCALP · POST /api/scalper/sync-aws', run: () => window.syncScalperAwsRules && window.syncScalperAwsRules() },
             { title: 'Neural Forecaster (BOT-08 KRONOS-AI)', sub: 'VIEW · Pure Neural Cone & Historical Replay', run: () => window.switchAppView && window.switchAppView('forecaster') },
             { title: 'Paper Quant Bot (BOT-01 MACRO)', sub: 'VIEW · Paper Portfolio & 6-Point Gates', run: () => window.switchAppView && window.switchAppView('bot') },
             { title: 'Live Trading Terminal', sub: 'VIEW · Binance Futures Live Execution', run: () => window.switchAppView && window.switchAppView('live') },

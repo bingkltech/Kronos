@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="/static/css/bot5_bot6_dash.css">
     <link rel="stylesheet" href="/static/css/universal_frame.css">
     <link rel="stylesheet" href="/static/css/intelligence_hub.css">
+    <link rel="stylesheet" href="/static/css/model_lab.css">
 </head>
 <body>
 
@@ -78,6 +79,9 @@
                 </button>
                 <button type="button" class="nav-tab" id="tab-intelligence" onclick="switchAppView('intelligence')" title="Unified In-Terminal Darwin Natural Selection + ALPHA Brain + Reality Gap Lab">
                     <span class="nav-dot nav-dot-green"></span> Darwin &amp; ALPHA
+                </button>
+                <button type="button" class="nav-tab" id="tab-model-lab" onclick="switchAppView('model-lab')" title="Kronos Neural Model Registry, Trajectory Forecast Lab &amp; Manual Execution Ticket">
+                    <span class="nav-dot nav-dot-blue"></span> Model &amp; Predict Lab
                 </button>
                 <a href="/darwin-arena" class="nav-tab" id="tab-darwin-arena" style="text-decoration: none;" title="Open Dedicated #darwin-arena Natural Selection &amp; 2D Regime Dashboard">
                     <span class="nav-dot nav-dot-green"></span> Darwin ↗
@@ -163,6 +167,7 @@
                 <button type="button" class="kronos-rail-icon-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')" title="Macro Dashboard">🌐</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base">⚙️</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="intelligence" onclick="switchAppView('intelligence')" title="Darwin &amp; ALPHA Intelligence Core">🧠</button>
+                <button type="button" class="kronos-rail-icon-btn" data-rail-view="model-lab" onclick="switchAppView('model-lab')" title="Model &amp; Predict Lab">🧪</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot5" onclick="switchAppView('bot5')" title="BOT-05 NEON-5">💠</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot6" onclick="switchAppView('bot6')" title="BOT-06 NEON-6">🛡️</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="tiger" onclick="switchAppView('tiger')" title="Stalking Tiger">🐅</button>
@@ -170,7 +175,7 @@
             </div>
 
             <div class="kronos-rail-body">
-                <!-- Server Health (/api/health) -->
+                <!-- Server Health (/api/health, /api/telemetry/status, /api/model-status) -->
                 <div class="rail-module">
                     <div class="rail-module-hdr">
                         <span>Server Health</span>
@@ -178,6 +183,8 @@
                     </div>
                     <div class="rail-kv"><span>Instance</span><strong id="rail-health-instance">PC</strong></div>
                     <div class="rail-kv"><span>Engine State</span><strong id="rail-health-state">STANDBY</strong></div>
+                    <div class="rail-kv"><span>Swarm WS</span><strong id="rail-ws-hub" class="text-cyan">--</strong></div>
+                    <div class="rail-kv"><span>Neural Model</span><strong id="rail-model-loaded">--</strong></div>
                     <div class="rail-kv"><span>Heartbeat</span><strong id="rail-health-ts">--:--:--Z</strong></div>
                 </div>
 
@@ -227,6 +234,7 @@
                         <button type="button" class="rail-jump-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')"><span>🌐 Macro &amp; Ledger</span><span class="rail-jump-slot">MAIN</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')"><span>⚙️ Bot Config Base</span><span class="rail-jump-slot">ALL</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="intelligence" onclick="switchAppView('intelligence')"><span>🧠 Darwin &amp; ALPHA</span><span class="rail-jump-slot">CORE</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="model-lab" onclick="switchAppView('model-lab')"><span>🧪 Model &amp; Predict</span><span class="rail-jump-slot">LAB</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="bot5" onclick="switchAppView('bot5')"><span>💠 NEON-5 Runner</span><span class="rail-jump-slot">BOT-05</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="bot6" onclick="switchAppView('bot6')"><span>🛡️ NEON-6 Maker</span><span class="rail-jump-slot">BOT-06</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="tiger" onclick="switchAppView('tiger')"><span>🐅 Stalking Tiger</span><span class="rail-jump-slot">BOT-03</span></button>
@@ -824,7 +832,7 @@
             </div>
 
             <!-- MAIN WORKSPACE: ZONE 2 (LEFT RAIL) + ZONES 3 & 4 (HERO + CONE CHART) -->
-            <div class="kb-main-grid">
+            <div class="kb-main-grid" data-split-pane="forecaster-main" data-split-default="30" data-split-min="20" data-split-max="48">
                 <!-- ZONE 2: CROSS-SECTIONAL RANKED WATCHLIST RAIL -->
                 <div class="kb-panel">
                     <div class="kb-panel-hdr">
@@ -2089,6 +2097,7 @@
                 <div class="control-bar-actions">
                     <button type="button" class="btn-success" onclick="saveScalperConfig()">Save &amp; Apply All</button>
                     <button type="button" class="btn-primary" onclick="loadScalperRadar()">Scan Universe Now</button>
+                    <button type="button" class="btn-secondary" onclick="window.syncScalperAwsRules && window.syncScalperAwsRules()" title="Validate &amp; Sync Distilled Scalper Rules to AWS Relay">Sync AWS Rules</button>
                     <button type="button" class="btn-secondary" onclick="resetScalperDefaults()">Defaults</button>
                     <button type="button" class="btn-danger" onclick="resetScalperSlot()">Clear Slot / Cooldowns</button>
                 </div>
@@ -4442,6 +4451,282 @@
         </div>
     </div>
 
+    <!-- ======================================================================= -->
+    <!-- VIEW 12: KRONOS MODEL REGISTRY, TRAJECTORY FORECASTER LAB & TICKET HUB  -->
+    <!-- ======================================================================= -->
+    <div id="view-model-lab" class="app-view" style="display: none;">
+        <div class="ml-root">
+            <!-- Top Command Bar -->
+            <div class="ml-cmd-bar">
+                <div class="ml-cmd-left">
+                    <span class="ml-badge-hero">🧪 KRONOS MODEL &amp; TRAJECTORY LAB</span>
+                    <span class="ml-chip" id="ml-model-status-chip">MODEL: STANDBY</span>
+                    <span class="ml-chip" id="ml-data-chip">DATA: Loading...</span>
+                    <span class="ml-chip" id="ml-predict-type">Context: Tail-Sliced &le; 512 bars</span>
+                </div>
+                <div class="ml-cmd-right">
+                    <button type="button" class="btn-secondary btn-sm" onclick="window.loadModelLab && window.loadModelLab()">Refresh Registry</button>
+                    <button type="button" class="btn-primary btn-sm" id="ml-run-predict-btn">Run Kronos Forecast</button>
+                </div>
+            </div>
+
+            <!-- Resizable 2-Pane Workbench -->
+            <div class="ml-split-wrap" data-split-pane="model-lab-main" data-split-default="34" data-split-min="24" data-split-max="52">
+                <!-- LEFT PANE: MODEL REGISTRY + DATA FETCHER + FORECAST KNOBS -->
+                <div class="ml-left-col">
+                    <!-- Model Registry -->
+                    <div class="panel" data-collapsible="true" data-drag-item="ml-models">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <span class="panel-title">1. Kronos Neural Model Registry</span>
+                                <span class="panel-subtitle">/api/available-models · /api/model-status · /api/load-model</span>
+                            </div>
+                        </div>
+                        <div class="panel-body-collapsible" style="display:flex;flex-direction:column;gap:10px;">
+                            <div id="ml-model-cards" class="ml-model-cards">
+                                <div style="font-size:11.5px;color:var(--text-muted);">Loading registered checkpoints...</div>
+                            </div>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <select id="ml-device-select" class="field-select field-select-sm" style="flex:1;" aria-label="Compute device">
+                                    <option value="cpu" selected>CPU (Deterministic)</option>
+                                    <option value="cuda">CUDA GPU</option>
+                                </select>
+                                <button type="button" class="btn-primary btn-sm" id="ml-mount-btn">Mount Model</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Binance Live K-Lines + Local CSV Browser -->
+                    <div class="panel" data-collapsible="true" data-drag-item="ml-data">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <span class="panel-title">2. Market Data &amp; CSV Dataset Source</span>
+                                <span class="panel-subtitle">/api/binance/fetch-klines · /api/data-files · /api/load-data</span>
+                            </div>
+                            <span class="ml-chip" id="ml-csv-count">0 files</span>
+                        </div>
+                        <div class="panel-body-collapsible" style="display:flex;flex-direction:column;gap:10px;">
+                            <div class="ml-form-grid-3">
+                                <div class="field-group">
+                                    <label class="field-label" for="ml-binance-symbol">Symbol</label>
+                                    <select id="ml-binance-symbol" class="field-select field-select-sm"></select>
+                                </div>
+                                <div class="field-group">
+                                    <label class="field-label" for="ml-binance-interval">Interval</label>
+                                    <select id="ml-binance-interval" class="field-select field-select-sm"></select>
+                                </div>
+                                <div class="field-group">
+                                    <label class="field-label" for="ml-binance-limit">Bars (&le;512)</label>
+                                    <input type="number" id="ml-binance-limit" class="field-input" min="50" max="512" value="512">
+                                </div>
+                            </div>
+                            <button type="button" class="btn-secondary btn-sm" id="ml-fetch-klines-btn">Fetch Binance K-Lines</button>
+
+                            <div class="field-group" style="margin-top:4px;">
+                                <label class="field-label" for="ml-csv-filter">Local Historical CSVs (data/*.csv)</label>
+                                <input type="search" id="ml-csv-filter" class="field-input" placeholder="Filter local CSV files...">
+                            </div>
+                            <div id="ml-csv-list" class="ml-csv-list"></div>
+                        </div>
+                    </div>
+
+                    <!-- Forecast Parameters -->
+                    <div class="panel" data-collapsible="true" data-drag-item="ml-params">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <span class="panel-title">3. Trajectory Prediction Parameters</span>
+                                <span class="panel-subtitle">/api/predict (Strict 512-bar tail-slicing contract)</span>
+                            </div>
+                        </div>
+                        <div class="panel-body-collapsible" style="display:flex;flex-direction:column;gap:10px;">
+                            <div class="ml-form-grid-3">
+                                <div class="field-group">
+                                    <label class="field-label" for="ml-lookback">Lookback (&le;512)</label>
+                                    <input type="number" id="ml-lookback" class="field-input" min="20" max="512" value="400">
+                                </div>
+                                <div class="field-group">
+                                    <label class="field-label" for="ml-pred-len">Horizon Bars</label>
+                                    <input type="number" id="ml-pred-len" class="field-input" min="5" max="240" value="60">
+                                </div>
+                                <div class="field-group">
+                                    <label class="field-label" for="ml-temperature">Temperature</label>
+                                    <input type="number" id="ml-temperature" class="field-input" min="0.2" max="1.5" step="0.05" value="1.0">
+                                </div>
+                            </div>
+                            <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-secondary);cursor:pointer;">
+                                <input type="checkbox" id="ml-use-tail" checked>
+                                <span>Tail-Slice Mode (Latest 512 bars &rarr; Live Edge; uncheck for Head Backtest Split vs. Actual)</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- RIGHT PANE: CHART + COMPARISON TABLE + MANUAL EXECUTION / TRADE REPORT -->
+                <div class="ml-right-col">
+                    <!-- Dataset Summary & Trajectory Chart -->
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Trajectory Forecast Stage &amp; OHLCV Telemetry</span>
+                                <span class="panel-subtitle">Interactive Plotly Candlestick + Predicted Close Trajectory (with Canvas fallback)</span>
+                            </div>
+                        </div>
+                        <div class="ml-data-summary-grid" style="margin-bottom:10px;">
+                            <div class="ml-sub-stat"><span>Rows Loaded</span><strong id="ml-sum-rows">--</strong></div>
+                            <div class="ml-sub-stat"><span>Timeframe / Src</span><strong id="ml-sum-tf">--</strong></div>
+                            <div class="ml-sub-stat"><span>Price Range</span><strong id="ml-sum-range">--</strong></div>
+                            <div class="ml-sub-stat"><span>Date Span</span><strong id="ml-sum-dates">--</strong></div>
+                        </div>
+                        <div id="ml-chart-host" class="ml-chart-host"></div>
+                    </div>
+
+                    <!-- Sortable / Filterable Comparison Table -->
+                    <div class="panel" data-collapsible="true" data-drag-item="ml-comp-panel">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Predicted vs. Actual Bar Comparison Ledger</span>
+                                <span class="panel-subtitle">Click header to sort · Shift+Click multi-sort · Click row to inspect</span>
+                            </div>
+                        </div>
+                        <div class="panel-body-collapsible">
+                            <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
+                                <table class="quant-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Bar #</th>
+                                            <th>Timestamp</th>
+                                            <th>Actual Open</th>
+                                            <th>Actual Close</th>
+                                            <th>Pred Open</th>
+                                            <th>Pred Close</th>
+                                            <th>Delta / H-L</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="ml-comparison-tbody">
+                                        <tr><td colspan="7" class="empty-cell">Run a Kronos trajectory forecast to inspect predicted bars vs. actuals.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Manual Execution Ticket & Canonical Trade Reporter -->
+                    <div class="panel" data-collapsible="true" data-drag-item="ml-ticket-panel">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Execution Ticket &amp; Canonical Ledger Reporter</span>
+                                <span class="panel-subtitle">/api/bot/place-order · /api/live/place-order · /api/trades/report</span>
+                            </div>
+                            <div class="ml-ticket-tabs">
+                                <button type="button" class="ml-ticket-tab active" data-ml-ticket-tab="paper">Paper Ticket</button>
+                                <button type="button" class="ml-ticket-tab" data-ml-ticket-tab="report">Report Trade</button>
+                                <button type="button" class="ml-ticket-tab" data-ml-ticket-tab="live">Live Gate Check</button>
+                            </div>
+                        </div>
+                        <div class="panel-body-collapsible" style="display:flex;flex-direction:column;gap:10px;">
+                            <div data-ml-ticket-pane="paper" style="display:block;">
+                                <form id="ml-paper-order-form" class="ml-form-grid-3">
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-ord-symbol">Symbol</label>
+                                        <input type="text" id="ml-ord-symbol" class="field-input" value="BTCUSDT" required>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-ord-side">Side</label>
+                                        <select id="ml-ord-side" class="field-select field-select-sm">
+                                            <option value="BUY">BUY (LONG)</option>
+                                            <option value="SELL">SELL (SHORT)</option>
+                                        </select>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-ord-notional">Notional (USD)</label>
+                                        <input type="text" id="ml-ord-notional" class="field-input" value="50.00" required>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-ord-price">Override Price (Optional)</label>
+                                        <input type="text" id="ml-ord-price" class="field-input" placeholder="Auto mark price">
+                                    </div>
+                                    <div style="display:flex;align-items:flex-end;">
+                                        <button type="submit" class="btn-success btn-sm">Dispatch Paper Ticket</button>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <div data-ml-ticket-pane="report" style="display:none;">
+                                <form id="ml-trade-report-form" class="ml-form-grid-3">
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-rep-bot">Bot ID</label>
+                                        <select id="ml-rep-bot" class="field-select field-select-sm">
+                                            <option value="MACRO">BOT-01 MACRO</option>
+                                            <option value="LIGHTNING">BOT-02 LIGHTNING</option>
+                                            <option value="STALKING_TIGER">BOT-03 TIGER</option>
+                                            <option value="NEON">BOT-04 NEON-LEGACY</option>
+                                            <option value="NEON_5">BOT-05 NEON-5</option>
+                                            <option value="NEON_6">BOT-06 NEON-6</option>
+                                            <option value="HVN_ABSORPTION">BOT-07 HVN-ABS</option>
+                                            <option value="KRONOS_AI">BOT-08 KRONOS-AI</option>
+                                        </select>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-rep-mode">Mode</label>
+                                        <select id="ml-rep-mode" class="field-select field-select-sm">
+                                            <option value="PAPER" selected>PAPER</option>
+                                            <option value="LIVE">LIVE</option>
+                                        </select>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-rep-symbol">Symbol</label>
+                                        <input type="text" id="ml-rep-symbol" class="field-input" value="BTCUSDT" required>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-rep-side">Side</label>
+                                        <select id="ml-rep-side" class="field-select field-select-sm">
+                                            <option value="BUY">BUY</option>
+                                            <option value="SELL">SELL</option>
+                                        </select>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-rep-entry">Entry Price (String)</label>
+                                        <input type="text" id="ml-rep-entry" class="field-input" placeholder="65432.10" required>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-rep-exit">Exit Price (String)</label>
+                                        <input type="text" id="ml-rep-exit" class="field-input" placeholder="65800.50">
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-rep-qty">Quantity</label>
+                                        <input type="text" id="ml-rep-qty" class="field-input" value="0.001" required>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-rep-pnl">Realized PnL USD</label>
+                                        <input type="text" id="ml-rep-pnl" class="field-input" placeholder="0.00">
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="ml-rep-reason">Exit Reason</label>
+                                        <input type="text" id="ml-rep-reason" class="field-input" value="MANUAL_AUDIT_REPORT">
+                                    </div>
+                                    <div style="display:flex;align-items:flex-end;">
+                                        <button type="submit" class="btn-primary btn-sm">Commit to Ledger</button>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <div data-ml-ticket-pane="live" style="display:none;">
+                                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                                    <span style="font-size:12px;color:var(--text-secondary);">Verify live exchange credential &amp; order dispatch gate via <code>POST /api/live/place-order</code>.</span>
+                                    <button type="button" class="btn-danger btn-sm" id="ml-live-gate-btn">Probe Live Order Gate</button>
+                                </div>
+                            </div>
+
+                            <div id="ml-ticket-result" style="font-family:var(--font-mono);font-size:11px;color:var(--accent-cyan);padding:6px 9px;background:var(--bg-subtle);border:1px solid var(--border-subtle);border-radius:6px;">
+                                Ready for order ticket or canonical ledger report.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
         </main>
     </div>
 
@@ -4492,5 +4777,6 @@
     <script src="/static/js/universal_bot_settings.js"></script>
     <script src="/static/js/workspace_interactions.js"></script>
     <script src="/static/js/intelligence_hub.js"></script>
+    <script src="/static/js/model_lab.js"></script>
 </body>
 </html>

@@ -106,6 +106,8 @@ function switchAppView(viewName) {
         if (typeof window.loadUniversalBotSettings === 'function') window.loadUniversalBotSettings();
     } else if (viewName === 'intelligence') {
         if (typeof window.loadIntelligenceHub === 'function') window.loadIntelligenceHub();
+    } else if (viewName === 'model-lab') {
+        if (typeof window.loadModelLab === 'function') window.loadModelLab();
     }
 }
 
