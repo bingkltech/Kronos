@@ -3096,6 +3096,7 @@ def _extract_active_aws_positions(status_payload):
         status_payload.get("positions")
         or status_payload.get("active_positions")
         or status_payload.get("open_positions")
+        or (status_payload.get("live_account") or {}).get("positions")
         or (status_payload.get("account") or {}).get("positions")
         or (status_payload.get("live") or {}).get("positions")
         or []
@@ -3110,7 +3111,7 @@ def _extract_active_aws_positions(status_payload):
         if not sym:
             continue
         try:
-            amt = abs(Decimal(str(p.get("positionAmt") or p.get("quantity") or p.get("size") or p.get("notional_usd") or p.get("notional") or "0")))
+            amt = abs(Decimal(str(p.get("positionAmt") or p.get("position_amt") or p.get("quantity") or p.get("size") or p.get("notional_usd") or p.get("notional") or "0")))
         except Exception:
             amt = Decimal("0")
         if amt > Decimal("0") or p.get("is_open") is True:
@@ -3121,15 +3122,29 @@ def _extract_active_aws_positions(status_payload):
 
 @app.route('/api/aws/active-positions', methods=['GET'])
 def get_aws_active_positions():
-    """Check AWS EC2 live active positions to prevent duplicate commits on the same asset."""
+    """Check AWS EC2 live active positions & wallet balance to prevent duplicate commits."""
     try:
         instance_tag = os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper()
         if instance_tag != "AWS":
             if not (aws_bridge and aws_bridge.is_connected()):
                 return jsonify({"success": False, "connected": False, "symbols": [], "positions": [], "error": "AWS EC2 tunnel offline."}), 200
-            remote_st = aws_bridge.fetch_remote_json('/api/live/status', timeout=5.0)
+            remote_st = aws_bridge.fetch_remote_json('/api/executioner/status', timeout=5.0)
+            if not remote_st:
+                remote_st = aws_bridge.fetch_remote_json('/api/live/status', timeout=5.0)
             positions, syms = _extract_active_aws_positions(remote_st)
-            return jsonify({"success": True, "connected": True, "symbols": sorted(syms), "positions": positions})
+            la = (remote_st or {}).get("live_account") or {}
+            pol = (remote_st or {}).get("policy") or {}
+            return jsonify({
+                "success": True,
+                "connected": True,
+                "symbols": sorted(syms),
+                "positions": positions,
+                "wallet_balance_usd": str(la.get("total_wallet_balance_usd") or la.get("wallet_balance_usd") or "0"),
+                "available_balance_usd": str(la.get("available_balance_usd") or "0"),
+                "policy_leverage": int(pol.get("leverage", 8) or 8),
+                "max_daily_loss_usd": str(pol.get("max_daily_loss_usd", "25.00")),
+                "bot_tiers": (remote_st or {}).get("bot_tiers") or {},
+            })
         # On AWS EC2 directly
         live_st = None
         if hasattr(quant_bot, "get_live_status"):
@@ -3170,12 +3185,12 @@ def dispatch_live_order_to_aws():
         sl_p = Decimal(str(req.get("stop_loss", "0")))
         tp_p = Decimal(str(req.get("take_profit", "0")))
         margin_usd = Decimal(str(req.get("margin_usd", "15.00")))
-        leverage = max(1, min(5, int(req.get("leverage", 3))))
+        leverage = max(1, min(10, int(req.get("leverage", 8))))
 
         if entry_p <= Decimal("0") or sl_p <= Decimal("0") or tp_p <= Decimal("0"):
             return jsonify({"success": False, "error": "Entry, Stop-Loss, and Take-Profit must be > 0."}), 400
-        if margin_usd < Decimal("5.00") or margin_usd > Decimal("250.00"):
-            return jsonify({"success": False, "error": "Margin must be between $5.00 and $250.00."}), 400
+        if margin_usd < Decimal("5.00") or margin_usd > Decimal("500.00"):
+            return jsonify({"success": False, "error": "Margin must be between $5.00 and $500.00."}), 400
 
         # Lesson #11: Strict Inverted Bracket Guard
         if side == "BUY" and not (sl_p < entry_p < tp_p):
@@ -3188,19 +3203,30 @@ def dispatch_live_order_to_aws():
         sl_pct = (sl_dist / entry_p) * Decimal("100")
         tp_pct = (tp_dist / entry_p) * Decimal("100")
         rr_ratio = (tp_dist / sl_dist) if sl_dist > Decimal("0") else Decimal("0")
-        max_sl_roi_pct = sl_pct * Decimal(leverage)
+        notional_usd = (margin_usd * Decimal(leverage)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        sl_loss_usd = (notional_usd * (sl_dist / entry_p)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-        # Lesson #25: Hard SL ROI Safety Guard
-        if max_sl_roi_pct > Decimal("8.0"):
+        # Dollar & SL-width safety guard (aligned with BOT-08 1.5x ATR & AWS $25 daily loss cap)
+        if sl_pct > Decimal("6.0"):
             return jsonify({
                 "success": False,
-                "error": f"SL ROI {max_sl_roi_pct:.1f}% exceeds 8.0% safety ceiling (reduce leverage or tighten SL).",
+                "error": f"SL distance {sl_pct:.2f}% exceeds 6.0% max width.",
+            }), 400
+        if sl_loss_usd > Decimal("25.00"):
+            return jsonify({
+                "success": False,
+                "error": f"SL dollar risk ${sl_loss_usd} exceeds $25.00 safety ceiling (reduce margin/leverage or tighten SL).",
             }), 400
 
-        secret = (os.getenv("KRONOS_BRIDGE_SECRET") or os.getenv("KRONOS_TELEMETRY_SECRET") or "").strip()
+        secret = (
+            os.getenv("KRONOS_EXECUTIONER_SECRET")
+            or os.getenv("KRONOS_BRIDGE_SECRET")
+            or os.getenv("KRONOS_TELEMETRY_SECRET")
+            or ""
+        ).strip()
         instance_tag = os.getenv("KRONOS_INSTANCE_TAG", "PC").strip().upper()
 
-        # 1. LOCAL PC PATH: Forward signed packet over encrypted AWS tunnel (NEVER execute live on PC)
+        # 1. LOCAL PC PATH: Sign & forward to AWS Headless Executioner (/api/executioner/intent)
         if instance_tag != "AWS":
             if not (aws_bridge and aws_bridge.is_connected()):
                 return jsonify({
@@ -3208,9 +3234,9 @@ def dispatch_live_order_to_aws():
                     "error": "AWS EC2 tunnel is offline. Local PC is strictly forbidden from executing live Binance orders.",
                 }), 503
 
-            # Pre-flight duplicate-asset guard: verify AWS does not already hold an active position on this symbol
+            # Pre-flight duplicate-asset guard via /api/executioner/status
             try:
-                remote_st = aws_bridge.fetch_remote_json('/api/live/status', timeout=5.0)
+                remote_st = aws_bridge.fetch_remote_json('/api/executioner/status', timeout=5.0)
                 _, active_syms = _extract_active_aws_positions(remote_st)
                 if symbol in active_syms:
                     return jsonify({
@@ -3222,29 +3248,48 @@ def dispatch_live_order_to_aws():
             except Exception as chk_err:
                 logger.warning("[AWS-DISPATCH] Pre-flight AWS position check warning for %s: %s", symbol, chk_err)
 
+            from src.quant.aws_executioner import sign_intent_payload
             ts_ms = int(time.time() * 1000)
-            nonce = secrets.token_hex(12)
-            fwd_payload = {
+            intent_id = f"manual_{bot_id.lower()}_{symbol.lower()}_{ts_ms}_{secrets.token_hex(4)}"
+            intent_payload = {
+                "intent_id": intent_id,
+                "bot_id": bot_id,
                 "symbol": symbol,
                 "side": side,
-                "bot_id": bot_id,
                 "entry_price": str(entry_p),
                 "stop_loss": str(sl_p),
                 "take_profit": str(tp_p),
-                "margin_usd": str(margin_usd),
-                "leverage": leverage,
-                "ts_ms": ts_ms,
-                "nonce": nonce,
-                "ttl_sec": 60,
+                "notional_usd": str(notional_usd),
+                "max_slippage_bps": "50",
+                "expires_at_ms": ts_ms + 60_000,
+                "source": "MANUAL_PC_PUSH",
             }
-            if secret:
-                canonical = f"{symbol}|{side}|{entry_p}|{sl_p}|{tp_p}|{margin_usd}|{leverage}|{ts_ms}|{nonce}"
-                fwd_payload["signature"] = hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+            intent_payload["signature"] = sign_intent_payload(intent_payload, secret)
 
-            logger.info("[AWS-DISPATCH] Forwarding 1-click live %s %s (%s) to AWS EC2...", side, symbol, bot_id)
-            remote_res = aws_bridge.post_remote_json('/api/aws/dispatch-live-order', fwd_payload, timeout=15.0)
-            status_code = 200 if (isinstance(remote_res, dict) and remote_res.get("success")) else 502
-            return jsonify(remote_res if isinstance(remote_res, dict) else {"success": False, "error": "Invalid AWS response."}), status_code
+            logger.info("[AWS-DISPATCH] Pushing signed intent %s (%s %s @ %s, notional=$%s, SL=$%s) to AWS Executioner...",
+                        intent_id, side, symbol, entry_p, notional_usd, sl_loss_usd)
+            remote_res = aws_bridge.post_remote_json('/api/executioner/intent', intent_payload, timeout=15.0)
+            if isinstance(remote_res, dict):
+                accepted = bool(remote_res.get("accepted") or remote_res.get("success"))
+                status_str = str(remote_res.get("status") or "")
+                reason_str = str(remote_res.get("reason") or remote_res.get("error") or "")
+                order_id = remote_res.get("order_id")
+                if accepted:
+                    return jsonify({
+                        "success": True,
+                        "status": status_str,
+                        "order_id": order_id,
+                        "intent_id": intent_id,
+                        "notional_usd": str(notional_usd),
+                        "sl_loss_usd": str(sl_loss_usd),
+                        "message": f"AWS {status_str}: {side} {symbol} (${notional_usd} notional, SL risk ~${sl_loss_usd}) — {reason_str}",
+                    }), 200
+                return jsonify({
+                    "success": False,
+                    "status": status_str,
+                    "error": f"AWS Executioner rejected ({status_str}): {reason_str}",
+                }), 409
+            return jsonify({"success": False, "error": "No valid response from AWS Executioner (/api/executioner/intent)."}), 502
 
         # 2. AWS EC2 EXCLUSIVE EXECUTION PATH
         ts_ms = int(req.get("ts_ms", 0) or 0)
@@ -3984,6 +4029,38 @@ def health_check():
 _latest_aws_executioner_report = {}
 _latest_aws_executioner_rx_ms = 0
 
+try:
+    from src.quant.live_projection_monitor import live_projection_monitor
+    live_projection_monitor.start()
+except Exception as _lpm_exc:
+    live_projection_monitor = None
+    print(f">> [LiveProjectionMonitor Init Notice] {_lpm_exc}")
+
+
+@app.route('/api/executioner/projection-alerts', methods=['GET'])
+def get_executioner_projection_alerts():
+    """Return continuous live-position projection status (ALIGNED vs FLIPPED) for UI blinking red alerts."""
+    try:
+        alerts = live_projection_monitor.get_alerts() if live_projection_monitor else {}
+        flipped_list = [v for v in alerts.values() if v.get("flipped") and not v.get("acknowledged")]
+        return jsonify({"ok": True, "alerts": alerts, "active_flip_count": len(flipped_list)})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route('/api/executioner/projection-alerts/ack', methods=['POST'])
+def ack_executioner_projection_alert():
+    """Acknowledge a blinking projection-flip alert for a symbol."""
+    try:
+        body = request.get_json(silent=True) or {}
+        sym = str(body.get("symbol") or "").upper().strip()
+        if not sym or not live_projection_monitor:
+            return jsonify({"ok": False, "error": "INVALID_SYMBOL"}), 400
+        ok = live_projection_monitor.acknowledge(sym)
+        return jsonify({"ok": ok, "symbol": sym})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
 
 @app.route('/api/executioner/aws-report', methods=['POST'])
 def receive_aws_executioner_report():
@@ -3996,6 +4073,16 @@ def receive_aws_executioner_report():
         _latest_aws_executioner_rx_ms = int(time.time() * 1000)
         payload["pc_received_ms"] = _latest_aws_executioner_rx_ms
         _latest_aws_executioner_report = payload
+        # Trigger Owner-Bot-Only Flip Alert (blinking red + email) when AWS reports same bot flipped
+        if payload.get("event") == "OWNER_BOT_FLIPPED" and live_projection_monitor:
+            det = payload.get("detail") or {}
+            if det.get("symbol") and det.get("bot_id"):
+                live_projection_monitor.record_owner_flip(
+                    symbol=det["symbol"],
+                    bot_id=det["bot_id"],
+                    live_side=det.get("live_side", ""),
+                    new_proj=det.get("new_projection", ""),
+                )
         # Atomically mirror to disk so all 11 PC bots & Darwin can read AWS store without network latency
         state_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "aws_executioner_state.json")
         tmp_path = state_path + f".tmp.{os.getpid()}"
@@ -4066,6 +4153,63 @@ def proxy_executioner_policy():
             remote['aws_connected'] = True
             return jsonify(remote)
         return jsonify({"ok": False, "error": (remote or {}).get("error", "AWS_EXECUTIONER_UNREACHABLE")}), 502
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route('/api/executioner/vitals', methods=['GET'])
+def proxy_executioner_vitals():
+    """Proxy real-time AWS EC2 vital signs, bandwidth consumption, and Free-Tier billing forecast."""
+    try:
+        if aws_bridge:
+            remote = aws_bridge.fetch_remote_json('/api/executioner/vitals', timeout=4.0)
+            if remote and remote.get('ok'):
+                remote['aws_connected'] = True
+                return jsonify(remote)
+        return jsonify({"ok": True, "aws_connected": False, "service_status": "OFFLINE"})
+    except Exception as e:
+        return jsonify({"ok": False, "aws_connected": False, "error": str(e)}), 500
+
+
+@app.route('/api/executioner/history', methods=['GET'])
+def proxy_executioner_history():
+    """Fetch 3-month (90d) Binance Futures trade history (bot + manual closes) from AWS with local offline cache."""
+    days = request.args.get('days', '90')
+    cache_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "aws_trade_history_90d.json")
+    try:
+        if aws_bridge:
+            remote = aws_bridge.fetch_remote_json(f'/api/executioner/history?days={days}', timeout=8.0)
+            if remote and remote.get('ok'):
+                try:
+                    tmp = cache_path + f".tmp.{os.getpid()}"
+                    with open(tmp, "w", encoding="utf-8") as f:
+                        json.dump(remote, f)
+                    os.replace(tmp, cache_path)
+                except Exception:
+                    pass
+                remote['source'] = 'AWS_LIVE'
+                return jsonify(remote)
+        if os.path.exists(cache_path):
+            with open(cache_path, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            cached['source'] = 'LOCAL_OFFLINE_CACHE'
+            return jsonify(cached)
+        return jsonify({"ok": True, "days": int(days), "count": 0, "summary": {}, "trades": [], "source": "EMPTY"})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route('/api/executioner/reconcile-now', methods=['POST'])
+def proxy_executioner_reconcile_now():
+    """Trigger immediate Binance -> AWS -> PC state reconciliation after any disconnect."""
+    try:
+        if not aws_bridge:
+            return jsonify({"ok": False, "error": "AWS_BRIDGE_UNAVAILABLE"}), 503
+        remote = aws_bridge.post_remote_json('/api/executioner/reconcile-now', {}, timeout=6.0)
+        if remote and remote.get('ok'):
+            remote['aws_connected'] = True
+            return jsonify(remote)
+        return jsonify({"ok": False, "error": (remote or {}).get("error", "AWS_UNREACHABLE")}), 502
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 
@@ -5730,13 +5874,16 @@ _BOT12_CHART_CACHE: dict = {}
 
 @app.route('/api/bot12/chart', methods=['GET'])
 def get_bot12_chart_data():
-    """Fast cached read-only 5m chart + orderflow delta + BOT-12 FSM feed (120s TTL, zero extra Binance weight)."""
+    """Fast cached read-only Tri-Horizon (Nano/Micro/Macro) feed for BOT-12 Orderflow Command Center."""
     import time as _t
     import urllib.request
-    sym = str(request.args.get('symbol', 'ENAUSDT')).upper().replace('/', '')
+    sym = str(request.args.get('symbol', 'BTCUSDT')).upper().replace('/', '')
+    interval = str(request.args.get('interval', '5m')).lower()
+    if interval not in ('1m', '5m'):
+        interval = '5m'
     now_ts = _t.time()
 
-    # Load BOT-12 heartbeat (fast local file read)
+    # Load BOT-12 atomic heartbeat (O(1) local file read)
     hb = {}
     try:
         status_path = os.path.join(PROJECT_ROOT, "logs", "bot12_orderflow_status.json")
@@ -5748,10 +5895,14 @@ def get_bot12_chart_data():
 
     fsm_states = hb.get("fsm_states") or {}
     sym_fsm = fsm_states.get(sym) or {}
-    darwin_syms = hb.get("darwin_symbols") or ["ENAUSDT", "AAVEUSDT", "ORDIUSDT"]
+    focused_syms = hb.get("focused_symbols") or ["BTCUSDT", "BNBUSDT", "1000PEPEUSDT"]
+    nano_snap = (hb.get("nano_snapshots") or {}).get(sym)
+    macro_snap = (hb.get("macro_snapshots") or {}).get(sym)
 
-    cached = _BOT12_CHART_CACHE.get(sym)
-    if cached and (now_ts - cached["ts"]) < 120:
+    cache_key = f"{sym}:{interval}"
+    ttl = 30 if interval == '1m' else 120
+    cached = _BOT12_CHART_CACHE.get(cache_key)
+    if cached and (now_ts - cached["ts"]) < ttl:
         candles = cached["candles"]
         source = cached["source"]
     else:
@@ -5759,35 +5910,39 @@ def get_bot12_chart_data():
         source = "futures_cache"
         try:
             from src.quant.shared_market_cache import get_shared_klines
-            raw = get_shared_klines(sym, interval="5m", limit=40, ttl_seconds=120, timeout=3) or []
+            raw = get_shared_klines(sym, interval=interval, limit=40, ttl_seconds=ttl, timeout=3) or []
         except Exception:
             raw = []
         if not raw:
             try:
-                url = f"https://data-api.binance.vision/api/v3/klines?symbol={sym}&interval=5m&limit=40"
-                req = urllib.request.Request(url, headers={"User-Agent": "Kronos-BOT12/1.0"})
+                url = f"https://fapi.binance.com/fapi/v1/klines?symbol={sym}&interval={interval}&limit=40"
+                req = urllib.request.Request(url, headers={"User-Agent": "Kronos-BOT12/2.0"})
                 with urllib.request.urlopen(req, timeout=3) as resp:
                     raw = json.loads(resp.read().decode("utf-8"))
-                source = "binance_vision"
+                source = "binance_fapi"
             except Exception:
                 raw = []
 
         candles = []
+        running_cvd = 0.0
         for k in raw[-30:]:
             o, h, l, c, v = float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5])
             tb = float(k[9]) if len(k) > 9 else (v * 0.55 if c >= o else v * 0.45)
             ts_vol = max(0.0, v - tb)
+            dlt = tb - ts_vol
+            running_cvd += dlt
             candles.append({
                 "ts": int(k[0]),
                 "open": o, "high": h, "low": l, "close": c, "vol": v,
                 "buy_vol": round(tb, 4),
                 "sell_vol": round(ts_vol, 4),
-                "delta": round(tb - ts_vol, 4),
+                "delta": round(dlt, 4),
+                "cvd": round(running_cvd, 4),
             })
         if candles:
-            _BOT12_CHART_CACHE[sym] = {"ts": now_ts, "candles": candles, "source": source}
+            _BOT12_CHART_CACHE[cache_key] = {"ts": now_ts, "candles": candles, "source": source}
 
-    # Derive swing_low and hvn_level from heartbeat or fallback to 5m candles
+    # Derive swing_low and hvn_level from heartbeat or fallback to candles
     swing_low = sym_fsm.get("swing_low")
     hvn_level = sym_fsm.get("hvn_level")
     if candles:
@@ -5806,22 +5961,32 @@ def get_bot12_chart_data():
             "entry": float(sym_fsm["entry"]),
             "sl": float(sym_fsm["sl"]) if sym_fsm.get("sl") is not None else None,
             "tp": float(sym_fsm["tp"]) if sym_fsm.get("tp") is not None else None,
+            "position_size": sym_fsm.get("position_size"),
         }
     active_open_syms = [k for k, v in fsm_states.items() if isinstance(v, dict) and v.get("setup_status") == "OPEN"]
 
     return jsonify({
         "ok": True,
         "symbol": sym,
+        "interval": interval,
         "source": source,
         "candles": candles,
         "swing_low": float(swing_low) if swing_low is not None else None,
         "hvn_level": float(hvn_level) if hvn_level is not None else None,
         "trap_count": int(sym_fsm.get("trap_count") or 0),
         "setup_status": sym_fsm.get("setup_status", "SCANNING"),
+        "veto_reason": sym_fsm.get("veto_reason"),
+        "macro_mult": sym_fsm.get("macro_mult", "1.00"),
+        "macro_reason": sym_fsm.get("macro_reason", "MACRO_UNAVAILABLE_NEUTRAL"),
+        "nano_reason": sym_fsm.get("nano_reason", "NANO_BYPASSED"),
+        "nano_snapshot": nano_snap,
+        "macro_snapshot": macro_snap,
         "open_position": open_pos,
         "active_open_symbols": active_open_syms,
-        "darwin_symbols": darwin_syms,
+        "focused_symbols": focused_syms,
+        "darwin_symbols": focused_syms,
         "account_equity": hb.get("account_equity", "10000.00"),
+        "total_open_risk_usd": hb.get("total_open_risk_usd", "0"),
     })
 
 
@@ -6302,10 +6467,14 @@ def get_bot12_orderflow_status():
                 hb = json.load(f)
 
         fsm_states = hb.get("fsm_states") or {}
-        darwin_syms = hb.get("darwin_symbols") or ["ENAUSDT", "AAVEUSDT"]
+        focused_syms = hb.get("focused_symbols") or hb.get("darwin_symbols") or ["BTCUSDT", "BNBUSDT", "1000PEPEUSDT"]
+        nano_snaps = hb.get("nano_snapshots") or {}
+        macro_snaps = hb.get("macro_snapshots") or {}
         any_open = any(v.get("setup_status") == "OPEN" for v in fsm_states.values())
         any_traps = any(int(v.get("trap_count") or 0) >= 2 for v in fsm_states.values())
         any_levels = any(v.get("swing_low") or v.get("hvn_level") for v in fsm_states.values())
+        any_nano_live = any(isinstance(v, dict) and not v.get("is_stale", True) for v in nano_snaps.values())
+        any_macro_live = len(macro_snaps) > 0
 
         recent_trades = []
         try:
@@ -6320,33 +6489,38 @@ def get_bot12_orderflow_status():
             "ok": True,
             "bot_id": hb.get("bot_id", "orderflow_trap"),
             "mode": hb.get("mode", "PAPER"),
+            "asset_mode": hb.get("asset_mode", "FOCUSED_BASKET"),
             "updated_at": hb.get("updated_at"),
             "cycle_count": hb.get("cycle_count", 0),
             "account_equity": hb.get("account_equity", "10000.00"),
-            "darwin_symbols": darwin_syms,
+            "total_open_risk_usd": hb.get("total_open_risk_usd", "0"),
+            "focused_symbols": focused_syms,
+            "darwin_symbols": focused_syms,
             "last_cycle_events": hb.get("last_cycle_events", 0),
             "fsm_states": fsm_states,
+            "nano_snapshots": nano_snaps,
+            "macro_snapshots": macro_snaps,
             "config": b12_cfg,
             "inputs": {
-                "strategy_modes": "SHORT 2x Failed Buyer / LONG HVN Absorb (APHA-gated)",
-                "timeframe": "5m + AggTrade Bubbles",
-                "risk_pct": f"{b12_cfg['risk_pct']}%",
+                "strategy_modes": "Tri-Horizon Nano/Micro/Macro Orderflow (2x Failed Buyer / HVN Absorb)",
+                "focused_basket": ", ".join(focused_syms),
+                "timeframe": "Nano 1s-15s WS · Micro 1m/5m Taker · Macro 1H/4H/1D",
+                "risk_pct": f"{b12_cfg['risk_pct']}% (2.5% Portfolio Cap)",
                 "reward_multiple": f"{b12_cfg['reward_multiple']}R",
                 "min_trap_prints": b12_cfg["min_trap_prints"],
                 "vol_trap_mult": f"{b12_cfg['vol_trap_mult']}x Median",
-                "sl_atr_buffer": f"{b12_cfg['sl_atr_buffer']} ATR",
+                "sl_atr_buffer": f"{b12_cfg['sl_atr_buffer']} ATR (Directional Tick Quant)",
                 "max_sl_pct": f"{b12_cfg['max_sl_pct']}%",
-                "max_leverage": f"{b12_cfg['max_leverage']}x",
+                "max_leverage": f"{b12_cfg['max_leverage']}x (3x Meme Cap)",
                 "single_setup_lock": b12_cfg["single_setup_lock"],
-                "darwin_plane": "MICRO (EXECUTION_RING)",
             },
             "gates": [
-                {"label": "G1 5m Swing / HVN Level", "passed": any_levels, "detail": "Key structure & HVN profile mapped"},
-                {"label": "G2 L2 Liquidity Wall", "passed": any_levels, "detail": "Passive absorption wall active"},
-                {"label": "G3 Aggressor Trap #1", "passed": any_traps or any_open, "detail": "Big Buyer / Seller #1 absorbed"},
-                {"label": "G4 Aggressor Trap #2 (2x)", "passed": any_traps or any_open, "detail": "Double failure confirmed"},
-                {"label": "G5 Bracket + Lev Cap", "passed": True, "detail": f"1 setup/sym · {b12_cfg['reward_multiple']}R · max {b12_cfg['max_leverage']}x"},
-                {"label": "G6 Darwin Micro + APHA", "passed": len(darwin_syms) > 0, "detail": f"Ring: {', '.join(darwin_syms[:3])}"},
+                {"label": "G1 Macro 4H/OI/Funding", "passed": any_macro_live, "detail": "HTF trend, 24h VA, OI & funding carry filter"},
+                {"label": "G2 5m Swing / HVN Profile", "passed": any_levels, "detail": "Q8 key structure & volume node mapped"},
+                {"label": "G3 Nano L2 DOM & Spread", "passed": any_nano_live, "detail": "Top-20 depth, 5s stale breaker & spread cap"},
+                {"label": "G4 Micro 2x Taker Trap", "passed": any_traps or any_open, "detail": "Closed-bar real taker delta double failure"},
+                {"label": "G5 Tick-Exact & 2.5% Cap", "passed": True, "detail": f"1 setup/sym · {b12_cfg['reward_multiple']}R · max 2.5% port risk"},
+                {"label": "G6 Focused Basket + APHA", "passed": len(focused_syms) > 0, "detail": f"Basket: {', '.join(focused_syms[:3])}"},
             ],
             "recent_trades": recent_trades,
         })

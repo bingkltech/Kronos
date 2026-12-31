@@ -2621,6 +2621,47 @@
             </div>
         </div>
 
+        <!-- DEDICATED FRAME: AWS Cloud Vital Signs, Bandwidth & Billing Forecast -->
+        <div class="panel panel-accent-live" data-drag-item="live-aws-vitals" data-collapsible="true">
+            <div class="panel-header">
+                <div class="panel-header-left">
+                    <div class="panel-title-group">
+                        <span class="panel-title">AWS EC2 Vital Signs, Bandwidth &amp; Next-Month Billing Forecast</span>
+                        <span class="panel-subtitle" id="aws-vitals-sub">Live EC2 hardware health, network transfer vs. 100 GB Free Tier, and post-free subscription estimate</span>
+                    </div>
+                </div>
+                <div class="panel-header-actions">
+                    <span class="badge-regime regime-bull" id="aws-vitals-health-badge">CHECKING AWS...</span>
+                    <button type="button" class="btn-secondary btn-sm" onclick="loadAwsVitals()">Refresh Vitals</button>
+                </div>
+            </div>
+
+            <div class="panel-body-collapsible">
+                <div class="sub-metrics-grid-4">
+                    <div class="sub-stat-box">
+                        <span class="sub-stat-label">EC2 Health &amp; Uptime</span>
+                        <span id="aws-vital-uptime" class="sub-stat-val text-pos">--</span>
+                        <span id="aws-vital-cpu" class="panel-meta-text" style="font-size:11px;">CPU Load: --</span>
+                    </div>
+                    <div class="sub-stat-box">
+                        <span class="sub-stat-label">RAM &amp; Disk Vital Signs</span>
+                        <span id="aws-vital-ram" class="sub-stat-val text-cyan">--</span>
+                        <span id="aws-vital-disk" class="panel-meta-text" style="font-size:11px;">Disk: --</span>
+                    </div>
+                    <div class="sub-stat-box">
+                        <span class="sub-stat-label">Bandwidth Consumed (vs 100 GB Free)</span>
+                        <span id="aws-vital-bw" class="sub-stat-val text-amber">--</span>
+                        <span id="aws-vital-bw-sub" class="panel-meta-text" style="font-size:11px;">RX / TX: --</span>
+                    </div>
+                    <div class="sub-stat-box">
+                        <span class="sub-stat-label">Next Bill &amp; Post-Free Estimate</span>
+                        <span id="aws-vital-bill" class="sub-stat-val text-pos">--</span>
+                        <span id="aws-vital-bill-sub" class="panel-meta-text" style="font-size:11px;">After Free Tier: ~$8.30/mo (t3.micro)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- SECTION 1: Active Symbol Execution Leases (Live Open Positions First) -->
         <div class="panel" data-drag-item="live-leases" data-collapsible="true">
             <div class="panel-header">
@@ -4630,7 +4671,7 @@
 
     <div id="status-container"></div>
 
-    <script src="/static/js/terminal.js?v=20261226f"></script>
+    <script src="/static/js/terminal.js?v=20261231a"></script>
     <script src="/static/js/kronos_bot_dash.js?v=20261230d"></script>
     <script src="/static/js/tv_chart_zoom.js?v=20261225b"></script>
     <script src="/static/js/kronos_base_chart.js?v=20261231a"></script>
