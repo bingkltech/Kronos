@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="/static/css/tiger_radar.css">
     <link rel="stylesheet" href="/static/css/kronos_bot_dash.css">
     <link rel="stylesheet" href="/static/css/bot5_bot6_dash.css">
+    <link rel="stylesheet" href="/static/css/universal_frame.css">
 </head>
 <body>
 
@@ -71,6 +72,9 @@
                 <button type="button" class="nav-tab" id="tab-swarm" onclick="switchAppView('swarm')">
                     <span class="nav-dot nav-dot-gold"></span> Swarm Deck
                 </button>
+                <button type="button" class="nav-tab" id="tab-bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base: Unified Fleet Config Matrix, Live Quota &amp; Backtest Runner">
+                    <span class="nav-dot nav-dot-cyan"></span> Bot Config Base
+                </button>
                 <a href="/darwin-arena" class="nav-tab" id="tab-darwin-arena" style="text-decoration: none;" title="Open Dedicated #darwin-arena Natural Selection &amp; 2D Regime Dashboard">
                     <span class="nav-dot nav-dot-green"></span> Darwin Arena
                 </a>
@@ -81,11 +85,17 @@
         </div>
 
         <div class="topbar-right">
+            <button type="button" class="btn-topbar-chip" onclick="openCommandPalette()" title="Open Global Command Palette (Ctrl+K / Cmd+K)">
+                <span>Command</span> <kbd>⌘K</kbd>
+            </button>
+            <button type="button" class="btn-topbar-chip" id="topbar-density-btn" onclick="cycleDensityMode()" title="Cycle UI Table &amp; Panel Density (Standard / Compact / Ultra)">
+                DENSITY: STD
+            </button>
             <button type="button" class="status-pill btn-contra-round" id="topbar-contra-btn" onclick="toggleContraMode()" title="CONTRA TRADING MODE: Invert all signals (Long <-> Short) with mirrored TP &amp; SL">
                 <span class="contra-round-dot"></span>
                 <span id="topbar-contra-label">CONTRA: OFF</span>
             </button>
-            <button type="button" class="btn-layout-reset" onclick="resetWorkspaceLayout()" title="Reset dragged panel order, collapsed states, and canvas views">
+            <button type="button" class="btn-layout-reset" onclick="resetWorkspaceLayout()" title="Reset dragged panel order, split ratios, density, collapsed states, and canvas views">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
                     <path d="M3 3v5h5"></path>
@@ -130,6 +140,87 @@
         </div>
     </div>
 
+    <!-- UNIVERSAL FRAME SHELL: DOCKED COLLAPSIBLE COMMAND & TELEMETRY RAIL + MAIN STAGE -->
+    <div class="kronos-shell-layout">
+        <aside id="kronos-command-rail" class="kronos-command-rail" aria-label="System Telemetry and Quick Command Rail">
+            <div class="kronos-rail-header">
+                <div class="kronos-rail-brand">
+                    <span class="pulse-dot" style="background: #22c55e;"></span>
+                    <span>COMMAND RAIL</span>
+                </div>
+                <button type="button" class="kronos-rail-toggle-btn" onclick="toggleCommandRail()" title="Collapse / Expand Command Rail" aria-label="Toggle Command Rail">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="15 18 9 12 15 6"></polyline>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="kronos-rail-collapsed-icons">
+                <button type="button" class="kronos-rail-icon-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')" title="Macro Dashboard">🌐</button>
+                <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base">⚙️</button>
+                <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot5" onclick="switchAppView('bot5')" title="BOT-05 NEON-5">💠</button>
+                <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot6" onclick="switchAppView('bot6')" title="BOT-06 NEON-6">🛡️</button>
+                <button type="button" class="kronos-rail-icon-btn" data-rail-view="tiger" onclick="switchAppView('tiger')" title="Stalking Tiger">🐅</button>
+                <button type="button" class="kronos-rail-icon-btn" onclick="openCommandPalette()" title="Command Palette (Ctrl+K)">⌘</button>
+            </div>
+
+            <div class="kronos-rail-body">
+                <!-- Server Health (/api/health) -->
+                <div class="rail-module">
+                    <div class="rail-module-hdr">
+                        <span>Server Health</span>
+                        <span id="rail-health-status" class="text-pos">OK</span>
+                    </div>
+                    <div class="rail-kv"><span>Instance</span><strong id="rail-health-instance">PC</strong></div>
+                    <div class="rail-kv"><span>Engine State</span><strong id="rail-health-state">STANDBY</strong></div>
+                    <div class="rail-kv"><span>Heartbeat</span><strong id="rail-health-ts">--:--:--Z</strong></div>
+                </div>
+
+                <!-- Overseer Capital Recycler (/api/recycler/status) -->
+                <div class="rail-module">
+                    <div class="rail-module-hdr">
+                        <span>Capital Recycler</span>
+                        <span class="text-cyan">SENTINEL</span>
+                    </div>
+                    <div class="rail-kv"><span>Quarantined Pairs</span><strong id="rail-rec-quarantined">0</strong></div>
+                    <div class="rail-kv"><span>Autopsies Logged</span><strong id="rail-rec-autopsies">0</strong></div>
+                    <div class="rail-kv"><span>Active Evals</span><strong id="rail-rec-evals">0</strong></div>
+                </div>
+
+                <!-- System Hygiene (/api/system/hygiene) -->
+                <div class="rail-module">
+                    <div class="rail-module-hdr">
+                        <span>System Hygiene</span>
+                        <span id="rail-hyg-status" class="text-pos">CLEAN</span>
+                    </div>
+                    <div class="rail-kv"><span>Reclaimed</span><strong id="rail-hyg-reclaimed">0 MB</strong></div>
+                    <div class="rail-btn-row">
+                        <button type="button" class="rail-mini-btn" onclick="runSystemHygiene(true)">Dry-Run</button>
+                        <button type="button" class="rail-mini-btn" onclick="runSystemHygiene(false)">Cleanse</button>
+                    </div>
+                </div>
+
+                <!-- Quick Cockpit Jump -->
+                <div class="rail-module">
+                    <div class="rail-module-hdr">
+                        <span>Cockpit Navigator</span>
+                        <span class="text-muted">⌘K</span>
+                    </div>
+                    <div class="rail-jump-list">
+                        <button type="button" class="rail-jump-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')"><span>🌐 Macro &amp; Ledger</span><span class="rail-jump-slot">MAIN</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')"><span>⚙️ Bot Config Base</span><span class="rail-jump-slot">ALL</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="bot5" onclick="switchAppView('bot5')"><span>💠 NEON-5 Runner</span><span class="rail-jump-slot">BOT-05</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="bot6" onclick="switchAppView('bot6')"><span>🛡️ NEON-6 Maker</span><span class="rail-jump-slot">BOT-06</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="tiger" onclick="switchAppView('tiger')"><span>🐅 Stalking Tiger</span><span class="rail-jump-slot">BOT-03</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="scalper" onclick="switchAppView('scalper')"><span>⚡ Lightning Arena</span><span class="rail-jump-slot">BOT-02</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="neon" onclick="switchAppView('neon')"><span>🤖 Neon Foundation</span><span class="rail-jump-slot">BOT-04</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="forecaster" onclick="switchAppView('forecaster')"><span>🔮 Pure Kronos-AI</span><span class="rail-jump-slot">BOT-08</span></button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <main class="kronos-main-stage">
     <!-- ======================================================================= -->
     <!-- VIEW 1: MACRO & PORTFOLIO DASHBOARD                                     -->
     <!-- ======================================================================= -->
@@ -551,7 +642,7 @@
             </div>
 
             <div class="panel-body-collapsible">
-                <div class="split-grid-60-40">
+                <div class="split-grid-60-40" data-split-pane="dash-gemini-split" data-split-default="60">
                     <!-- Left: Market Diagnosis & Executive Edge Rationale -->
                     <div class="form-stack" style="gap: 10px;">
                         <div class="field-group">
@@ -611,7 +702,7 @@
         </div>
 
         <!-- System Governance & Active Rules Footer -->
-        <div class="split-grid-60-40" data-drag-item="dash-governance">
+        <div class="split-grid-60-40" data-drag-item="dash-governance" data-split-pane="dash-governance-split" data-split-default="60">
             <div class="panel">
                 <div class="panel-header">
                     <span class="panel-title">Active Institutional Guidance (data/lessons.db)</span>
@@ -3358,7 +3449,7 @@
         </div>
 
         <!-- Strategy Parameters + Bidirectional Proof Split -->
-        <div class="split-grid-2" data-drag-group="neon-mid-split" data-drag-item="neon-mid-row">
+        <div class="split-grid-2" data-drag-group="neon-mid-split" data-drag-item="neon-mid-row" data-split-pane="neon-mid-split" data-split-default="50">
             <!-- Left: Live Neon Parameters -->
             <div class="panel" data-drag-item="neon-config-panel" data-collapsible="true">
                 <div class="panel-header">
@@ -3510,7 +3601,7 @@
         </div>
 
         <!-- Deep Forensic Breakdown Tables (Counterfactual + Session + Duration + Symbol) -->
-        <div class="split-grid-2" data-drag-group="neon-forensic-grid-1" data-drag-item="neon-forensics-1">
+        <div class="split-grid-2" data-drag-group="neon-forensic-grid-1" data-drag-item="neon-forensics-1" data-split-pane="neon-forensic-1-split" data-split-default="50">
             <div class="panel" data-drag-item="neon-prog-panel" data-collapsible="true">
                 <div class="panel-header">
                     <div class="panel-header-left">
@@ -3570,7 +3661,7 @@
             </div>
         </div>
 
-        <div class="split-grid-2" data-drag-group="neon-forensic-grid-2" data-drag-item="neon-forensics-2">
+        <div class="split-grid-2" data-drag-group="neon-forensic-grid-2" data-drag-item="neon-forensics-2" data-split-pane="neon-forensic-2-split" data-split-default="50">
             <div class="panel" data-drag-item="neon-dur-panel" data-collapsible="true">
                 <div class="panel-header">
                     <div class="panel-header-left">
@@ -3690,7 +3781,7 @@
             </div>
 
             <!-- Main Charts Row: Left = TradingView Candlestick + 5 Bracket Price Lines | Right = D3 Ratchet vs No-Ratchet Attribution -->
-            <div class="twin-main-grid">
+            <div class="twin-main-grid" data-split-pane="bot5-main-split" data-split-default="61">
                 <div class="twin-panel">
                     <div class="twin-panel-hdr">
                         <div>
@@ -3742,7 +3833,8 @@
                             <input type="number" step="1" id="bot5-cfg-hold" class="field-input" value="10">
                         </div>
                     </div>
-                    <div style="padding: 0 14px 12px; display: flex; justify-content: flex-end;">
+                    <div style="padding: 0 14px 12px; display: flex; justify-content: flex-end; gap: 8px;">
+                        <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('NEON_5');">Full Schema</button>
                         <button type="button" class="btn-primary btn-sm" onclick="window.saveBot5ConfigUI()">Save BOT-05 Rules</button>
                     </div>
                 </div>
@@ -3784,7 +3876,7 @@
                 </div>
             </div>
 
-            <div class="twin-split-2">
+            <div class="twin-split-2" data-split-pane="bot5-bottom-split" data-split-default="50">
                 <div class="twin-panel">
                     <div class="twin-panel-hdr">
                         <div class="twin-panel-title">BOT-05 Active Runner Positions &amp; Live Ratchet State</div>
@@ -3880,7 +3972,7 @@
             </div>
 
             <!-- Main Charts Row: Left = TradingView Candlestick + Passive GTX Limit Lines | Right = D3 Maker vs Taker-Chase Attribution -->
-            <div class="twin-main-grid">
+            <div class="twin-main-grid" data-split-pane="bot6-main-split" data-split-default="61">
                 <div class="twin-panel">
                     <div class="twin-panel-hdr">
                         <div>
@@ -3932,7 +4024,8 @@
                             <input type="number" step="1" id="bot6-cfg-hold" class="field-input" value="6">
                         </div>
                     </div>
-                    <div style="padding: 0 14px 12px; display: flex; justify-content: flex-end;">
+                    <div style="padding: 0 14px 12px; display: flex; justify-content: flex-end; gap: 8px;">
+                        <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('NEON_6');">Full Schema</button>
                         <button type="button" class="btn-primary btn-sm" onclick="window.saveBot6ConfigUI()">Save BOT-06 Rules</button>
                     </div>
                 </div>
@@ -3974,7 +4067,7 @@
                 </div>
             </div>
 
-            <div class="twin-split-2">
+            <div class="twin-split-2" data-split-pane="bot6-bottom-split" data-split-default="50">
                 <div class="twin-panel">
                     <div class="twin-panel-hdr">
                         <div class="twin-panel-title">BOT-06 Resting GTX Limit Queue &amp; Active Maker Positions</div>
@@ -4012,6 +4105,141 @@
         </div>
     </div>
 
+    <!-- ======================================================================= -->
+    <!-- VIEW 10: UNIVERSAL BOT SETTINGS BASE (UNIFIED FLEET CONFIG & OPS)       -->
+    <!-- ======================================================================= -->
+    <div id="view-bot-settings" class="app-view" style="display: none;">
+        <div class="ubs-root">
+            <div class="ubs-hero-bar">
+                <div>
+                    <div style="font-family: var(--font-mono); font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; color: var(--accent-cyan); text-transform: uppercase;">
+                        UNIFIED INSTITUTIONAL BOT REGISTRY &amp; SCHEMA ENGINE
+                    </div>
+                    <h2 style="font-size: 18px; font-weight: 800; color: var(--text-primary); margin-top: 2px;">
+                        Universal Bot Settings Base
+                    </h2>
+                    <div style="font-size: 12px; color: var(--text-secondary);">
+                        Single source of truth across <code>bot_settings.json</code>, <code>scalper_config.json</code>, <code>tiger_config.json</code>, <code>neon_config.json</code>, <code>bot5_neon_trend_config.json</code> &amp; <code>bot6_neon_maker_config.json</code>
+                    </div>
+                </div>
+                <div class="btn-row" style="gap: 10px; align-items: center;">
+                    <span id="ubs-sync-status" class="twin-chip">Ready</span>
+                    <div style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border-subtle); background: rgba(10,16,26,0.9);">
+                        <span style="font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted);">Live Cap:</span>
+                        <input type="text" inputmode="numeric" id="ubs-quota-cap-input" class="field-input" value="8" style="width: 56px; padding: 3px 6px; font-family: var(--font-mono); font-size: 11.5px;" aria-label="Live Trade Cap">
+                        <button type="button" class="btn-danger btn-sm" id="ubs-reset-quota-btn" title="POST /api/live/reset-quota">Reset Live Quota</button>
+                    </div>
+                    <button type="button" class="btn-primary btn-sm" id="ubs-refresh-btn">Sync All Schemas</button>
+                </div>
+            </div>
+
+            <div class="ubs-kpi-row">
+                <div class="ubs-kpi-card">
+                    <span class="ubs-kpi-lbl">Cataloged Engines</span>
+                    <span class="ubs-kpi-val text-cyan" id="ubs-kpi-total">--</span>
+                    <span class="ubs-kpi-sub">Unified fleet registry</span>
+                </div>
+                <div class="ubs-kpi-card">
+                    <span class="ubs-kpi-lbl">Active / Armed</span>
+                    <span class="ubs-kpi-val text-pos" id="ubs-kpi-active">--</span>
+                    <span class="ubs-kpi-sub">Live or Paper enabled</span>
+                </div>
+                <div class="ubs-kpi-card">
+                    <span class="ubs-kpi-lbl">Live Session Quota</span>
+                    <span class="ubs-kpi-val text-amber" id="ubs-kpi-quota">--</span>
+                    <span class="ubs-kpi-sub" id="ubs-kpi-quota-sub">Session cap tracking</span>
+                </div>
+                <div class="ubs-kpi-card">
+                    <span class="ubs-kpi-lbl">Quarantined Pairs</span>
+                    <span class="ubs-kpi-val text-neg" id="ubs-kpi-quarantine">--</span>
+                    <span class="ubs-kpi-sub">Overseer toxicity shield</span>
+                </div>
+                <div class="ubs-kpi-card">
+                    <span class="ubs-kpi-lbl">Recycler Autopsies</span>
+                    <span class="ubs-kpi-val text-purple" id="ubs-kpi-autopsies">--</span>
+                    <span class="ubs-kpi-sub">Post-exit capital audits</span>
+                </div>
+            </div>
+
+            <div id="bot-settings-split" data-split-pane="bot-settings-split" data-split-default="52">
+                <!-- Left Pane: Multi-Bot Comparison Matrix -->
+                <div class="panel">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Fleet Parameter Comparison Matrix</span>
+                                <span class="panel-subtitle">Click any bot row to load its live schema editor &amp; backtest runner</span>
+                            </div>
+                        </div>
+                        <div class="ubs-filter-chips">
+                            <button type="button" class="ubs-chip is-active" data-ubs-cat="ALL">ALL</button>
+                            <button type="button" class="ubs-chip" data-ubs-cat="ACTIVE">ACTIVE</button>
+                            <button type="button" class="ubs-chip" data-ubs-cat="NEON_SUITE">NEON SUITE</button>
+                            <button type="button" class="ubs-chip" data-ubs-cat="HIGH_FREQ">HIGH-FREQ</button>
+                            <button type="button" class="ubs-chip" data-ubs-cat="META">META / AI</button>
+                        </div>
+                    </div>
+                    <div class="table-scroll-wrap" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Slot</th>
+                                    <th>Engine &amp; Config Source</th>
+                                    <th>State</th>
+                                    <th>Execution Mode</th>
+                                    <th>Risk / Size</th>
+                                    <th>Max Lev</th>
+                                    <th>Concurrency</th>
+                                    <th>Target</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ubs-matrix-tbody">
+                                <tr><td colspan="9" class="empty-cell">Click Sync All Schemas to hydrate fleet configurations...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Right Pane: Schema-Driven Config Inspector & Editor -->
+                <div class="panel">
+                    <div id="ubs-editor-host" style="display: flex; flex-direction: column; gap: 12px;">
+                        <div class="empty-cell">Select a bot from the matrix to inspect and edit its live schema.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+        </main>
+    </div>
+
+    <!-- SLIDE-OVER QUICK-INSPECT DRAWER -->
+    <div id="kronos-drawer-backdrop" class="kronos-drawer-backdrop" onclick="closeKronosInspector()"></div>
+    <aside id="kronos-inspect-drawer" class="kronos-inspect-drawer" role="dialog" aria-modal="false" aria-labelledby="kronos-drawer-title">
+        <div class="kronos-drawer-hdr">
+            <div class="kronos-drawer-title-wrap">
+                <span class="kronos-drawer-eyebrow" id="kronos-drawer-eyebrow">TELEMETRY INSPECTOR</span>
+                <strong class="kronos-drawer-title" id="kronos-drawer-title">Record Detail</strong>
+            </div>
+            <button type="button" class="kronos-drawer-close" onclick="closeKronosInspector()" aria-label="Close Inspector">✕</button>
+        </div>
+        <div class="kronos-drawer-body" id="kronos-drawer-body"></div>
+        <div class="kronos-drawer-footer" id="kronos-drawer-footer"></div>
+    </aside>
+
+    <!-- GLOBAL COMMAND PALETTE (Ctrl+K / Cmd+K) -->
+    <div id="kronos-cmd-backdrop" class="kronos-cmd-backdrop" role="dialog" aria-modal="true" aria-label="Global Command Palette">
+        <div class="kronos-cmd-dialog">
+            <div class="kronos-cmd-input-row">
+                <span style="color: var(--accent-cyan); font-family: var(--font-mono); font-weight: 800;">⌘</span>
+                <input type="text" id="kronos-cmd-input" class="kronos-cmd-input" placeholder="Jump to cockpit, bot config, density, hygiene, or action..." autocomplete="off">
+                <kbd style="font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); border: 1px solid var(--border-subtle); padding: 2px 6px; border-radius: 4px;">ESC</kbd>
+            </div>
+            <div id="kronos-cmd-list" class="kronos-cmd-list"></div>
+        </div>
+    </div>
+
     <div id="status-container"></div>
 
     <script src="/static/js/ui_utils.js"></script>
@@ -4029,6 +4257,8 @@
     <script src="/static/js/neon_candlesticks.js"></script>
     <script src="/static/js/neon_strategy.js"></script>
     <script src="/static/js/bot5_bot6_dash.js"></script>
+    <script src="/static/js/quant_table_engine.js"></script>
+    <script src="/static/js/universal_bot_settings.js"></script>
     <script src="/static/js/workspace_interactions.js"></script>
 </body>
 </html>

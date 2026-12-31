@@ -60,6 +60,9 @@ function switchAppView(viewName) {
     const tab = document.getElementById(`tab-${viewName}`);
     if (target) target.style.display = 'block';
     if (tab) tab.classList.add('active');
+    if (typeof window.syncKronosRailActiveView === 'function') {
+        window.syncKronosRailActiveView(viewName);
+    }
 
     if (viewName === 'forecaster') {
         setTimeout(() => {
@@ -99,6 +102,8 @@ function switchAppView(viewName) {
                 window.resizeNeonCandlestickChart();
             }
         }, 100);
+    } else if (viewName === 'bot-settings') {
+        if (typeof window.loadUniversalBotSettings === 'function') window.loadUniversalBotSettings();
     }
 }
 

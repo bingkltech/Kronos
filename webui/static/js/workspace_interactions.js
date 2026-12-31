@@ -1,12 +1,14 @@
 /**
  * ============================================================================
- * KRONOS WORKSPACE INTERACTIONS ENGINE
+ * KRONOS WORKSPACE INTERACTIONS ENGINE (v2 — Universal Frame Architecture)
  * Provides:
  *  1. Draggable & reorderable cards/panels across all views (with localStorage)
- *  2. Click-and-drag horizontal panning on wide tables, matrices, & strips
- *  3. Collapsible panels for dynamic workspace focus
- *  4. Resizable vertical splitter for Stalking Tiger Radar vs Tactical Deck
- *  5. Non-blocking institutional toast notifications
+ *  2. Universal Drag-Left / Drag-Right Resizable Split Panes (persisted)
+ *  3. Collapsible Panels & Collapsible Docked Command/Health Rail (persisted)
+ *  4. Click-and-drag horizontal panning on wide tables, matrices, & strips
+ *  5. UI Density Modes (institutional / compact / ultra)
+ *  6. Slide-Over Quick-Inspect Drawer & Ctrl+K Global Command Palette
+ *  7. Live Backend Wiring for /api/health, /api/recycler/status, /api/system/hygiene
  * ============================================================================
  */
 
@@ -59,17 +61,23 @@
         }
     }
 
-    function saveGroupOrder(groupId, container) {
+    function updateSavedLayout(mutator) {
         try {
             const state = loadSavedLayout();
-            const ids = Array.from(container.children)
-                .filter((el) => el.hasAttribute('data-drag-item'))
-                .map((el) => el.getAttribute('data-drag-item'));
-            state[groupId] = ids;
+            mutator(state);
             localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(state));
         } catch (e) {
             // Ignore storage quota errors
         }
+    }
+
+    function saveGroupOrder(groupId, container) {
+        updateSavedLayout((state) => {
+            const ids = Array.from(container.children)
+                .filter((el) => el.hasAttribute('data-drag-item'))
+                .map((el) => el.getAttribute('data-drag-item'));
+            state[groupId] = ids;
+        });
     }
 
     function restoreGroupOrder(groupId, container) {
@@ -91,8 +99,16 @@
             }
         });
 
-        // Append any newly added items not in saved state
         itemsById.forEach((el) => container.appendChild(el));
+    }
+
+    function keepSplitHandleCentered(container) {
+        const handle = container.querySelector(':scope > .kronos-split-handle');
+        if (!handle) return;
+        const panes = Array.from(container.children).filter((el) => el !== handle);
+        if (panes.length >= 2) {
+            container.insertBefore(handle, panes[1]);
+        }
     }
 
     // ------------------------------------------------------------------------
@@ -121,7 +137,6 @@
         handle.title = 'Drag to reorder';
         handle.innerHTML = GRIP_SVG;
 
-        // Place grip inside header cleanly without breaking existing layout
         const panelHeaderLeft = item.querySelector(':scope > .panel-header .panel-header-left');
         const panelHeader = item.querySelector(':scope > .panel-header');
         const cardHeader = item.querySelector(':scope > .card-header');
@@ -162,7 +177,6 @@
         } else if (cardHeader) {
             cardHeader.insertBefore(handle, cardHeader.firstChild);
         } else {
-            // Compact card (e.g. gate-card): enable direct drag on card with subtle top-right handle
             item.style.position = 'relative';
             handle.style.position = 'absolute';
             handle.style.top = '6px';
@@ -170,7 +184,6 @@
             item.appendChild(handle);
         }
 
-        // Only allow drag initiation when pressing the grip handle (or card background on metric/gate cards)
         const allowWholeCardDrag = item.classList.contains('metric-card') || item.classList.contains('gate-card');
 
         item.addEventListener('pointerdown', (e) => {
@@ -196,13 +209,11 @@
             const groupId = container.getAttribute('data-drag-group');
             if (!groupId) return;
 
-            // Remember default order for Reset Layout
             const defaultOrder = Array.from(container.children)
                 .filter((el) => el.hasAttribute('data-drag-item'))
                 .map((el) => el.getAttribute('data-drag-item'));
             container.dataset.defaultOrder = JSON.stringify(defaultOrder);
 
-            // Restore user's persisted order if any
             restoreGroupOrder(groupId, container);
 
             Array.from(container.children).forEach((item) => {
@@ -229,8 +240,8 @@
                     item.setAttribute('draggable', 'false');
                     container.querySelectorAll('.drag-over-target').forEach((el) => el.classList.remove('drag-over-target'));
                     if (activeDragItem && activeDragGroup === groupId) {
+                        keepSplitHandleCentered(container);
                         saveGroupOrder(groupId, container);
-                        // Trigger resize for embedded canvases (Swarm Deck / Tiger Radar) if reordered
                         setTimeout(() => {
                             window.dispatchEvent(new Event('resize'));
                             if (typeof window.resizeSwarmCanvas === 'function') window.resizeSwarmCanvas();
@@ -266,6 +277,7 @@
                     } else {
                         container.insertBefore(activeDragItem, item);
                     }
+                    keepSplitHandleCentered(container);
                     saveGroupOrder(groupId, container);
                 });
             });
@@ -273,10 +285,19 @@
     }
 
     // ------------------------------------------------------------------------
-    // 4. COLLAPSIBLE PANELS
+    // 4. COLLAPSIBLE PANELS (WITH LOCALSTORAGE PERSISTENCE)
     // ------------------------------------------------------------------------
     function initCollapsiblePanels() {
-        document.querySelectorAll('[data-collapsible="true"]').forEach((panel) => {
+        const saved = loadSavedLayout();
+        const collapsedSet = new Set(Array.isArray(saved.collapsed) ? saved.collapsed : []);
+
+        document.querySelectorAll('[data-collapsible="true"]').forEach((panel, idx) => {
+            const panelKey = panel.getAttribute('data-drag-item') || panel.id || `panel-${idx}`;
+            panel.dataset.collapseKey = panelKey;
+            if (collapsedSet.has(panelKey)) {
+                panel.classList.add('is-collapsed');
+            }
+
             const header = panel.querySelector(':scope > .panel-header');
             if (!header || header.querySelector('.panel-collapse-btn')) return;
 
@@ -285,11 +306,20 @@
             btn.className = 'panel-collapse-btn';
             btn.title = 'Collapse / Expand section';
             btn.setAttribute('aria-label', 'Toggle section visibility');
+            btn.setAttribute('aria-expanded', panel.classList.contains('is-collapsed') ? 'false' : 'true');
             btn.innerHTML = CHEVRON_SVG;
 
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                panel.classList.toggle('is-collapsed');
+                const isCollapsed = panel.classList.toggle('is-collapsed');
+                btn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+                updateSavedLayout((st) => {
+                    const list = new Set(Array.isArray(st.collapsed) ? st.collapsed : []);
+                    if (isCollapsed) list.add(panelKey);
+                    else list.delete(panelKey);
+                    st.collapsed = Array.from(list);
+                });
+                setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
             });
 
             let actions = header.querySelector(':scope > .panel-header-actions');
@@ -316,9 +346,7 @@
 
         el.addEventListener('mousedown', (e) => {
             if (e.button !== 0) return;
-            // Ignore interactive controls inside scrollable areas
-            if (e.target.closest('button, a, input, select, textarea, .drag-handle')) return;
-            // Only engage pan if content actually overflows horizontally
+            if (e.target.closest('button, a, input, select, textarea, .drag-handle, .kronos-split-handle')) return;
             if (el.scrollWidth <= el.clientWidth + 2) return;
 
             isDown = true;
@@ -345,7 +373,6 @@
             isDown = false;
             if (hasDragged) {
                 el.classList.remove('is-panning');
-                // Suppress accidental click right after dragging
                 const blockClick = (ev) => {
                     ev.stopPropagation();
                     ev.preventDefault();
@@ -363,7 +390,116 @@
     }
 
     // ------------------------------------------------------------------------
-    // 6. STALKING TIGER RESIZABLE VERTICAL SPLITTER (RADAR <-> TACTICAL DECK)
+    // 6. UNIVERSAL RESIZABLE SPLIT PANES (DRAG LEFT/RIGHT + PERSISTENCE)
+    // ------------------------------------------------------------------------
+    function applySplitRatio(container, pct, save = false) {
+        const paneId = container.getAttribute('data-split-pane');
+        const clamped = Math.max(22, Math.min(78, Number(pct)));
+        const handle = container.querySelector(':scope > .kronos-split-handle');
+        const panes = Array.from(container.children).filter((el) => el !== handle);
+        if (panes.length < 2) return;
+
+        // Account for 12px handle width cleanly using calc()
+        panes[0].style.flex = `0 0 calc(${clamped.toFixed(2)}% - 6px)`;
+        panes[1].style.flex = `1 1 calc(${(100 - clamped).toFixed(2)}% - 6px)`;
+        if (handle) {
+            handle.setAttribute('aria-valuenow', String(Math.round(clamped)));
+        }
+
+        if (save && paneId) {
+            updateSavedLayout((st) => {
+                if (!st.splits || typeof st.splits !== 'object') st.splits = {};
+                st.splits[paneId] = Number(clamped.toFixed(2));
+            });
+        }
+    }
+
+    function initUniversalSplitPanes() {
+        const saved = loadSavedLayout();
+        const savedSplits = (saved && saved.splits) || {};
+
+        document.querySelectorAll('[data-split-pane]').forEach((container) => {
+            if (container.dataset.splitBound === 'true') return;
+            const paneId = container.getAttribute('data-split-pane');
+            const children = Array.from(container.children);
+            if (children.length < 2 || !paneId) return;
+
+            container.dataset.splitBound = 'true';
+            container.classList.add('is-split-ready');
+            children[0].classList.add('kronos-split-pane');
+            children[1].classList.add('kronos-split-pane');
+
+            const handle = document.createElement('div');
+            handle.className = 'kronos-split-handle';
+            handle.setAttribute('role', 'separator');
+            handle.setAttribute('aria-orientation', 'vertical');
+            handle.setAttribute('aria-valuemin', '22');
+            handle.setAttribute('aria-valuemax', '78');
+            handle.setAttribute('tabindex', '0');
+            handle.title = 'Drag left/right to resize panes · Double-click to reset';
+
+            container.insertBefore(handle, children[1]);
+
+            const defaultPct = Number(container.getAttribute('data-split-default') || 50);
+            const initialPct = typeof savedSplits[paneId] === 'number' ? savedSplits[paneId] : defaultPct;
+            applySplitRatio(container, initialPct, false);
+
+            let dragging = false;
+            handle.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0) return;
+                dragging = true;
+                handle.classList.add('is-dragging');
+                document.body.classList.add('is-panning');
+                if (handle.setPointerCapture) {
+                    try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+                }
+                e.preventDefault();
+            });
+
+            window.addEventListener('pointermove', (e) => {
+                if (!dragging) return;
+                const rect = container.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                const pct = ((e.clientX - rect.left) / rect.width) * 100;
+                applySplitRatio(container, pct, false);
+                if (typeof window.resizeNeonCandlestickChart === 'function') {
+                    window.resizeNeonCandlestickChart();
+                }
+            });
+
+            window.addEventListener('pointerup', (e) => {
+                if (!dragging) return;
+                dragging = false;
+                handle.classList.remove('is-dragging');
+                document.body.classList.remove('is-panning');
+                const rect = container.getBoundingClientRect();
+                if (rect.width > 0) {
+                    const pct = ((e.clientX - rect.left) / rect.width) * 100;
+                    applySplitRatio(container, pct, true);
+                }
+                setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
+            });
+
+            handle.addEventListener('dblclick', () => {
+                applySplitRatio(container, defaultPct, true);
+                setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
+                showKronosToast('Split pane ratio reset to default.', 'info', 1800);
+            });
+
+            handle.addEventListener('keydown', (e) => {
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                e.preventDefault();
+                const current = Number(handle.getAttribute('aria-valuenow') || defaultPct);
+                const step = e.shiftKey ? 5 : 2;
+                const next = e.key === 'ArrowLeft' ? current - step : current + step;
+                applySplitRatio(container, next, true);
+                window.dispatchEvent(new Event('resize'));
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------------
+    // 7. STALKING TIGER RESIZABLE VERTICAL SPLITTER (WITH PERSISTENCE)
     // ------------------------------------------------------------------------
     function initTigerSplitter() {
         const splitter = document.getElementById('tiger-v-splitter');
@@ -372,7 +508,15 @@
         const rightPane = document.getElementById('tiger-tactical-pane');
         if (!splitter || !grid || !leftPane || !rightPane) return;
 
+        const saved = loadSavedLayout();
+        const savedPct = saved.splits && saved.splits['tiger-v-splitter'];
+        if (typeof savedPct === 'number') {
+            leftPane.style.flex = `0 0 ${savedPct.toFixed(1)}%`;
+            rightPane.style.flex = `1 1 ${(100 - savedPct).toFixed(1)}%`;
+        }
+
         let isResizing = false;
+        let lastPct = typeof savedPct === 'number' ? savedPct : 54;
 
         splitter.addEventListener('mousedown', (e) => {
             if (e.button !== 0) return;
@@ -389,9 +533,9 @@
             const totalW = rect.width;
             if (totalW <= 0) return;
 
-            const pct = Math.max(36, Math.min(72, (offsetX / totalW) * 100));
-            leftPane.style.flex = `0 0 ${pct.toFixed(1)}%`;
-            rightPane.style.flex = `1 1 ${(100 - pct).toFixed(1)}%`;
+            lastPct = Math.max(36, Math.min(72, (offsetX / totalW) * 100));
+            leftPane.style.flex = `0 0 ${lastPct.toFixed(1)}%`;
+            rightPane.style.flex = `1 1 ${(100 - lastPct).toFixed(1)}%`;
 
             if (typeof window.resizeTigerRadarCanvas === 'function') {
                 window.resizeTigerRadarCanvas();
@@ -403,6 +547,10 @@
             isResizing = false;
             splitter.classList.remove('dragging');
             document.body.classList.remove('is-panning');
+            updateSavedLayout((st) => {
+                if (!st.splits || typeof st.splits !== 'object') st.splits = {};
+                st.splits['tiger-v-splitter'] = Number(lastPct.toFixed(1));
+            });
             if (typeof window.resizeTigerRadarCanvas === 'function') {
                 window.resizeTigerRadarCanvas();
             }
@@ -410,7 +558,343 @@
     }
 
     // ------------------------------------------------------------------------
-    // 7. RESET WORKSPACE LAYOUT ACTION
+    // 8. UI DENSITY MODE SWITCHER
+    // ------------------------------------------------------------------------
+    const DENSITY_MODES = ['institutional', 'compact', 'ultra'];
+
+    function applyDensityMode(mode) {
+        const clean = DENSITY_MODES.includes(mode) ? mode : 'institutional';
+        document.documentElement.setAttribute('data-density', clean);
+        const btn = document.getElementById('topbar-density-btn');
+        if (btn) {
+            const label = clean === 'ultra' ? 'ULTRA' : clean === 'compact' ? 'COMPACT' : 'STD';
+            btn.textContent = `DENSITY: ${label}`;
+        }
+    }
+
+    function initDensityMode() {
+        const saved = loadSavedLayout();
+        applyDensityMode(saved.density || 'institutional');
+    }
+
+    window.cycleDensityMode = function () {
+        const current = document.documentElement.getAttribute('data-density') || 'institutional';
+        const idx = DENSITY_MODES.indexOf(current);
+        const next = DENSITY_MODES[(idx + 1) % DENSITY_MODES.length];
+        applyDensityMode(next);
+        updateSavedLayout((st) => { st.density = next; });
+        showKronosToast(`Table & panel density: ${next.toUpperCase()}`, 'info', 1800);
+        setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
+    };
+
+    // ------------------------------------------------------------------------
+    // 9. COLLAPSIBLE COMMAND & TELEMETRY SIDEBAR RAIL (/api/health, /api/recycler/status, /api/system/hygiene)
+    // ------------------------------------------------------------------------
+    function syncRailActiveView(viewName) {
+        document.querySelectorAll('[data-rail-view]').forEach((btn) => {
+            btn.classList.toggle('is-active', btn.getAttribute('data-rail-view') === viewName);
+        });
+    }
+    window.syncKronosRailActiveView = syncRailActiveView;
+
+    window.toggleCommandRail = function () {
+        const rail = document.getElementById('kronos-command-rail');
+        if (!rail) return;
+        const collapsed = rail.classList.toggle('is-collapsed');
+        updateSavedLayout((st) => { st.railCollapsed = collapsed; });
+        setTimeout(() => {
+            window.dispatchEvent(new Event('resize'));
+            if (typeof window.resizeSwarmCanvas === 'function') window.resizeSwarmCanvas();
+            if (typeof window.resizeTigerRadarCanvas === 'function') window.resizeTigerRadarCanvas();
+        }, 210);
+    };
+
+    async function refreshCommandRailTelemetry() {
+        if (typeof axios === 'undefined') return;
+        const set = (id, text) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = text;
+        };
+
+        try {
+            const [healthResp, recResp, hygResp] = await Promise.all([
+                axios.get('/api/health', { timeout: 5000 }).catch(() => null),
+                axios.get('/api/recycler/status', { timeout: 5000 }).catch(() => null),
+                axios.get('/api/system/hygiene?dry_run=true', { timeout: 5000 }).catch(() => null),
+            ]);
+
+            if (healthResp && healthResp.data) {
+                const h = healthResp.data;
+                set('rail-health-status', String(h.status || 'ok').toUpperCase());
+                set('rail-health-instance', String(h.instance_tag || 'PC'));
+                set('rail-health-state', String(h.bot_state || 'STANDBY'));
+                set('rail-health-ts', String(h.timestamp_utc || '').slice(11, 19) + 'Z');
+            }
+
+            if (recResp && recResp.data) {
+                const r = recResp.data;
+                set('rail-rec-quarantined', String(r.quarantined_count ?? 0));
+                set('rail-rec-autopsies', String(r.total_autopsies_logged ?? 0));
+                set('rail-rec-evals', String(Array.isArray(r.active_evaluations) ? r.active_evaluations.length : 0));
+            }
+
+            if (hygResp && hygResp.data && hygResp.data.summary) {
+                const s = hygResp.data.summary;
+                set('rail-hyg-status', String(s.status || 'CLEAN'));
+                set('rail-hyg-reclaimed', `${s.reclaimed_mb ?? 0} MB`);
+            }
+        } catch (_) {
+            // Keep telemetry silent on transient hiccups
+        }
+    }
+
+    window.runSystemHygiene = async function (dryRun) {
+        if (typeof axios === 'undefined') return;
+        try {
+            const url = dryRun ? '/api/system/hygiene?dry_run=true' : '/api/system/hygiene';
+            const resp = dryRun ? await axios.get(url) : await axios.post(url, {});
+            const d = resp.data || {};
+            const sum = d.summary || {};
+            const msg = dryRun
+                ? `Hygiene dry-run: ${sum.status || 'CLEAN'} (${sum.reclaimed_mb ?? 0} MB reclaimable)`
+                : `Hygiene executed: ${sum.status || 'CLEAN'} · Reclaimed ${sum.reclaimed_mb ?? 0} MB`;
+            showKronosToast(msg, 'success');
+            refreshCommandRailTelemetry();
+        } catch (err) {
+            showKronosToast('Hygiene check failed', 'error');
+        }
+    };
+
+    function initCommandRail() {
+        const rail = document.getElementById('kronos-command-rail');
+        if (!rail) return;
+        const saved = loadSavedLayout();
+        if (saved.railCollapsed === true) {
+            rail.classList.add('is-collapsed');
+        }
+        refreshCommandRailTelemetry();
+        if (window.KronosUI && typeof window.KronosUI.registerPollTask === 'function') {
+            window.KronosUI.registerPollTask('command-rail-telemetry', refreshCommandRailTelemetry, 10000);
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // 10. SLIDE-OVER QUICK-INSPECT DRAWER
+    // ------------------------------------------------------------------------
+    function esc(str) {
+        return window.KronosUI ? window.KronosUI.escapeHtml(str) : String(str ?? '');
+    }
+
+    window.closeKronosInspector = function () {
+        const drawer = document.getElementById('kronos-inspect-drawer');
+        const backdrop = document.getElementById('kronos-drawer-backdrop');
+        if (drawer) drawer.classList.remove('is-open');
+        if (backdrop) backdrop.classList.remove('is-open');
+    };
+
+    window.openKronosInspector = function (opts) {
+        const cfg = opts || {};
+        const drawer = document.getElementById('kronos-inspect-drawer');
+        const backdrop = document.getElementById('kronos-drawer-backdrop');
+        if (!drawer || !backdrop) return;
+
+        const eyebrowEl = document.getElementById('kronos-drawer-eyebrow');
+        const titleEl = document.getElementById('kronos-drawer-title');
+        const bodyEl = document.getElementById('kronos-drawer-body');
+        const footerEl = document.getElementById('kronos-drawer-footer');
+
+        if (eyebrowEl) eyebrowEl.textContent = cfg.eyebrow || 'TELEMETRY INSPECTOR';
+        if (titleEl) titleEl.textContent = cfg.title || 'Record Detail';
+
+        if (bodyEl) {
+            const fields = Array.isArray(cfg.fields) ? cfg.fields : [];
+            const kvHtml = fields
+                .map(
+                    (f) => `
+                    <div class="drawer-kv-card">
+                        <span class="drawer-kv-label">${esc(f.label)}</span>
+                        <span class="drawer-kv-val">${esc(f.value)}</span>
+                    </div>`
+                )
+                .join('');
+
+            const rawStr = JSON.stringify(cfg.raw || {}, null, 2);
+            bodyEl.innerHTML = `
+                <div class="drawer-kv-grid">${kvHtml}</div>
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                    <span class="drawer-kv-label">Raw Telemetry Payload</span>
+                    <pre class="drawer-json-pre">${esc(rawStr)}</pre>
+                </div>
+            `;
+        }
+
+        if (footerEl) {
+            footerEl.innerHTML = '';
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'btn-secondary btn-sm';
+            copyBtn.textContent = 'Copy JSON';
+            copyBtn.addEventListener('click', () => {
+                const txt = JSON.stringify(cfg.raw || {}, null, 2);
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(txt).then(() => showKronosToast('Record JSON copied', 'success'));
+                }
+            });
+            footerEl.appendChild(copyBtn);
+
+            (cfg.actions || []).forEach((act) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = act.className || 'btn-primary btn-sm';
+                btn.textContent = act.label;
+                btn.addEventListener('click', () => {
+                    window.closeKronosInspector();
+                    if (typeof act.onClick === 'function') act.onClick();
+                });
+                footerEl.appendChild(btn);
+            });
+        }
+
+        backdrop.classList.add('is-open');
+        drawer.classList.add('is-open');
+    };
+
+    // ------------------------------------------------------------------------
+    // 11. GLOBAL COMMAND PALETTE (Ctrl+K / Cmd+K)
+    // ------------------------------------------------------------------------
+    let cmdPaletteIndex = 0;
+    let cmdFilteredItems = [];
+
+    function getCommandCatalog() {
+        return [
+            { title: 'Macro Dashboard', sub: 'VIEW · Overview, Live Ledger & VWAP Radar', run: () => window.switchAppView && window.switchAppView('dashboard') },
+            { title: 'Universal Bot Settings Base', sub: 'CONFIG · Unified Fleet Settings, Quota Reset & Backtests', run: () => window.switchAppView && window.switchAppView('bot-settings') },
+            { title: 'Neural Forecaster (BOT-08 KRONOS-AI)', sub: 'VIEW · Pure Neural Cone & Historical Replay', run: () => window.switchAppView && window.switchAppView('forecaster') },
+            { title: 'Paper Quant Bot (BOT-01 MACRO)', sub: 'VIEW · Paper Portfolio & 6-Point Gates', run: () => window.switchAppView && window.switchAppView('bot') },
+            { title: 'Live Trading Terminal', sub: 'VIEW · Binance Futures Live Execution', run: () => window.switchAppView && window.switchAppView('live') },
+            { title: 'Scalping Arena (BOT-02 LIGHTNING)', sub: 'VIEW · High-Frequency ForceOrder & OBI', run: () => window.switchAppView && window.switchAppView('scalper') },
+            { title: 'Stalking Tiger Radar (BOT-03 TIGER)', sub: 'VIEW · Spatial Prey Radar & Orderflow', run: () => window.switchAppView && window.switchAppView('tiger') },
+            { title: 'Bot 5 · NEON-5 Trend Runner', sub: 'VIEW · Confirmed-Close 1h Trend Cockpit', run: () => window.switchAppView && window.switchAppView('bot5') },
+            { title: 'Bot 6 · NEON-6 GTX Maker Arbiter', sub: 'VIEW · Post-Only 2bps Maker Cockpit', run: () => window.switchAppView && window.switchAppView('bot6') },
+            { title: 'Neon Foundation Lab (BOT-04)', sub: 'VIEW · 293-Trade Forensic Audit & Simulator', run: () => window.switchAppView && window.switchAppView('neon') },
+            { title: 'Neural Swarm Command Deck', sub: 'VIEW · 8 Bots · 48 Agent Workers', run: () => window.switchAppView && window.switchAppView('swarm') },
+            { title: 'Configure BOT-05 NEON-5 Schema', sub: 'SETTINGS · Open BOT-05 in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('NEON_5'); } },
+            { title: 'Configure BOT-06 NEON-6 Schema', sub: 'SETTINGS · Open BOT-06 in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('NEON_6'); } },
+            { title: 'Configure BOT-02 LIGHTNING Schema', sub: 'SETTINGS · Open LIGHTNING in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('LIGHTNING'); } },
+            { title: 'Configure BOT-03 TIGER Schema', sub: 'SETTINGS · Open TIGER in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('STALKING_TIGER'); } },
+            { title: 'Toggle Docked Command Rail', sub: 'LAYOUT · Collapse or expand left telemetry rail', run: () => window.toggleCommandRail() },
+            { title: 'Cycle UI Density Mode', sub: 'LAYOUT · Switch Standard / Compact / Ultra density', run: () => window.cycleDensityMode() },
+            { title: 'Run System Hygiene Dry-Run Audit', sub: 'SYSTEM · GET /api/system/hygiene?dry_run=true', run: () => window.runSystemHygiene(true) },
+            { title: 'Execute System Hygiene Cleanse', sub: 'SYSTEM · POST /api/system/hygiene', run: () => window.runSystemHygiene(false) },
+            { title: 'Reset Workspace Layout', sub: 'LAYOUT · Restore default split ratios, panels & order', run: () => window.resetWorkspaceLayout() },
+        ];
+    }
+
+    function renderCommandPaletteList(query) {
+        const listEl = document.getElementById('kronos-cmd-list');
+        if (!listEl) return;
+        const q = String(query || '').trim().toLowerCase();
+        const items = getCommandCatalog();
+        cmdFilteredItems = q
+            ? items.filter((it) => it.title.toLowerCase().includes(q) || it.sub.toLowerCase().includes(q))
+            : items;
+        if (cmdPaletteIndex >= cmdFilteredItems.length) cmdPaletteIndex = 0;
+
+        listEl.innerHTML = '';
+        if (!cmdFilteredItems.length) {
+            listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:12px;">No matching commands</div>';
+            return;
+        }
+
+        cmdFilteredItems.forEach((it, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `kronos-cmd-item ${idx === cmdPaletteIndex ? 'is-selected' : ''}`;
+            btn.innerHTML = `
+                <span class="kronos-cmd-item-title">${esc(it.title)}</span>
+                <span class="kronos-cmd-item-sub">${esc(it.sub)}</span>
+            `;
+            btn.addEventListener('click', () => {
+                window.closeCommandPalette();
+                it.run();
+            });
+            listEl.appendChild(btn);
+        });
+    }
+
+    window.openCommandPalette = function () {
+        const backdrop = document.getElementById('kronos-cmd-backdrop');
+        const input = document.getElementById('kronos-cmd-input');
+        if (!backdrop || !input) return;
+        backdrop.classList.add('is-open');
+        input.value = '';
+        cmdPaletteIndex = 0;
+        renderCommandPaletteList('');
+        setTimeout(() => input.focus(), 20);
+    };
+
+    window.closeCommandPalette = function () {
+        const backdrop = document.getElementById('kronos-cmd-backdrop');
+        if (backdrop) backdrop.classList.remove('is-open');
+    };
+
+    function initCommandPaletteAndShortcuts() {
+        const backdrop = document.getElementById('kronos-cmd-backdrop');
+        const input = document.getElementById('kronos-cmd-input');
+        if (backdrop) {
+            backdrop.addEventListener('click', (e) => {
+                if (e.target === backdrop) window.closeCommandPalette();
+            });
+        }
+        if (input) {
+            input.addEventListener('input', () => {
+                cmdPaletteIndex = 0;
+                renderCommandPaletteList(input.value);
+            });
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (cmdFilteredItems.length) {
+                        cmdPaletteIndex = (cmdPaletteIndex + 1) % cmdFilteredItems.length;
+                        renderCommandPaletteList(input.value);
+                    }
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (cmdFilteredItems.length) {
+                        cmdPaletteIndex = (cmdPaletteIndex - 1 + cmdFilteredItems.length) % cmdFilteredItems.length;
+                        renderCommandPaletteList(input.value);
+                    }
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const picked = cmdFilteredItems[cmdPaletteIndex];
+                    if (picked) {
+                        window.closeCommandPalette();
+                        picked.run();
+                    }
+                } else if (e.key === 'Escape') {
+                    window.closeCommandPalette();
+                }
+            });
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                const isOpen = backdrop && backdrop.classList.contains('is-open');
+                if (isOpen) window.closeCommandPalette();
+                else window.openCommandPalette();
+                return;
+            }
+            if (e.key === 'Escape') {
+                window.closeCommandPalette();
+                window.closeKronosInspector();
+                document.querySelectorAll('.qte-col-popover.is-open').forEach((p) => p.classList.remove('is-open'));
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------------
+    // 12. RESET WORKSPACE LAYOUT ACTION
     // ------------------------------------------------------------------------
     window.resetWorkspaceLayout = function () {
         try {
@@ -431,11 +915,26 @@
                     const el = map.get(id);
                     if (el) container.appendChild(el);
                 });
+                keepSplitHandleCentered(container);
             } catch (e) { }
         });
 
-        // Uncollapse all panels
-        document.querySelectorAll('.panel.is-collapsed').forEach((p) => p.classList.remove('is-collapsed'));
+        document.querySelectorAll('.panel.is-collapsed').forEach((p) => {
+            p.classList.remove('is-collapsed');
+            const btn = p.querySelector('.panel-collapse-btn');
+            if (btn) btn.setAttribute('aria-expanded', 'true');
+        });
+
+        // Reset universal split panes
+        document.querySelectorAll('[data-split-pane]').forEach((container) => {
+            const def = Number(container.getAttribute('data-split-default') || 50);
+            applySplitRatio(container, def, false);
+        });
+
+        // Reset rail & density
+        const rail = document.getElementById('kronos-command-rail');
+        if (rail) rail.classList.remove('is-collapsed');
+        applyDensityMode('institutional');
 
         // Reset Tiger splitter proportions
         const leftPane = document.getElementById('tiger-radar-pane');
@@ -443,7 +942,6 @@
         if (leftPane) leftPane.style.flex = '';
         if (rightPane) rightPane.style.flex = '';
 
-        // Reset interactive cameras
         if (typeof window.resetSwarmView === 'function') window.resetSwarmView();
         if (typeof window.tigerResetView === 'function') window.tigerResetView();
 
@@ -453,15 +951,18 @@
             if (typeof window.resizeTigerRadarCanvas === 'function') window.resizeTigerRadarCanvas();
         }, 60);
 
-        showKronosToast('Workspace layout, panel order & views reset to default.', 'info');
+        showKronosToast('Workspace layout, split ratios, density & views reset to default.', 'info');
     };
 
-    // Initialize on DOM Ready
     function initAllWorkspaceInteractions() {
+        initDensityMode();
+        initCommandRail();
+        initUniversalSplitPanes();
         initDraggableGroups();
         initCollapsiblePanels();
         initPannableSurfaces();
         initTigerSplitter();
+        initCommandPaletteAndShortcuts();
     }
 
     if (document.readyState === 'loading') {

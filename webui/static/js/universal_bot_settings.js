@@ -1,0 +1,830 @@
+/**
+ * ============================================================================
+ * KRONOS UNIVERSAL BOT SETTINGS BASE
+ * Unifies all bot config sources (bot_settings.json, bot_catalog.json,
+ * scalper_config.json, tiger_config.json, neon_config.json,
+ * bot5_neon_trend_config.json, bot6_neon_maker_config.json, and runtime states)
+ * into a single schema-driven Fleet Settings Matrix & Live Parameter Editor.
+ * Preserves exact string representations for Decimal-backed config values.
+ * ============================================================================
+ */
+(function (global) {
+  'use strict';
+
+  const esc = (v) => (global.KronosUI ? global.KronosUI.escapeHtml(v) : String(v ?? ''));
+  const notify = (msg, type) => {
+    if (global.KronosUI && typeof global.KronosUI.notifyUser === 'function') {
+      global.KronosUI.notifyUser(msg, type || 'info');
+    } else if (typeof global.showStatus === 'function') {
+      global.showStatus(type || 'info', msg);
+    }
+  };
+
+  const state = {
+    loading: false,
+    bots: [],
+    selectedBotId: 'NEON_5',
+    categoryFilter: 'ALL',
+    dirtyPatch: {},
+    lastBacktestResult: null,
+    liveQuota: null,
+    recycler: null,
+  };
+
+  function getFieldValue(obj, path) {
+    if (!obj || !path) return undefined;
+    const parts = path.split('.');
+    let cur = obj;
+    for (let i = 0; i < parts.length; i++) {
+      if (cur == null || typeof cur !== 'object') return undefined;
+      cur = cur[parts[i]];
+    }
+    return cur;
+  }
+
+  function buildBotSchemas(res) {
+    const paper = res.paper || {};
+    const live = res.live || {};
+    const lightning = (res.lightning && res.lightning.config) || {};
+    const tiger = res.tiger || {};
+    const tigerCfg = tiger.config || {};
+    const neonStrat = (res.neon && res.neon.strategy) || {};
+    const neonCfg = neonStrat.config || {};
+    const bot5State = (res.bot5 && res.bot5.state) || {};
+    const bot5Cfg = bot5State.config || {};
+    const bot6State = (res.bot6 && res.bot6.state) || {};
+    const bot6Cfg = bot6State.config || {};
+    const hvnTel = (res.hvn && res.hvn.telemetry) || {};
+    const kronosSt = (res.kronos && res.kronos.state) || {};
+    const recyclerSt = res.recycler || {};
+
+    return [
+      {
+        canonicalId: 'MACRO',
+        slot: 'BOT-01',
+        name: 'MACRO & LIVE ENGINE',
+        category: 'META',
+        viewTab: 'bot',
+        configSource: 'data/bot_settings.json',
+        enabled: Boolean((paper.autopilot && paper.autopilot.enabled) || (live.autopilot && live.autopilot.enabled)),
+        execMode: live.autopilot && live.autopilot.enabled ? 'LIVE_FUTURES' : (paper.execution_mode || 'DRY_RUN'),
+        riskPct: String(paper.base_risk_budget_pct || '1.5%').replace('%', ''),
+        maxLev: String(paper.max_leverage ?? '5'),
+        maxConc: String((live.trade_quota && live.trade_quota.allocation && live.trade_quota.allocation.macro) ?? '6'),
+        tpTarget: '2.00R',
+        feeGuard: '0.50% Net Hurdle',
+        rawConfig: {
+          paper_autopilot: paper.autopilot || {},
+          live_autopilot: live.autopilot || {},
+          trade_quota: live.trade_quota || {},
+          base_risk_budget_pct: paper.base_risk_budget_pct,
+          max_leverage: paper.max_leverage,
+        },
+        saveEndpoint: '/api/bot/autopilot/toggle',
+        sections: [
+          {
+            title: 'Paper & Live Autopilot Runtime',
+            fields: [
+              { key: 'enabled', path: 'paper_autopilot.enabled', label: 'Paper Autopilot Enabled', type: 'boolean' },
+              { key: 'interval_seconds', path: 'paper_autopilot.interval_seconds', label: 'Paper Scan Interval (sec)', type: 'int', min: 10, max: 3600 },
+            ],
+          },
+        ],
+        buildSavePayload: (patch) => ({
+          ...(patch.enabled !== undefined ? { enabled: Boolean(patch.enabled) } : {}),
+          ...(patch.interval_seconds !== undefined ? { interval_seconds: parseInt(String(patch.interval_seconds), 10) } : {}),
+        }),
+      },
+      {
+        canonicalId: 'LIGHTNING',
+        slot: 'BOT-02',
+        name: 'LIGHTNING SCALPER',
+        category: 'HIGH_FREQ',
+        viewTab: 'scalper',
+        configSource: 'data/scalper_config.json',
+        enabled: Boolean(lightning.enabled),
+        execMode: String(lightning.execution_mode || 'SHADOW_PAPER'),
+        riskPct: String((lightning.guardrails && lightning.guardrails.ringfenced_margin_usd) ?? '20.0') + ' USD',
+        maxLev: String((lightning.guardrails && lightning.guardrails.isolated_leverage) ?? '4'),
+        maxConc: String((lightning.guardrails && lightning.guardrails.max_concurrent_scalps) ?? '3'),
+        tpTarget: `${(lightning.execution_targets && lightning.execution_targets.take_profit_net_pct) ?? '1.25'}%`,
+        feeGuard: `Spread <= ${(lightning.guardrails && lightning.guardrails.max_spread_bps) ?? '2.5'}bps`,
+        rawConfig: lightning,
+        saveEndpoint: '/api/lightning/config',
+        sections: [
+          {
+            title: 'Execution & Qualification',
+            fields: [
+              { key: 'enabled', path: 'enabled', label: 'Engine Enabled', type: 'boolean' },
+              { key: 'execution_mode', path: 'execution_mode', label: 'Execution Mode', type: 'select', options: ['SHADOW_PAPER', 'LIVE_ISOLATED'] },
+              { key: 'min_win_probability_pct', path: 'min_win_probability_pct', label: 'Min Win Prob (%)', type: 'decimal_num' },
+            ],
+          },
+          {
+            title: 'Execution Targets & Ratchet',
+            fields: [
+              { key: 'execution_targets.take_profit_net_pct', path: 'execution_targets.take_profit_net_pct', label: 'Take Profit Net (%)', type: 'decimal_num' },
+              { key: 'execution_targets.fast_profit_ratchet_pct', path: 'execution_targets.fast_profit_ratchet_pct', label: 'Fast Profit Ratchet (%)', type: 'decimal_num' },
+              { key: 'execution_targets.stop_loss_pct', path: 'execution_targets.stop_loss_pct', label: 'Stop Loss (%)', type: 'decimal_num' },
+              { key: 'execution_targets.max_duration_seconds', path: 'execution_targets.max_duration_seconds', label: 'Max Hold (sec)', type: 'int' },
+              { key: 'execution_targets.stagnation_timeout_seconds', path: 'execution_targets.stagnation_timeout_seconds', label: 'Stagnation Cutoff (sec)', type: 'int' },
+              { key: 'execution_targets.maker_first_pricing', path: 'execution_targets.maker_first_pricing', label: 'Maker-First Pricing', type: 'boolean' },
+            ],
+          },
+          {
+            title: 'Guardrails & Quarantine',
+            fields: [
+              { key: 'guardrails.ringfenced_margin_usd', path: 'guardrails.ringfenced_margin_usd', label: 'Ringfenced Margin ($)', type: 'decimal_num' },
+              { key: 'guardrails.isolated_leverage', path: 'guardrails.isolated_leverage', label: 'Isolated Leverage (x)', type: 'int' },
+              { key: 'guardrails.max_concurrent_scalps', path: 'guardrails.max_concurrent_scalps', label: 'Max Concurrent Scalps', type: 'int' },
+              { key: 'guardrails.daily_loss_circuit_breaker_usd', path: 'guardrails.daily_loss_circuit_breaker_usd', label: 'Daily Loss Breaker ($)', type: 'decimal_num' },
+              { key: 'guardrails.max_spread_bps', path: 'guardrails.max_spread_bps', label: 'Max Spread (bps)', type: 'decimal_num' },
+              { key: 'guardrails.post_exit_cooldown_seconds', path: 'guardrails.post_exit_cooldown_seconds', label: 'Post-Exit Cooldown (s)', type: 'int' },
+            ],
+          },
+        ],
+        buildSavePayload: (patch) => {
+          const out = { execution_targets: {}, guardrails: {} };
+          Object.keys(patch).forEach((k) => {
+            if (k.startsWith('execution_targets.')) out.execution_targets[k.slice(18)] = patch[k];
+            else if (k.startsWith('guardrails.')) out.guardrails[k.slice(11)] = patch[k];
+            else out[k] = patch[k];
+          });
+          if (!Object.keys(out.execution_targets).length) delete out.execution_targets;
+          if (!Object.keys(out.guardrails).length) delete out.guardrails;
+          return out;
+        },
+      },
+      {
+        canonicalId: 'STALKING_TIGER',
+        slot: 'BOT-03',
+        name: 'STALKING TIGER',
+        category: 'HIGH_FREQ',
+        viewTab: 'tiger',
+        configSource: 'data/tiger_config.json',
+        enabled: true,
+        execMode: 'ORDERFLOW_SNIPER',
+        riskPct: `$${(tigerCfg.brackets && tigerCfg.brackets.risk_budget_per_trade_usd) || '0.60'}`,
+        maxLev: String((tigerCfg.brackets && tigerCfg.brackets.leverage) ?? '5'),
+        maxConc: String((tigerCfg.brackets && tigerCfg.brackets.max_concurrent_positions) ?? '5'),
+        tpTarget: `${(tigerCfg.brackets && tigerCfg.brackets.calibrated_tp_price_pct) || '0.0120'}`,
+        feeGuard: `Spread <= ${(tigerCfg.orderflow && tigerCfg.orderflow.max_spread_pct) || '0.0005'}`,
+        rawConfig: tigerCfg,
+        saveEndpoint: '/api/tiger/config',
+        sections: [
+          {
+            title: 'Brackets & Volatility Parity Sizing',
+            fields: [
+              { key: 'risk_budget_per_trade_usd', path: 'brackets.risk_budget_per_trade_usd', label: 'Risk Budget / Trade ($)', type: 'decimal_str' },
+              { key: 'volatility_parity_enabled', path: 'brackets.volatility_parity_enabled', label: 'Volatility Parity Sizing', type: 'boolean' },
+              { key: 'min_notional_usd', path: 'brackets.min_notional_usd', label: 'Min Notional ($)', type: 'decimal_str' },
+              { key: 'max_notional_usd', path: 'brackets.max_notional_usd', label: 'Max Notional ($)', type: 'decimal_str' },
+              { key: 'calibrated_tp_price_pct', path: 'brackets.calibrated_tp_price_pct', label: 'Calibrated TP (%)', type: 'decimal_str' },
+              { key: 'slow_vol_tp_price_pct', path: 'brackets.slow_vol_tp_price_pct', label: 'Slow Vol TP (%)', type: 'decimal_str' },
+              { key: 'slow_vol_sl_price_pct', path: 'brackets.slow_vol_sl_price_pct', label: 'Slow Vol SL (%)', type: 'decimal_str' },
+              { key: 'fast_vol_sl_price_pct', path: 'brackets.fast_vol_sl_price_pct', label: 'Fast Vol SL (%)', type: 'decimal_str' },
+            ],
+          },
+          {
+            title: 'Orderflow & BTC Tide Gates',
+            fields: [
+              { key: 'btc_tide_gate_enabled', path: 'orderflow.btc_tide_gate_enabled', label: 'BTC Tide Gate', type: 'boolean' },
+              { key: 'btc_1m_dump_threshold_pct', path: 'orderflow.btc_1m_dump_threshold_pct', label: 'BTC 1m Dump Threshold', type: 'decimal_str' },
+              { key: 'btc_cvd_dump_sigma', path: 'orderflow.btc_cvd_dump_sigma', label: 'BTC CVD Dump Sigma', type: 'decimal_str' },
+              { key: 'macro_trend_filter_enabled', path: 'orderflow.macro_trend_filter_enabled', label: 'Macro Trend Filter', type: 'boolean' },
+              { key: 'absorption_wick_min_ratio', path: 'orderflow.absorption_wick_min_ratio', label: 'Min Absorption Wick', type: 'decimal_str' },
+              { key: 'max_candle_close_loc_pct', path: 'orderflow.max_candle_close_loc_pct', label: 'Max Candle Close Loc', type: 'decimal_str' },
+            ],
+          },
+        ],
+        buildSavePayload: (patch) => ({ ...patch }),
+      },
+      {
+        canonicalId: 'NEON',
+        slot: 'BOT-04',
+        name: 'NEON-LEGACY FOUNDATION',
+        category: 'NEON_SUITE',
+        viewTab: 'neon',
+        configSource: 'data/neon_config.json',
+        enabled: Boolean(neonCfg.enabled),
+        execMode: String(neonCfg.execution_mode || 'MAKER_FIRST_LIMIT'),
+        riskPct: String(neonCfg.risk_per_trade_pct ?? '1.5'),
+        maxLev: String(neonCfg.max_leverage ?? '3.5'),
+        maxConc: String(neonCfg.max_concurrent_positions ?? '4'),
+        tpTarget: `${neonCfg.tp_r_multiple ?? '2.0'}R`,
+        feeGuard: `Maker ${neonCfg.maker_fee_rate ?? '0.0002'}`,
+        rawConfig: neonCfg,
+        saveEndpoint: '/api/neon/config',
+        sections: [
+          {
+            title: 'Execution & Position Sizing',
+            fields: [
+              { key: 'enabled', path: 'enabled', label: 'Strategy Enabled', type: 'boolean' },
+              { key: 'execution_mode', path: 'execution_mode', label: 'Execution Mode', type: 'select', options: ['MAKER_FIRST_LIMIT', 'POST_ONLY_MAKER_LIMIT', 'TAKER_MARKET'] },
+              { key: 'risk_per_trade_pct', path: 'risk_per_trade_pct', label: 'Risk / Trade (%)', type: 'decimal_num' },
+              { key: 'max_leverage', path: 'max_leverage', label: 'Max Leverage (x)', type: 'decimal_num' },
+              { key: 'max_concurrent_positions', path: 'max_concurrent_positions', label: 'Max Concurrent Positions', type: 'int' },
+            ],
+          },
+          {
+            title: 'Regime Gates & 2-Stage Ratchet',
+            fields: [
+              { key: 'min_adx_14', path: 'min_adx_14', label: 'Min ADX (14)', type: 'decimal_num' },
+              { key: 'max_atr_extension', path: 'max_atr_extension', label: 'Max ATR Extension', type: 'decimal_num' },
+              { key: 'sl_atr_multiplier', path: 'sl_atr_multiplier', label: 'SL ATR Multiplier', type: 'decimal_num' },
+              { key: 'min_noise_floor_sl_pct', path: 'min_noise_floor_sl_pct', label: 'Min Noise Floor SL (%)', type: 'decimal_num' },
+              { key: 'tp_r_multiple', path: 'tp_r_multiple', label: 'TP R-Multiple', type: 'decimal_num' },
+              { key: 'be_lock_r_multiple', path: 'be_lock_r_multiple', label: 'BE Lock R-Multiple', type: 'decimal_num' },
+              { key: 'trail_start_r_multiple', path: 'trail_start_r_multiple', label: 'Trail Start R-Multiple', type: 'decimal_num' },
+              { key: 'max_hold_hours', path: 'max_hold_hours', label: 'Max Hold (hours)', type: 'int' },
+              { key: 'sl_cooldown_minutes', path: 'sl_cooldown_minutes', label: 'SL Cooldown (min)', type: 'int' },
+              { key: 'session_gate_enabled', path: 'session_gate_enabled', label: 'Session Gate Enabled', type: 'boolean' },
+              { key: 'allow_quarantined_symbols', path: 'allow_quarantined_symbols', label: 'Allow Quarantined', type: 'boolean' },
+            ],
+          },
+        ],
+        buildSavePayload: (patch) => ({ ...patch }),
+      },
+      {
+        canonicalId: 'NEON_5',
+        slot: 'BOT-05',
+        name: 'NEON-5 TREND RUNNER',
+        category: 'NEON_SUITE',
+        viewTab: 'bot5',
+        configSource: 'data/bot5_neon_trend_config.json',
+        enabled: Boolean(bot5Cfg.enabled),
+        execMode: String(bot5Cfg.execution_mode || 'CONFIRMED_CLOSE_HYBRID'),
+        riskPct: String(bot5Cfg.risk_per_trade_pct ?? '1.50'),
+        maxLev: String(bot5Cfg.max_leverage ?? '3.5'),
+        maxConc: String(bot5Cfg.max_concurrent_positions ?? '2'),
+        tpTarget: `${bot5Cfg.tp_r_multiple ?? '2.30'}R`,
+        feeGuard: `Max Fee/TP ${bot5Cfg.max_fee_to_tp_pct ?? '14.0'}%`,
+        rawConfig: bot5Cfg,
+        saveEndpoint: '/api/bot5/config',
+        backtestEndpoint: '/api/bot5/backtest',
+        defaultSymbol: 'BTCUSDT',
+        sections: [
+          {
+            title: 'Execution & Confirmed-Close Guard',
+            fields: [
+              { key: 'enabled', path: 'enabled', label: 'BOT-05 Enabled', type: 'boolean' },
+              { key: 'auto_trade', path: 'auto_trade', label: 'Auto-Trade Dispatch', type: 'boolean' },
+              { key: 'require_closed_candle', path: 'require_closed_candle', label: 'Require Closed 1h Candle', type: 'boolean' },
+              { key: 'candlestick_veto_enabled', path: 'candlestick_veto_enabled', label: 'Candlestick Veto Gate', type: 'boolean' },
+              { key: 'session_gate_enabled', path: 'session_gate_enabled', label: 'UTC Session Gate', type: 'boolean' },
+              { key: 'allow_quarantined_symbols', path: 'allow_quarantined_symbols', label: 'Allow Quarantined', type: 'boolean' },
+            ],
+          },
+          {
+            title: 'Risk, Brackets & 2-Stage Ratchet (Decimal Exact)',
+            fields: [
+              { key: 'risk_per_trade_pct', path: 'risk_per_trade_pct', label: 'Risk / Trade (%)', type: 'decimal_str' },
+              { key: 'max_leverage', path: 'max_leverage', label: 'Max Leverage (x)', type: 'decimal_str' },
+              { key: 'max_concurrent_positions', path: 'max_concurrent_positions', label: 'Max Concurrent Slots', type: 'int' },
+              { key: 'min_adx_14', path: 'min_adx_14', label: 'Min Wilder ADX (14)', type: 'decimal_str' },
+              { key: 'max_adx_14', path: 'max_adx_14', label: 'Max Wilder ADX (14)', type: 'decimal_str' },
+              { key: 'max_atr_extension', path: 'max_atr_extension', label: 'Max ATR Extension', type: 'decimal_str' },
+              { key: 'sl_atr_multiplier', path: 'sl_atr_multiplier', label: 'SL ATR Multiplier', type: 'decimal_str' },
+              { key: 'min_noise_floor_sl_pct', path: 'min_noise_floor_sl_pct', label: 'Min Noise Floor SL (%)', type: 'decimal_str' },
+              { key: 'tp_r_multiple', path: 'tp_r_multiple', label: 'Runner TP (R)', type: 'decimal_str' },
+              { key: 'be_lock_r_multiple', path: 'be_lock_r_multiple', label: 'BE Lock Trigger (R)', type: 'decimal_str' },
+              { key: 'be_fee_buffer_pct', path: 'be_fee_buffer_pct', label: 'BE Fee Buffer (%)', type: 'decimal_str' },
+              { key: 'trail_start_r_multiple', path: 'trail_start_r_multiple', label: 'ATR Trail Start (R)', type: 'decimal_str' },
+              { key: 'trail_atr_multiplier', path: 'trail_atr_multiplier', label: 'Trail ATR Multiplier', type: 'decimal_str' },
+              { key: 'max_hold_hours', path: 'max_hold_hours', label: 'Max Hold (hours)', type: 'int' },
+              { key: 'sl_cooldown_minutes', path: 'sl_cooldown_minutes', label: 'SL Cooldown (min)', type: 'int' },
+              { key: 'max_fee_to_tp_pct', path: 'max_fee_to_tp_pct', label: 'Max Fee-to-TP (%)', type: 'decimal_str' },
+            ],
+          },
+        ],
+        buildSavePayload: (patch) => ({ ...patch }),
+      },
+      {
+        canonicalId: 'NEON_6',
+        slot: 'BOT-06',
+        name: 'NEON-6 MAKER ARBITER',
+        category: 'NEON_SUITE',
+        viewTab: 'bot6',
+        configSource: 'data/bot6_neon_maker_config.json',
+        enabled: Boolean(bot6Cfg.enabled),
+        execMode: String(bot6Cfg.execution_mode || 'POST_ONLY_MAKER_LIMIT'),
+        riskPct: String(bot6Cfg.risk_per_trade_pct ?? '1.20'),
+        maxLev: String(bot6Cfg.max_leverage ?? '3.0'),
+        maxConc: String(bot6Cfg.max_concurrent_positions ?? '2'),
+        tpTarget: `${bot6Cfg.tp_r_multiple ?? '1.55'}R`,
+        feeGuard: `Max Fee/TP ${bot6Cfg.max_fee_to_tp_pct ?? '10.0'}%`,
+        rawConfig: bot6Cfg,
+        saveEndpoint: '/api/bot6/config',
+        backtestEndpoint: '/api/bot6/backtest',
+        defaultSymbol: 'LINKUSDT',
+        sections: [
+          {
+            title: 'Post-Only GTX Execution & Watchdog',
+            fields: [
+              { key: 'enabled', path: 'enabled', label: 'BOT-06 Enabled', type: 'boolean' },
+              { key: 'auto_trade', path: 'auto_trade', label: 'Auto-Trade Dispatch', type: 'boolean' },
+              { key: 'require_closed_candle', path: 'require_closed_candle', label: 'Require Closed 1h Candle', type: 'boolean' },
+              { key: 'candlestick_maker_confirm_enabled', path: 'candlestick_maker_confirm_enabled', label: 'Maker Confirm Gate', type: 'boolean' },
+              { key: 'limit_pullback_atr_offset', path: 'limit_pullback_atr_offset', label: 'GTX Pullback Offset (ATR)', type: 'decimal_str' },
+              { key: 'limit_cancel_timeout_minutes', path: 'limit_cancel_timeout_minutes', label: 'Unfilled Watchdog (min)', type: 'int' },
+            ],
+          },
+          {
+            title: 'Risk, Bounded ADX & Maker Brackets (Decimal Exact)',
+            fields: [
+              { key: 'risk_per_trade_pct', path: 'risk_per_trade_pct', label: 'Risk / Trade (%)', type: 'decimal_str' },
+              { key: 'max_leverage', path: 'max_leverage', label: 'Max Leverage (x)', type: 'decimal_str' },
+              { key: 'max_concurrent_positions', path: 'max_concurrent_positions', label: 'Max Concurrent Slots', type: 'int' },
+              { key: 'min_adx_14', path: 'min_adx_14', label: 'Min ADX Floor', type: 'decimal_str' },
+              { key: 'max_adx_14', path: 'max_adx_14', label: 'Max ADX Ceiling', type: 'decimal_str' },
+              { key: 'max_atr_extension', path: 'max_atr_extension', label: 'Max ATR Extension', type: 'decimal_str' },
+              { key: 'sl_atr_multiplier', path: 'sl_atr_multiplier', label: 'SL ATR Multiplier', type: 'decimal_str' },
+              { key: 'min_noise_floor_sl_pct', path: 'min_noise_floor_sl_pct', label: 'Min Noise Floor SL (%)', type: 'decimal_str' },
+              { key: 'tp_r_multiple', path: 'tp_r_multiple', label: 'Maker TP (R)', type: 'decimal_str' },
+              { key: 'be_lock_r_multiple', path: 'be_lock_r_multiple', label: 'Fast BE Lock (R)', type: 'decimal_str' },
+              { key: 'be_fee_buffer_pct', path: 'be_fee_buffer_pct', label: 'BE Fee Buffer (%)', type: 'decimal_str' },
+              { key: 'max_hold_hours', path: 'max_hold_hours', label: 'Max Hold (hours)', type: 'int' },
+              { key: 'max_fee_to_tp_pct', path: 'max_fee_to_tp_pct', label: 'Max Fee-to-TP (%)', type: 'decimal_str' },
+            ],
+          },
+        ],
+        buildSavePayload: (patch) => ({ ...patch }),
+      },
+      {
+        canonicalId: 'HVN_ABSORPTION',
+        slot: 'BOT-07',
+        name: 'HVN-ABS ORDERFLOW',
+        category: 'HIGH_FREQ',
+        viewTab: 'swarm',
+        configSource: '/api/hvn-absorption/status',
+        enabled: Boolean(hvnTel.enabled),
+        execMode: String(hvnTel.state || 'STANDBY'),
+        riskPct: String((hvnTel.config && hvnTel.config.max_risk_per_trade_pct) ?? '0.01'),
+        maxLev: '3',
+        maxConc: '1',
+        tpTarget: `${(hvnTel.config && hvnTel.config.min_rr_ratio) ?? '1.5'}R`,
+        feeGuard: `HVN Z >= ${(hvnTel.config && hvnTel.config.hvn_z_score) ?? '1.5'}`,
+        rawConfig: hvnTel,
+        saveEndpoint: null,
+        sections: [],
+      },
+      {
+        canonicalId: 'KRONOS_AI',
+        slot: 'BOT-08',
+        name: 'PURE KRONOS-AI CONE',
+        category: 'META',
+        viewTab: 'forecaster',
+        configSource: '/api/kronos-bot/state',
+        enabled: Boolean(kronosSt.auto_entry_enabled ?? true),
+        execMode: String(kronosSt.model_mode || 'CHRONOS_CONE'),
+        riskPct: String(kronosSt.risk_per_trade_pct ?? '1.5'),
+        maxLev: String(kronosSt.max_leverage ?? '3'),
+        maxConc: String(kronosSt.max_concurrent_positions ?? '2'),
+        tpTarget: 'Cone P90',
+        feeGuard: 'Causal 512-Bar Tail',
+        rawConfig: kronosSt,
+        saveEndpoint: null,
+        sections: [],
+      },
+      {
+        canonicalId: 'CAPITAL_RECYCLER',
+        slot: 'SENTINEL',
+        name: 'OVERSEER RECYCLER',
+        category: 'META',
+        viewTab: 'tiger',
+        configSource: '/api/recycler/status',
+        enabled: true,
+        execMode: 'AUTOPSY_GUARD',
+        riskPct: '--',
+        maxLev: '--',
+        maxConc: `${recyclerSt.quarantined_count ?? 0} Quarantined`,
+        tpTarget: `${recyclerSt.total_autopsies_logged ?? 0} Autopsies`,
+        feeGuard: 'Zero-MFE Watchdog',
+        rawConfig: recyclerSt,
+        saveEndpoint: null,
+        sections: [],
+      },
+    ];
+  }
+
+  async function fetchAllBotConfigs() {
+    state.loading = true;
+    renderHeaderStatus('Syncing bot configs...');
+    const endpoints = [
+      ['paper', '/api/bot/status'],
+      ['live', '/api/live/status'],
+      ['lightning', '/api/lightning/config'],
+      ['tiger', '/api/tiger/status'],
+      ['neon', '/api/neon/overview'],
+      ['bot5', '/api/bot5/state'],
+      ['bot6', '/api/bot6/state'],
+      ['hvn', '/api/hvn-absorption/status'],
+      ['kronos', '/api/kronos-bot/state'],
+      ['recycler', '/api/recycler/status'],
+    ];
+
+    const results = {};
+    await Promise.all(
+      endpoints.map(async ([key, url]) => {
+        try {
+          const resp = await axios.get(url, { timeout: 8000 });
+          results[key] = resp.data || {};
+        } catch (_) {
+          results[key] = {};
+        }
+      })
+    );
+
+    state.liveQuota = (results.live && results.live.trade_quota) || null;
+    state.recycler = results.recycler || null;
+    state.bots = buildBotSchemas(results);
+    state.loading = false;
+    state.dirtyPatch = {};
+    renderAll();
+    renderHeaderStatus(`Synced ${state.bots.length} bots · Live telemetry`);
+  }
+
+  function renderHeaderStatus(text) {
+    const el = document.getElementById('ubs-sync-status');
+    if (el) el.textContent = text;
+  }
+
+  function renderKpis() {
+    const total = state.bots.length;
+    const activeCount = state.bots.filter((b) => b.enabled).length;
+    const quota = state.liveQuota || {};
+    const qUsed = quota.session_trades ?? 0;
+    const qCap = quota.trade_cap ?? 8;
+    const qRem = quota.trades_remaining ?? Math.max(0, qCap - qUsed);
+    const quarCount = (state.recycler && state.recycler.quarantined_count) ?? 0;
+    const autopsies = (state.recycler && state.recycler.total_autopsies_logged) ?? 0;
+
+    const set = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = val;
+    };
+    set('ubs-kpi-total', `${total} Bots`);
+    set('ubs-kpi-active', `${activeCount} / ${total}`);
+    set('ubs-kpi-quota', `${qUsed} / ${qCap}`);
+    set('ubs-kpi-quota-sub', `${qRem} slots remaining in session`);
+    set('ubs-kpi-quarantine', `${quarCount} Pairs`);
+    set('ubs-kpi-autopsies', `${autopsies} Autopsies`);
+
+    const capInput = document.getElementById('ubs-quota-cap-input');
+    if (capInput && !capInput.dataset.userEdited) {
+      capInput.value = String(qCap);
+    }
+  }
+
+  function renderMatrixTable() {
+    const tbody = document.getElementById('ubs-matrix-tbody');
+    if (!tbody) return;
+
+    const filtered = state.bots.filter((b) => {
+      if (state.categoryFilter === 'ALL') return true;
+      if (state.categoryFilter === 'ACTIVE') return b.enabled;
+      return b.category === state.categoryFilter;
+    });
+
+    tbody.innerHTML = '';
+    if (!filtered.length) {
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No bots match this filter.</td></tr>';
+      return;
+    }
+
+    filtered.forEach((bot) => {
+      const tr = document.createElement('tr');
+      const isSelected = bot.canonicalId === state.selectedBotId;
+      if (isSelected) tr.style.background = 'rgba(56, 189, 248, 0.11)';
+
+      const statusPill = bot.enabled
+        ? '<span class="badge-regime regime-bull" style="font-size:10px;">ENABLED</span>'
+        : '<span class="badge-regime regime-chop" style="font-size:10px;">PAUSED</span>';
+
+      const badgeHtml =
+        global.KronosUI && typeof global.KronosUI.renderBotTagBadge === 'function'
+          ? global.KronosUI.renderBotTagBadge({ bot_id: bot.canonicalId }, '')
+          : esc(bot.slot);
+
+      tr.innerHTML = `
+        <td>${badgeHtml}</td>
+        <td><strong style="color:var(--text-primary);">${esc(bot.name)}</strong><div style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">${esc(bot.configSource)}</div></td>
+        <td>${statusPill}</td>
+        <td style="font-family:var(--font-mono);font-size:11px;color:var(--accent-cyan);">${esc(bot.execMode)}</td>
+        <td style="font-family:var(--font-mono);">${esc(bot.riskPct)}</td>
+        <td style="font-family:var(--font-mono);">${esc(bot.maxLev)}x</td>
+        <td style="font-family:var(--font-mono);">${esc(bot.maxConc)}</td>
+        <td style="font-family:var(--font-mono);">${esc(bot.tpTarget)}</td>
+        <td>
+          <div class="btn-row">
+            <button type="button" class="btn-primary btn-sm" data-ubs-select="${esc(bot.canonicalId)}">Configure</button>
+            <button type="button" class="btn-secondary btn-sm" data-ubs-jump="${esc(bot.viewTab)}">Cockpit</button>
+          </div>
+        </td>
+      `;
+
+      tr.querySelector('[data-ubs-select]').addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectBot(bot.canonicalId);
+      });
+      tr.querySelector('[data-ubs-jump]').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof global.switchAppView === 'function') global.switchAppView(bot.viewTab);
+      });
+      tr.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        selectBot(bot.canonicalId);
+      });
+
+      tbody.appendChild(tr);
+    });
+  }
+
+  function selectBot(canonicalId) {
+    state.selectedBotId = canonicalId;
+    state.dirtyPatch = {};
+    state.lastBacktestResult = null;
+    renderMatrixTable();
+    renderInspector();
+  }
+
+  function renderInspector() {
+    const host = document.getElementById('ubs-editor-host');
+    if (!host) return;
+
+    const bot = state.bots.find((b) => b.canonicalId === state.selectedBotId) || state.bots[0];
+    if (!bot) {
+      host.innerHTML = '<div class="empty-cell">Select a bot from the Fleet Matrix to inspect or edit its schema.</div>';
+      return;
+    }
+
+    const dirtyCount = Object.keys(state.dirtyPatch).length;
+    const canSave = Boolean(bot.saveEndpoint && bot.sections && bot.sections.length);
+
+    let sectionsHtml = '';
+    if (bot.sections && bot.sections.length) {
+      sectionsHtml = bot.sections
+        .map((sec) => {
+          const fieldsHtml = sec.fields
+            .map((f) => {
+              const currentVal = f.key in state.dirtyPatch ? state.dirtyPatch[f.key] : getFieldValue(bot.rawConfig, f.path);
+              const isDirty = f.key in state.dirtyPatch;
+              let inputHtml = '';
+              if (f.type === 'boolean') {
+                const checked = Boolean(currentVal);
+                inputHtml = `
+                  <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text-primary);">
+                    <input type="checkbox" data-ubs-field="${esc(f.key)}" data-ubs-type="boolean" ${checked ? 'checked' : ''}>
+                    <span>${checked ? 'ACTIVE (true)' : 'DISABLED (false)'}</span>
+                  </label>`;
+              } else if (f.type === 'select') {
+                const opts = (f.options || [])
+                  .map((o) => `<option value="${esc(o)}" ${String(currentVal) === o ? 'selected' : ''}>${esc(o)}</option>`)
+                  .join('');
+                inputHtml = `<select class="field-select field-select-sm" data-ubs-field="${esc(f.key)}" data-ubs-type="select">${opts}</select>`;
+              } else {
+                const valStr = currentVal === undefined || currentVal === null ? '' : String(currentVal);
+                const inputMode = f.type === 'int' ? 'numeric' : 'decimal';
+                inputHtml = `<input type="text" inputmode="${inputMode}" class="field-input" data-ubs-field="${esc(f.key)}" data-ubs-type="${esc(f.type)}" value="${esc(valStr)}" style="font-family:var(--font-mono);font-size:12px;padding:5px 8px;">`;
+              }
+
+              return `
+                <div class="ubs-field-card ${isDirty ? 'is-dirty' : ''}" data-ubs-card="${esc(f.key)}">
+                  <div class="ubs-field-meta">
+                    <span class="ubs-field-label">${esc(f.label)}</span>
+                    <span class="ubs-field-key">${esc(f.key)}</span>
+                  </div>
+                  ${inputHtml}
+                </div>`;
+            })
+            .join('');
+
+          return `
+            <div class="ubs-schema-section">
+              <div class="ubs-schema-title">${esc(sec.title)}</div>
+              <div class="ubs-fields-grid">${fieldsHtml}</div>
+            </div>`;
+        })
+        .join('');
+    } else {
+      sectionsHtml = `
+        <div class="ubs-schema-section">
+          <div class="ubs-schema-title">Read-Only Runtime Telemetry Snapshot</div>
+          <div style="font-size:12px;color:var(--text-secondary);">
+            This module exposes runtime telemetry via <code>${esc(bot.configSource)}</code>. Inspect its live parameters below or open its dedicated cockpit.
+          </div>
+        </div>`;
+    }
+
+    const backtestBlock = bot.backtestEndpoint
+      ? `
+        <div class="ubs-ops-box">
+          <div class="ubs-schema-title">${esc(bot.slot)} 512h Causal OOS Backtest Runner (${esc(bot.backtestEndpoint)})</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <select id="ubs-bt-symbol" class="field-select field-select-sm">
+              <option value="BTCUSDT" ${bot.defaultSymbol === 'BTCUSDT' ? 'selected' : ''}>BTCUSDT</option>
+              <option value="ETHUSDT">ETHUSDT</option>
+              <option value="SOLUSDT">SOLUSDT</option>
+              <option value="BNBUSDT">BNBUSDT</option>
+              <option value="LINKUSDT" ${bot.defaultSymbol === 'LINKUSDT' ? 'selected' : ''}>LINKUSDT</option>
+            </select>
+            <input type="text" inputmode="decimal" id="ubs-bt-equity" class="field-input" value="200" style="width:90px;font-family:var(--font-mono);padding:5px 8px;" aria-label="Initial Equity USD">
+            <button type="button" class="btn-primary btn-sm" id="ubs-run-bt-btn">Run 512h Backtest</button>
+          </div>
+          <div id="ubs-bt-output" class="ubs-bt-result">${state.lastBacktestResult ? esc(JSON.stringify(state.lastBacktestResult, null, 2)) : 'Ready to execute causal OOS backtest.'}</div>
+        </div>`
+      : '';
+
+    const tigerOpsBlock =
+      bot.canonicalId === 'STALKING_TIGER'
+        ? `
+        <div class="ubs-ops-box">
+          <div class="ubs-schema-title">Tiger Quarantine Operations</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <span style="font-size:11.5px;color:var(--text-secondary);">Clear symbol cooldowns &amp; reset quarantined pairs via <code>POST /api/tiger/reset-quarantine</code></span>
+            <button type="button" class="btn-danger btn-sm" id="ubs-tiger-reset-btn">Reset Quarantine</button>
+          </div>
+        </div>`
+        : '';
+
+    host.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border-subtle);">
+        <div>
+          <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--accent-cyan);font-weight:800;">${esc(bot.slot)} · ${esc(bot.configSource)}</div>
+          <div style="font-size:16px;font-weight:800;color:var(--text-primary);">${esc(bot.name)}</div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('${esc(bot.viewTab)}')">Open Cockpit</button>
+          ${canSave ? `<button type="button" class="btn-success btn-sm" id="ubs-save-btn" ${dirtyCount === 0 ? 'disabled' : ''}>Save Changes${dirtyCount ? ` (${dirtyCount})` : ''}</button>` : ''}
+        </div>
+      </div>
+      ${sectionsHtml}
+      ${backtestBlock}
+      ${tigerOpsBlock}
+      <details class="ubs-schema-section">
+        <summary class="ubs-schema-title" style="cursor:pointer;">Raw Config JSON Snapshot (Exact Backend Precision)</summary>
+        <pre class="drawer-json-pre" style="margin-top:8px;">${esc(JSON.stringify(bot.rawConfig, null, 2))}</pre>
+      </details>
+    `;
+
+    // Bind field change listeners (preserve exact string values for decimal_str!)
+    host.querySelectorAll('[data-ubs-field]').forEach((el) => {
+      const key = el.getAttribute('data-ubs-field');
+      const fType = el.getAttribute('data-ubs-type');
+      const handler = () => {
+        let val;
+        if (fType === 'boolean') {
+          val = Boolean(el.checked);
+          const lbl = el.nextElementSibling;
+          if (lbl) lbl.textContent = val ? 'ACTIVE (true)' : 'DISABLED (false)';
+        } else if (fType === 'int') {
+          const parsed = parseInt(el.value, 10);
+          val = Number.isFinite(parsed) ? parsed : el.value;
+        } else if (fType === 'decimal_num') {
+          const trimmed = el.value.trim();
+          val = trimmed !== '' && !Number.isNaN(Number(trimmed)) ? Number(trimmed) : trimmed;
+        } else {
+          // decimal_str and select keep exact string!
+          val = el.value;
+        }
+        state.dirtyPatch[key] = val;
+        const card = host.querySelector(`[data-ubs-card="${CSS.escape(key)}"]`);
+        if (card) card.classList.add('is-dirty');
+        const saveBtn = document.getElementById('ubs-save-btn');
+        if (saveBtn) {
+          const cnt = Object.keys(state.dirtyPatch).length;
+          saveBtn.disabled = cnt === 0;
+          saveBtn.textContent = cnt ? `Save Changes (${cnt})` : 'Save Changes';
+        }
+      };
+      el.addEventListener(fType === 'boolean' || fType === 'select' ? 'change' : 'input', handler);
+    });
+
+    const saveBtn = document.getElementById('ubs-save-btn');
+    if (saveBtn && bot.saveEndpoint) {
+      saveBtn.addEventListener('click', async () => {
+        if (!Object.keys(state.dirtyPatch).length) return;
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving...';
+        try {
+          const payload = bot.buildSavePayload ? bot.buildSavePayload(state.dirtyPatch) : state.dirtyPatch;
+          const resp = await axios.post(bot.saveEndpoint, payload);
+          notify((resp.data && resp.data.message) || `${bot.slot} configuration saved.`, 'success');
+          await fetchAllBotConfigs();
+        } catch (err) {
+          notify((err.response && err.response.data && err.response.data.error) || `Failed to save ${bot.slot} config`, 'error');
+          saveBtn.disabled = false;
+        }
+      });
+    }
+
+    const btBtn = document.getElementById('ubs-run-bt-btn');
+    if (btBtn && bot.backtestEndpoint) {
+      btBtn.addEventListener('click', async () => {
+        const sym = document.getElementById('ubs-bt-symbol')?.value || bot.defaultSymbol || 'BTCUSDT';
+        const eq = Number(document.getElementById('ubs-bt-equity')?.value || 200);
+        btBtn.disabled = true;
+        btBtn.textContent = 'Running 512h OOS...';
+        try {
+          const resp = await axios.post(bot.backtestEndpoint, { symbol: sym, initial_equity: eq });
+          const bt = (resp.data && resp.data.backtest) || resp.data;
+          state.lastBacktestResult = {
+            symbol: bt.symbol || sym,
+            trades_count: bt.trades_count,
+            win_rate_pct: bt.win_rate_pct,
+            profit_factor: bt.profit_factor,
+            net_return_pct: bt.net_return_pct,
+            final_equity_usd: bt.final_equity_usd,
+            max_drawdown_pct: bt.max_drawdown_pct,
+          };
+          const out = document.getElementById('ubs-bt-output');
+          if (out) out.textContent = JSON.stringify(state.lastBacktestResult, null, 2);
+          notify(`${bot.slot} ${sym} backtest complete (${bt.trades_count ?? 0} trades)`, 'success');
+        } catch (err) {
+          notify(`Backtest failed: ${err.message}`, 'error');
+        } finally {
+          btBtn.disabled = false;
+          btBtn.textContent = 'Run 512h Backtest';
+        }
+      });
+    }
+
+    const tigerResetBtn = document.getElementById('ubs-tiger-reset-btn');
+    if (tigerResetBtn) {
+      tigerResetBtn.addEventListener('click', async () => {
+        try {
+          const resp = await axios.post('/api/tiger/reset-quarantine');
+          notify((resp.data && resp.data.message) || 'Tiger quarantine reset.', 'success');
+          fetchAllBotConfigs();
+        } catch (err) {
+          notify('Failed to reset Tiger quarantine', 'error');
+        }
+      });
+    }
+  }
+
+  function renderAll() {
+    renderKpis();
+    renderMatrixTable();
+    renderInspector();
+  }
+
+  async function resetLiveQuotaFromUI() {
+    const capEl = document.getElementById('ubs-quota-cap-input');
+    const newCap = Math.max(1, parseInt(String((capEl && capEl.value) || '50'), 10));
+    const ok = await (global.showAppConfirm
+      ? global.showAppConfirm({
+          title: 'Reset Live Session Trade Quota',
+          message: `Reset session trade counter to 0/${newCap} and re-arm Live Quota?`,
+          confirmText: `Reset to 0/${newCap}`,
+          danger: false,
+        })
+      : Promise.resolve(true));
+    if (!ok) return;
+
+    try {
+      const resp = await axios.post('/api/live/reset-quota', { trade_cap: newCap });
+      notify((resp.data && resp.data.message) || `Quota reset to 0/${newCap}`, 'success');
+      if (capEl) delete capEl.dataset.userEdited;
+      await fetchAllBotConfigs();
+      if (typeof global.loadLiveDashboard === 'function') global.loadLiveDashboard();
+    } catch (err) {
+      notify('Failed to reset live quota: ' + err.message, 'error');
+    }
+  }
+
+  function initBindings() {
+    const chips = document.querySelectorAll('[data-ubs-cat]');
+    chips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.categoryFilter = chip.getAttribute('data-ubs-cat') || 'ALL';
+        chips.forEach((c) => c.classList.toggle('is-active', c === chip));
+        renderMatrixTable();
+      });
+    });
+
+    const quotaBtn = document.getElementById('ubs-reset-quota-btn');
+    if (quotaBtn) quotaBtn.addEventListener('click', resetLiveQuotaFromUI);
+
+    const capInput = document.getElementById('ubs-quota-cap-input');
+    if (capInput) {
+      capInput.addEventListener('input', () => {
+        capInput.dataset.userEdited = 'true';
+      });
+    }
+
+    const refreshBtn = document.getElementById('ubs-refresh-btn');
+    if (refreshBtn) refreshBtn.addEventListener('click', fetchAllBotConfigs);
+  }
+
+  global.loadUniversalBotSettings = function (focusBotId) {
+    if (focusBotId) state.selectedBotId = focusBotId;
+    fetchAllBotConfigs();
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initBindings);
+  } else {
+    initBindings();
+  }
+})(window);
