@@ -28,6 +28,7 @@
     { id: 'bot6-positions-tbody', title: 'BOT-06 Resting GTX Queue', placeholder: 'Filter symbol, status...' },
     { id: 'ubs-matrix-tbody', title: 'Universal Bot Settings Matrix', placeholder: 'Filter bot, slot, mode, role...' },
     { id: 'ml-comparison-tbody', title: 'Trajectory Forecast Comparison', placeholder: 'Filter timestamp, actual, predicted...' },
+    { id: 'ta-scanner-tbody', title: 'Twin Arbitrage Comparison Scanner', placeholder: 'Filter symbol, verdict, bias...' },
   ];
 
   const registry = new Map();

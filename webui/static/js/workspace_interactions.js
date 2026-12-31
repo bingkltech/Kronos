@@ -465,6 +465,9 @@
                 if (typeof window.resizeNeonCandlestickChart === 'function') {
                     window.resizeNeonCandlestickChart();
                 }
+                if (typeof window.resizeTwinArbitrageCharts === 'function') {
+                    window.resizeTwinArbitrageCharts();
+                }
             });
 
             window.addEventListener('pointerup', (e) => {
@@ -779,6 +782,7 @@
             { title: 'Stalking Tiger Radar (BOT-03 TIGER)', sub: 'VIEW · Spatial Prey Radar & Orderflow', run: () => window.switchAppView && window.switchAppView('tiger') },
             { title: 'Bot 5 · NEON-5 Trend Runner', sub: 'VIEW · Confirmed-Close 1h Trend Cockpit', run: () => window.switchAppView && window.switchAppView('bot5') },
             { title: 'Bot 6 · NEON-6 GTX Maker Arbiter', sub: 'VIEW · Post-Only 2bps Maker Cockpit', run: () => window.switchAppView && window.switchAppView('bot6') },
+            { title: 'Twin Arbitrage Studio (BOT-05 vs BOT-06)', sub: 'ARENA · Side-by-Side 15m/1h/4h Chart & 6-Gate Diff', run: () => window.switchAppView && window.switchAppView('twin-arena') },
             { title: 'Neon Foundation Lab (BOT-04)', sub: 'VIEW · 293-Trade Forensic Audit & Simulator', run: () => window.switchAppView && window.switchAppView('neon') },
             { title: 'Neural Swarm Command Deck', sub: 'VIEW · 8 Bots · 48 Agent Workers', run: () => window.switchAppView && window.switchAppView('swarm') },
             { title: 'Configure BOT-05 NEON-5 Schema', sub: 'SETTINGS · Open BOT-05 in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('NEON_5'); } },

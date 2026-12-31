@@ -249,10 +249,15 @@
     );
   };
 
+  window.renderTwinLightweightChart = renderLightweightCandleChart;
+  window.resizeTwinLightweightChart = resizeRegisteredChart;
+
   window.resizeNeonCandlestickChart = function () {
     resizeRegisteredChart('neon-cs-chart-container');
     resizeRegisteredChart('bot5-candle-chart');
     resizeRegisteredChart('bot6-candle-chart');
+    resizeRegisteredChart('ta-b5-chart');
+    resizeRegisteredChart('ta-b6-chart');
   };
 
   // ==========================================================================
@@ -360,18 +365,30 @@
   // ==========================================================================
   const b5 = {
     symbol: 'BTCUSDT',
+    interval: '1h',
     snapshot: null,
   };
 
   async function loadBot5Dashboard(symbolOverride) {
     if (symbolOverride) b5.symbol = String(symbolOverride).toUpperCase();
     try {
-      const resp = await axios.get('/api/bot5/state', {
-        params: { symbol: b5.symbol },
-        timeout: 12000,
-      });
+      const reqs = [
+        axios.get('/api/bot5/state', { params: { symbol: b5.symbol }, timeout: 12000 }),
+      ];
+      if (b5.interval && b5.interval !== '1h') {
+        reqs.push(
+          axios.get(`/api/bot5/chart/${encodeURIComponent(b5.symbol)}`, {
+            params: { interval: b5.interval },
+            timeout: 12000,
+          }).catch(() => null)
+        );
+      }
+      const [resp, chartResp] = await Promise.all(reqs);
       if (!resp.data || !resp.data.success) return;
       b5.snapshot = resp.data.state;
+      if (chartResp && chartResp.data && chartResp.data.success && chartResp.data.chart) {
+        b5.snapshot.chart = chartResp.data.chart;
+      }
       renderBot5(b5.snapshot);
     } catch (err) {
       console.warn('BOT-05 dashboard load error:', err);
@@ -533,18 +550,30 @@
   // ==========================================================================
   const b6 = {
     symbol: 'LINKUSDT',
+    interval: '1h',
     snapshot: null,
   };
 
   async function loadBot6Dashboard(symbolOverride) {
     if (symbolOverride) b6.symbol = String(symbolOverride).toUpperCase();
     try {
-      const resp = await axios.get('/api/bot6/state', {
-        params: { symbol: b6.symbol },
-        timeout: 12000,
-      });
+      const reqs = [
+        axios.get('/api/bot6/state', { params: { symbol: b6.symbol }, timeout: 12000 }),
+      ];
+      if (b6.interval && b6.interval !== '1h') {
+        reqs.push(
+          axios.get(`/api/bot6/chart/${encodeURIComponent(b6.symbol)}`, {
+            params: { interval: b6.interval },
+            timeout: 12000,
+          }).catch(() => null)
+        );
+      }
+      const [resp, chartResp] = await Promise.all(reqs);
       if (!resp.data || !resp.data.success) return;
       b6.snapshot = resp.data.state;
+      if (chartResp && chartResp.data && chartResp.data.success && chartResp.data.chart) {
+        b6.snapshot.chart = chartResp.data.chart;
+      }
       renderBot6(b6.snapshot);
     } catch (err) {
       console.warn('BOT-06 dashboard load error:', err);
@@ -831,6 +860,80 @@
     if (resp.data && resp.data.success) {
       notify(resp.data.message, 'info');
       loadBot6Dashboard();
+    }
+  };
+
+  window.setBot5ChartInterval = async function (interval) {
+    const iv = String(interval || '1h').toLowerCase();
+    b5.interval = iv;
+    document.querySelectorAll('[data-bot5-tf]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-bot5-tf') === iv);
+    });
+    try {
+      const resp = await axios.get(`/api/bot5/chart/${encodeURIComponent(b5.symbol)}`, {
+        params: { interval: iv },
+        timeout: 12000,
+      });
+      if (resp.data && resp.data.success && resp.data.chart) {
+        if (b5.snapshot) b5.snapshot.chart = resp.data.chart;
+        renderLightweightCandleChart('bot5-candle-chart', resp.data.chart, { upColor: '#22d3ee', showTrail: true });
+        notify(`BOT-05 ${b5.symbol} chart switched to ${iv}`, 'info');
+      }
+    } catch (err) {
+      notify(`BOT-05 chart interval error: ${err.message}`, 'error');
+    }
+  };
+
+  window.setBot6ChartInterval = async function (interval) {
+    const iv = String(interval || '1h').toLowerCase();
+    b6.interval = iv;
+    document.querySelectorAll('[data-bot6-tf]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-bot6-tf') === iv);
+    });
+    try {
+      const resp = await axios.get(`/api/bot6/chart/${encodeURIComponent(b6.symbol)}`, {
+        params: { interval: iv },
+        timeout: 12000,
+      });
+      if (resp.data && resp.data.success && resp.data.chart) {
+        if (b6.snapshot) b6.snapshot.chart = resp.data.chart;
+        renderLightweightCandleChart('bot6-candle-chart', resp.data.chart, { upColor: '#2dd4bf', showTrail: false });
+        notify(`BOT-06 ${b6.symbol} chart switched to ${iv}`, 'info');
+      }
+    } catch (err) {
+      notify(`BOT-06 chart interval error: ${err.message}`, 'error');
+    }
+  };
+
+  window.fastScanBot5 = async function () {
+    try {
+      const resp = await axios.get('/api/bot5/scan', { timeout: 12000 });
+      if (resp.data && resp.data.success && resp.data.scanner) {
+        if (!b5.snapshot) b5.snapshot = {};
+        b5.snapshot.scanner = resp.data.scanner;
+        renderBot5(b5.snapshot);
+        const cnt = (resp.data.scanner.evaluations || []).length;
+        setText('bot5-scan-badge', `Fast Scan · ${cnt} pairs`);
+        notify(`BOT-05 fast universe scan complete (${cnt} symbols)`, 'success');
+      }
+    } catch (err) {
+      notify(`BOT-05 fast scan failed: ${err.message}`, 'error');
+    }
+  };
+
+  window.fastScanBot6 = async function () {
+    try {
+      const resp = await axios.get('/api/bot6/scan', { timeout: 12000 });
+      if (resp.data && resp.data.success && resp.data.scanner) {
+        if (!b6.snapshot) b6.snapshot = {};
+        b6.snapshot.scanner = resp.data.scanner;
+        renderBot6(b6.snapshot);
+        const cnt = (resp.data.scanner.evaluations || []).length;
+        setText('bot6-scan-badge', `Fast Scan · ${cnt} pairs`);
+        notify(`BOT-06 fast maker queue scan complete (${cnt} symbols)`, 'success');
+      }
+    } catch (err) {
+      notify(`BOT-06 fast scan failed: ${err.message}`, 'error');
     }
   };
 })();

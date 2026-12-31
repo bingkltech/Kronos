@@ -108,6 +108,11 @@ function switchAppView(viewName) {
         if (typeof window.loadIntelligenceHub === 'function') window.loadIntelligenceHub();
     } else if (viewName === 'model-lab') {
         if (typeof window.loadModelLab === 'function') window.loadModelLab();
+    } else if (viewName === 'twin-arena') {
+        if (typeof window.loadTwinArbitrageStudio === 'function') window.loadTwinArbitrageStudio();
+        setTimeout(() => {
+            if (typeof window.resizeTwinArbitrageCharts === 'function') window.resizeTwinArbitrageCharts();
+        }, 80);
     }
 }
 

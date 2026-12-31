@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="/static/css/universal_frame.css">
     <link rel="stylesheet" href="/static/css/intelligence_hub.css">
     <link rel="stylesheet" href="/static/css/model_lab.css">
+    <link rel="stylesheet" href="/static/css/twin_arbitrage_lab.css">
 </head>
 <body>
 
@@ -67,6 +68,9 @@
                 </button>
                 <button type="button" class="nav-tab" id="tab-bot6" onclick="switchAppView('bot6')" title="Dedicated Bot 6 Cockpit: GTX Post-Only 2bps Maker Arbiter &amp; 45m Watchdog">
                     <span class="nav-dot nav-dot-green"></span> Bot 6 · NEON-6
+                </button>
+                <button type="button" class="nav-tab" id="tab-twin-arena" onclick="switchAppView('twin-arena')" title="Side-by-Side BOT-05 vs BOT-06 Twin Arbitrage &amp; Multi-Timeframe Chart Studio">
+                    <span class="nav-dot nav-dot-cyan"></span> Twin Arbitrage
                 </button>
                 <button type="button" class="nav-tab" id="tab-neon" onclick="switchAppView('neon')" title="Shared 293-Trade Live Foundation Lab &amp; Dual-Bot Monte Carlo Arena">
                     <span class="nav-dot nav-dot-cyan"></span> Neon Foundation
@@ -170,6 +174,7 @@
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="model-lab" onclick="switchAppView('model-lab')" title="Model &amp; Predict Lab">🧪</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot5" onclick="switchAppView('bot5')" title="BOT-05 NEON-5">💠</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot6" onclick="switchAppView('bot6')" title="BOT-06 NEON-6">🛡️</button>
+                <button type="button" class="kronos-rail-icon-btn" data-rail-view="twin-arena" onclick="switchAppView('twin-arena')" title="Twin Arbitrage Studio (BOT-05 vs BOT-06)">⚖️</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="tiger" onclick="switchAppView('tiger')" title="Stalking Tiger">🐅</button>
                 <button type="button" class="kronos-rail-icon-btn" onclick="openCommandPalette()" title="Command Palette (Ctrl+K)">⌘</button>
             </div>
@@ -237,6 +242,7 @@
                         <button type="button" class="rail-jump-btn" data-rail-view="model-lab" onclick="switchAppView('model-lab')"><span>🧪 Model &amp; Predict</span><span class="rail-jump-slot">LAB</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="bot5" onclick="switchAppView('bot5')"><span>💠 NEON-5 Runner</span><span class="rail-jump-slot">BOT-05</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="bot6" onclick="switchAppView('bot6')"><span>🛡️ NEON-6 Maker</span><span class="rail-jump-slot">BOT-06</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="twin-arena" onclick="switchAppView('twin-arena')"><span>⚖️ Twin Arbitrage</span><span class="rail-jump-slot">B5/B6</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="tiger" onclick="switchAppView('tiger')"><span>🐅 Stalking Tiger</span><span class="rail-jump-slot">BOT-03</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="scalper" onclick="switchAppView('scalper')"><span>⚡ Lightning Arena</span><span class="rail-jump-slot">BOT-02</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="neon" onclick="switchAppView('neon')"><span>🤖 Neon Foundation</span><span class="rail-jump-slot">BOT-04</span></button>
@@ -3775,6 +3781,7 @@
                     <button type="button" class="btn-primary btn-sm" onclick="window.loadBot5Dashboard()">Scan Closed Bars</button>
                     <button type="button" class="btn-danger btn-sm" id="bot5-toggle-btn" onclick="window.toggleBot5Engine()">Pause BOT-05</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="window.resetBot5PaperUI()">Reset $200</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('twin-arena')" title="Compare BOT-05 vs BOT-06 Side-by-Side">Twin Studio ⚖️</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot6')" title="Jump to Sibling Bot 6 (GTX Maker Arbiter)">Compare Bot 6 →</button>
                 </div>
             </div>
@@ -3813,8 +3820,13 @@
                 <div class="twin-panel">
                     <div class="twin-panel-hdr">
                         <div>
-                            <div class="twin-panel-title">BOT-05 Confirmed-Close 1h Candlestick &amp; 2-Stage Ratchet Chart</div>
+                            <div class="twin-panel-title">BOT-05 Confirmed-Close Candlestick &amp; 2-Stage Ratchet Chart</div>
                             <div class="twin-panel-sub">EMA-9 (Cyan) · EMA-21 (Purple) · EMA-55 (Amber) · 24h VWAP · Entry / SL / 0.85R BE / 1.30R Trail / 2.30R TP</div>
+                        </div>
+                        <div class="twin-tf-group" role="group" aria-label="BOT-05 Chart Timeframe">
+                            <button type="button" class="twin-tf-btn" data-bot5-tf="15m" onclick="window.setBot5ChartInterval('15m')">15m</button>
+                            <button type="button" class="twin-tf-btn active" data-bot5-tf="1h" onclick="window.setBot5ChartInterval('1h')">1h</button>
+                            <button type="button" class="twin-tf-btn" data-bot5-tf="4h" onclick="window.setBot5ChartInterval('4h')">4h</button>
                         </div>
                     </div>
                     <div id="bot5-candle-chart" class="twin-chart-host"></div>
@@ -3883,6 +3895,10 @@
             <div class="twin-panel">
                 <div class="twin-panel-hdr">
                     <div class="twin-panel-title">BOT-05 Live Tier-1 Confirmed-Close Trend Scanner</div>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <span class="twin-chip" id="bot5-scan-badge">Tier-1 Universe</span>
+                        <button type="button" class="btn-secondary btn-sm" onclick="window.fastScanBot5()" title="GET /api/bot5/scan">⚡ Fast Scan</button>
+                    </div>
                 </div>
                 <div class="table-scroll-wrap" data-pannable="x">
                     <table class="quant-table">
@@ -3966,6 +3982,7 @@
                     <button type="button" class="btn-primary btn-sm" onclick="window.loadBot6Dashboard()">Scan Value Pockets</button>
                     <button type="button" class="btn-danger btn-sm" id="bot6-toggle-btn" onclick="window.toggleBot6Engine()">Pause BOT-06</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="window.resetBot6PaperUI()">Reset $200</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('twin-arena')" title="Compare BOT-05 vs BOT-06 Side-by-Side">Twin Studio ⚖️</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot5')" title="Jump to Sibling Bot 5 (Confirmed-Close Trend Runner)">← Compare Bot 5</button>
                 </div>
             </div>
@@ -4006,6 +4023,11 @@
                         <div>
                             <div class="twin-panel-title">BOT-06 Value-Pocket Candlestick &amp; Resting GTX Post-Only Limit Chart</div>
                             <div class="twin-panel-sub">EMA-21 Support Pocket (Purple) · Resting GTX Limit (Dashed Teal) · SL / 0.65R BE / 1.55R Maker TP</div>
+                        </div>
+                        <div class="twin-tf-group" role="group" aria-label="BOT-06 Chart Timeframe">
+                            <button type="button" class="twin-tf-btn" data-bot6-tf="15m" onclick="window.setBot6ChartInterval('15m')">15m</button>
+                            <button type="button" class="twin-tf-btn active" data-bot6-tf="1h" onclick="window.setBot6ChartInterval('1h')">1h</button>
+                            <button type="button" class="twin-tf-btn" data-bot6-tf="4h" onclick="window.setBot6ChartInterval('4h')">4h</button>
                         </div>
                     </div>
                     <div id="bot6-candle-chart" class="twin-chart-host"></div>
@@ -4074,6 +4096,10 @@
             <div class="twin-panel">
                 <div class="twin-panel-hdr">
                     <div class="twin-panel-title">BOT-06 Live Tier-1 Post-Only Maker Limit Queue Scanner</div>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <span class="twin-chip" id="bot6-scan-badge">Tier-1 Queue</span>
+                        <button type="button" class="btn-secondary btn-sm" onclick="window.fastScanBot6()" title="GET /api/bot6/scan">⚡ Fast Scan</button>
+                    </div>
                 </div>
                 <div class="table-scroll-wrap" data-pannable="x">
                     <table class="quant-table">
@@ -4128,6 +4154,114 @@
                         </div>
                     </div>
                     <div id="bot6-lessons-host" class="twin-lessons-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- VIEW 9B: TWIN ARBITRAGE STUDIO (SIDE-BY-SIDE BOT-05 vs BOT-06)          -->
+    <!-- ======================================================================= -->
+    <div id="view-twin-arena" class="app-view" style="display: none;">
+        <div class="ta-root">
+            <div class="ta-cmd-bar">
+                <div class="ta-cmd-left">
+                    <span class="ta-badge">⚖️ TWIN ARBITRAGE STUDIO · BOT-05 vs BOT-06</span>
+                    <span class="twin-chip" id="ta-sync-chip">Ready</span>
+                    <span class="twin-chip" id="ta-b5-fnd-chip">BOT-05 Cohort: --</span>
+                    <span class="twin-chip" id="ta-b6-fnd-chip">BOT-06 Cohort: --</span>
+                </div>
+                <div class="ta-cmd-right">
+                    <select id="ta-symbol-select" class="field-select field-select-sm" onchange="window.loadTwinArbitrageStudio(this.value)">
+                        <option value="BTCUSDT" selected>BTCUSDT</option>
+                        <option value="ETHUSDT">ETHUSDT</option>
+                        <option value="SOLUSDT">SOLUSDT</option>
+                        <option value="BNBUSDT">BNBUSDT</option>
+                        <option value="LINKUSDT">LINKUSDT</option>
+                    </select>
+                    <div class="twin-tf-group" role="group" aria-label="Synchronized Twin Chart Timeframe">
+                        <button type="button" class="twin-tf-btn" data-ta-tf="15m" onclick="window.loadTwinArbitrageStudio(null, '15m')">15m</button>
+                        <button type="button" class="twin-tf-btn active" data-ta-tf="1h" onclick="window.loadTwinArbitrageStudio(null, '1h')">1h</button>
+                        <button type="button" class="twin-tf-btn" data-ta-tf="4h" onclick="window.loadTwinArbitrageStudio(null, '4h')">4h</button>
+                    </div>
+                    <button type="button" class="btn-primary btn-sm" onclick="window.loadTwinArbitrageStudio()">Sync Twins</button>
+                </div>
+            </div>
+
+            <!-- Resizable Side-by-Side Twin Charts -->
+            <div class="ta-split-grid" data-split-pane="twin-arbitrage-split" data-split-default="50">
+                <div class="ta-bot-card is-bot5">
+                    <div class="ta-card-hdr">
+                        <div>
+                            <div class="twin-panel-title text-cyan">BOT-05 · NEON-5 Confirmed-Close Trend Runner</div>
+                            <div class="twin-panel-sub" id="ta-b5-verdict">Awaiting scan...</div>
+                        </div>
+                        <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot5')">Open Cockpit</button>
+                    </div>
+                    <div id="ta-b5-chart" class="ta-chart-host"></div>
+                    <div class="twin-bracket-strip">
+                        <div class="twin-bracket-cell"><span>Confirmed Entry</span><strong class="text-cyan" id="ta-b5-entry">--</strong></div>
+                        <div class="twin-bracket-cell"><span>Stop Loss</span><strong class="text-neg" id="ta-b5-sl">--</strong></div>
+                        <div class="twin-bracket-cell"><span>0.85R BE</span><strong class="text-amber" id="ta-b5-be">--</strong></div>
+                        <div class="twin-bracket-cell"><span>2.30R TP</span><strong class="text-pos" id="ta-b5-tp">--</strong></div>
+                        <div class="twin-bracket-cell"><span>Fee / TP</span><strong id="ta-b5-fee">--</strong></div>
+                    </div>
+                </div>
+
+                <div class="ta-bot-card is-bot6">
+                    <div class="ta-card-hdr">
+                        <div>
+                            <div class="twin-panel-title" style="color:#2dd4bf;">BOT-06 · NEON-6 Post-Only GTX Maker Arbiter</div>
+                            <div class="twin-panel-sub" id="ta-b6-verdict">Awaiting scan...</div>
+                        </div>
+                        <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot6')">Open Cockpit</button>
+                    </div>
+                    <div id="ta-b6-chart" class="ta-chart-host"></div>
+                    <div class="twin-bracket-strip">
+                        <div class="twin-bracket-cell"><span>GTX Limit</span><strong style="color:#2dd4bf;" id="ta-b6-limit">--</strong></div>
+                        <div class="twin-bracket-cell"><span>Stop Loss</span><strong class="text-neg" id="ta-b6-sl">--</strong></div>
+                        <div class="twin-bracket-cell"><span>0.65R BE</span><strong class="text-amber" id="ta-b6-be">--</strong></div>
+                        <div class="twin-bracket-cell"><span>1.55R Maker TP</span><strong class="text-pos" id="ta-b6-tp">--</strong></div>
+                        <div class="twin-bracket-cell"><span>Fee / TP</span><strong id="ta-b6-fee">--</strong></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 6-Gate Verdict Diff Matrix -->
+            <div class="twin-panel">
+                <div class="twin-panel-hdr">
+                    <div>
+                        <div class="twin-panel-title">BOT-05 vs BOT-06 6-Gate Divergence Matrix</div>
+                        <div class="twin-panel-sub">Shows where Trend Continuation (BOT-05) and Value-Pocket Maker Absorption (BOT-06) agree or diverge</div>
+                    </div>
+                </div>
+                <div id="ta-gate-diff-grid" class="ta-gate-diff-grid"></div>
+            </div>
+
+            <!-- Synchronized Fleet Scanner Matrix -->
+            <div class="twin-panel">
+                <div class="twin-panel-hdr">
+                    <div class="twin-panel-title">Synchronized Tier-1 Twin Scanner (/api/bot5/scan &amp; /api/bot6/scan)</div>
+                    <span class="twin-panel-sub">Click any row to synchronize both charts &amp; brackets</span>
+                </div>
+                <div class="table-scroll-wrap" data-pannable="x">
+                    <table class="quant-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Mark Price</th>
+                                <th>BOT-05 Bias / Score</th>
+                                <th>BOT-05 Verdict</th>
+                                <th>BOT-06 GTX Limit</th>
+                                <th>BOT-06 Bias / Score</th>
+                                <th>BOT-06 Verdict</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="ta-scanner-tbody">
+                            <tr><td colspan="8" class="empty-cell">Click Sync Twins to run side-by-side Tier-1 evaluation...</td></tr>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>
@@ -4722,6 +4856,69 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- AWS Signal Ingest Gate (/api/kronos-bot/aws-ingest) & Python TelemetryHub (:8765) Probe -->
+                    <div class="panel" data-collapsible="true" data-drag-item="ml-aws-probe-panel">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <span class="panel-title">AWS Neural Ingest Gate &amp; Python TelemetryHub (:8765) Probe</span>
+                                <span class="panel-subtitle">POST /api/kronos-bot/aws-ingest · ws://host:8765/swarm (webui/telemetry_hub.py PING/PONG)</span>
+                            </div>
+                        </div>
+                        <div class="panel-body-collapsible">
+                            <div class="probe-grid-2">
+                                <div class="probe-box">
+                                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                                        <strong style="font-size:12px;color:var(--accent-cyan);">AWS Neural Packet Ingest Verifier</strong>
+                                        <span class="twin-chip">POST /api/kronos-bot/aws-ingest</span>
+                                    </div>
+                                    <form id="ml-aws-ingest-form" class="ml-form-grid-3">
+                                        <div class="field-group">
+                                            <label class="field-label" for="ml-aws-packet-id">Packet ID</label>
+                                            <input type="text" id="ml-aws-packet-id" class="field-input" value="PKT-NEURAL-001">
+                                        </div>
+                                        <div class="field-group">
+                                            <label class="field-label" for="ml-aws-symbol">Symbol</label>
+                                            <input type="text" id="ml-aws-symbol" class="field-input" value="BTCUSDT">
+                                        </div>
+                                        <div class="field-group">
+                                            <label class="field-label" for="ml-aws-side">Side</label>
+                                            <select id="ml-aws-side" class="field-select field-select-sm">
+                                                <option value="BUY">BUY</option>
+                                                <option value="SELL">SELL</option>
+                                            </select>
+                                        </div>
+                                        <div class="field-group">
+                                            <label class="field-label" for="ml-aws-prov">Provenance</label>
+                                            <select id="ml-aws-prov" class="field-select field-select-sm">
+                                                <option value="NEURAL" selected>NEURAL</option>
+                                                <option value="MANUAL">MANUAL (Reject Test)</option>
+                                            </select>
+                                        </div>
+                                        <div style="display:flex;align-items:flex-end;">
+                                            <button type="submit" class="btn-primary btn-sm">Verify AWS Ingest</button>
+                                        </div>
+                                    </form>
+                                    <pre id="ml-aws-ingest-log" class="probe-log">Awaiting packet verification...</pre>
+                                </div>
+
+                                <div class="probe-box">
+                                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                                        <strong style="font-size:12px;color:#2dd4bf;">Python TelemetryHub (:8765/swarm)</strong>
+                                        <div style="display:flex;gap:6px;align-items:center;">
+                                            <span class="twin-chip" id="ml-pyhub-status">STANDBY</span>
+                                            <span class="twin-chip" id="ml-pyhub-rtt">RTT --</span>
+                                        </div>
+                                    </div>
+                                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                        <button type="button" class="btn-secondary btn-sm" id="ml-pyhub-connect-btn">Connect :8765/swarm</button>
+                                        <button type="button" class="btn-primary btn-sm" id="ml-pyhub-ping-btn">Send PING → PONG</button>
+                                    </div>
+                                    <pre id="ml-pyhub-log" class="probe-log">Click Connect or Send PING to probe webui/telemetry_hub.py (ws://host:8765/swarm).</pre>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -4778,5 +4975,6 @@
     <script src="/static/js/workspace_interactions.js"></script>
     <script src="/static/js/intelligence_hub.js"></script>
     <script src="/static/js/model_lab.js"></script>
+    <script src="/static/js/twin_arbitrage_lab.js"></script>
 </body>
 </html>
