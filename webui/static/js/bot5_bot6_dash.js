@@ -191,6 +191,7 @@
       const isBot6 = botId === 'BOT-06';
       window.KronosTable.render(wrap, {
         rows: rows || [],
+        searchable: true,
         defaultSort: { key: 'conviction_pct', dir: 'desc' },
         emptyText: `No ${botId} Darwin candidates evaluated yet.`,
         rowTitle: 'Left-click to inspect · Right-click for 1-Click AWS Live Order',
