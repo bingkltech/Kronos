@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="/static/css/kronos_bot_dash.css">
     <link rel="stylesheet" href="/static/css/bot5_bot6_dash.css">
     <link rel="stylesheet" href="/static/css/universal_frame.css">
+    <link rel="stylesheet" href="/static/css/intelligence_hub.css">
 </head>
 <body>
 
@@ -75,11 +76,14 @@
                 <button type="button" class="nav-tab" id="tab-bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base: Unified Fleet Config Matrix, Live Quota &amp; Backtest Runner">
                     <span class="nav-dot nav-dot-cyan"></span> Bot Config Base
                 </button>
+                <button type="button" class="nav-tab" id="tab-intelligence" onclick="switchAppView('intelligence')" title="Unified In-Terminal Darwin Natural Selection + ALPHA Brain + Reality Gap Lab">
+                    <span class="nav-dot nav-dot-green"></span> Darwin &amp; ALPHA
+                </button>
                 <a href="/darwin-arena" class="nav-tab" id="tab-darwin-arena" style="text-decoration: none;" title="Open Dedicated #darwin-arena Natural Selection &amp; 2D Regime Dashboard">
-                    <span class="nav-dot nav-dot-green"></span> Darwin Arena
+                    <span class="nav-dot nav-dot-green"></span> Darwin ↗
                 </a>
                 <a href="/alpha-brain" class="nav-tab" id="tab-alpha-brain" style="text-decoration: none;" title="Open Dedicated #alpha-brain Dashboard (Policy+Value ELO Arena &amp; Hybrid AI Coach)">
-                    <span class="nav-dot nav-dot-cyan"></span> ALPHA Brain
+                    <span class="nav-dot nav-dot-cyan"></span> ALPHA ↗
                 </a>
             </div>
         </div>
@@ -158,6 +162,7 @@
             <div class="kronos-rail-collapsed-icons">
                 <button type="button" class="kronos-rail-icon-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')" title="Macro Dashboard">🌐</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base">⚙️</button>
+                <button type="button" class="kronos-rail-icon-btn" data-rail-view="intelligence" onclick="switchAppView('intelligence')" title="Darwin &amp; ALPHA Intelligence Core">🧠</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot5" onclick="switchAppView('bot5')" title="BOT-05 NEON-5">💠</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot6" onclick="switchAppView('bot6')" title="BOT-06 NEON-6">🛡️</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="tiger" onclick="switchAppView('tiger')" title="Stalking Tiger">🐅</button>
@@ -174,6 +179,18 @@
                     <div class="rail-kv"><span>Instance</span><strong id="rail-health-instance">PC</strong></div>
                     <div class="rail-kv"><span>Engine State</span><strong id="rail-health-state">STANDBY</strong></div>
                     <div class="rail-kv"><span>Heartbeat</span><strong id="rail-health-ts">--:--:--Z</strong></div>
+                </div>
+
+                <!-- Darwin & ALPHA + Paper Report (/api/darwin/state, /api/alpha/state, /api/bot/paper-report) -->
+                <div class="rail-module">
+                    <div class="rail-module-hdr">
+                        <span>Darwin &amp; ALPHA</span>
+                        <span id="rail-dw-mode" class="text-cyan">ADVISORY</span>
+                    </div>
+                    <div class="rail-kv"><span>Exec Ring</span><strong id="rail-dw-ring">12 / 12</strong></div>
+                    <div class="rail-kv"><span>ALPHA ELO</span><strong id="rail-al-elo">1200.00</strong></div>
+                    <div class="rail-kv"><span>Paper Eq</span><strong id="rail-paper-eq">$200.00</strong></div>
+                    <div class="rail-kv"><span>Paper WR/PF</span><strong id="rail-paper-wr">--</strong></div>
                 </div>
 
                 <!-- Overseer Capital Recycler (/api/recycler/status) -->
@@ -209,6 +226,7 @@
                     <div class="rail-jump-list">
                         <button type="button" class="rail-jump-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')"><span>🌐 Macro &amp; Ledger</span><span class="rail-jump-slot">MAIN</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')"><span>⚙️ Bot Config Base</span><span class="rail-jump-slot">ALL</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="intelligence" onclick="switchAppView('intelligence')"><span>🧠 Darwin &amp; ALPHA</span><span class="rail-jump-slot">CORE</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="bot5" onclick="switchAppView('bot5')"><span>💠 NEON-5 Runner</span><span class="rail-jump-slot">BOT-05</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="bot6" onclick="switchAppView('bot6')"><span>🛡️ NEON-6 Maker</span><span class="rail-jump-slot">BOT-06</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="tiger" onclick="switchAppView('tiger')"><span>🐅 Stalking Tiger</span><span class="rail-jump-slot">BOT-03</span></button>
@@ -219,6 +237,7 @@
                 </div>
             </div>
         </aside>
+        <div id="kronos-rail-splitter" class="kronos-rail-splitter" role="separator" aria-orientation="vertical" title="Drag left or right to resize Command Rail · Double-click to reset"></div>
 
         <main class="kronos-main-stage">
     <!-- ======================================================================= -->
@@ -4211,6 +4230,218 @@
         </div>
     </div>
 
+    <!-- ======================================================================= -->
+    <!-- VIEW 11: DARWIN NATURAL SELECTION + ALPHA BRAIN + REALITY GAP HUB       -->
+    <!-- ======================================================================= -->
+    <div id="view-intelligence" class="app-view" style="display: none;">
+        <div class="view-stack" data-drag-group="intelligence-panels">
+            <!-- Governor Command Bar -->
+            <div class="intel-cmd-bar" data-drag-item="intel-cmd-bar">
+                <div class="intel-cmd-left">
+                    <span class="intel-identity-badge">🧠 DARWIN 50→12 · ALPHA GOVERNOR CORE</span>
+                    <span class="intel-chip is-live" id="intel-darwin-ws-chip">DARWIN WS: CONNECTING</span>
+                    <span class="intel-chip is-warn" id="intel-darwin-mode-chip">MODE: ADVISORY</span>
+                    <span class="intel-chip" id="intel-darwin-tide-chip">BTC 1m Tide: --</span>
+                    <span class="intel-chip is-live" id="intel-alpha-status-chip">ALPHA: TRAINING ACTIVE</span>
+                    <span class="intel-chip" id="intel-telemetry-hub-chip">SwarmBridge: DEMO</span>
+                </div>
+                <div class="intel-cmd-right">
+                    <button type="button" class="btn-amber btn-sm" id="intel-btn-darwin-mode">Switch to ENFORCE</button>
+                    <button type="button" class="btn-secondary btn-sm" id="intel-btn-darwin-advance">Rebalance Ring</button>
+                    <button type="button" class="btn-primary btn-sm" id="intel-btn-alpha-train">Run ALPHA Cycle</button>
+                    <button type="button" class="btn-secondary btn-sm" id="intel-btn-alpha-pause">Pause ALPHA</button>
+                    <button type="button" class="btn-danger btn-sm" id="intel-btn-alpha-quarantine">Quarantine Gen</button>
+                    <button type="button" class="btn-secondary btn-sm" id="intel-btn-alpha-rollback">Rollback Gen</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="window.loadIntelligenceHub && window.loadIntelligenceHub()">Sync All</button>
+                </div>
+            </div>
+
+            <!-- North Star & Funnel KPI Strip -->
+            <div class="intel-kpi-grid" data-drag-group="intelligence-kpis" data-drag-item="intel-kpis">
+                <div class="metric-card" data-drag-item="ikpi-ring">
+                    <div class="card-header"><span class="card-title">Darwin Execution Ring</span><span class="card-icon">🧬</span></div>
+                    <div class="card-value text-pos" id="intel-kpi-ring">12 / 12</div>
+                    <div class="card-sub">Pool <strong id="intel-kpi-pool">0 / 50</strong> · <span id="intel-kpi-cells">A:0 · B:0 · D:0 · C:0</span></div>
+                </div>
+                <div class="metric-card" data-drag-item="ikpi-elo">
+                    <div class="card-header"><span class="card-title">ALPHA Champion ELO</span><span class="card-icon">🏆</span></div>
+                    <div class="card-value text-amber" id="intel-kpi-elo">1200.00</div>
+                    <div class="card-sub" id="intel-kpi-elo-sub">ALPHA_Gen_1</div>
+                </div>
+                <div class="metric-card" data-drag-item="ikpi-pf">
+                    <div class="card-header"><span class="card-title">North Star Fleet Edge</span><span class="card-icon">📈</span></div>
+                    <div class="card-value text-cyan" id="intel-kpi-pf">0.00x PF</div>
+                    <div class="card-sub" id="intel-kpi-pf-sub">Edge Δ 0.00%</div>
+                </div>
+                <div class="metric-card" data-drag-item="ikpi-parity">
+                    <div class="card-header"><span class="card-title">Live / Paper Parity</span><span class="card-icon">⚖️</span></div>
+                    <div class="card-value text-purple" id="intel-kpi-parity">100%</div>
+                    <div class="card-sub"><span id="intel-kpi-parity-sub">Nominal</span> · DD <strong id="intel-kpi-maxdd">0.00%</strong> · <span id="intel-kpi-stage">Stage 1</span></div>
+                </div>
+            </div>
+
+            <!-- Resizable Split Pane: Left = Darwin 2D Regime & 50->12 Table | Right = ALPHA ELO, Mastery & Ask Coach -->
+            <div class="split-grid-60-40" data-split-pane="intelligence-top" data-split-default="54" data-drag-item="intel-top-split">
+                <!-- Left Pane: Darwin Natural Selection -->
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Darwin 2D (xₜ, yₜ) Regime Matrix &amp; 50→12 Selection Funnel</span>
+                                <span class="panel-subtitle" id="intel-kpi-stream-guard">R_drag 0.18 · Swaps 0/4</span>
+                            </div>
+                        </div>
+                        <div class="panel-header-actions">
+                            <span class="badge-regime badge-info" id="intel-frames-tag">Frames: 0</span>
+                            <a href="/darwin-arena" class="btn-secondary btn-sm" style="text-decoration:none;">Full Arena ↗</a>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible" style="display:flex;flex-direction:column;gap:12px;">
+                        <div class="intel-canvas-wrap">
+                            <canvas id="intel-regime-canvas"></canvas>
+                            <div id="intel-canvas-tooltip" class="intel-canvas-tooltip"></div>
+                        </div>
+                        <div class="intel-legend">
+                            <span><i class="intel-dot" style="background:#34d399;"></i>Cell A: Trend</span>
+                            <span><i class="intel-dot" style="background:#22d3ee;"></i>Cell B: Range</span>
+                            <span><i class="intel-dot" style="background:#fbbf24;"></i>Cell D: Impulse</span>
+                            <span><i class="intel-dot" style="background:#f87171;"></i>Cell C: Toxic Chop</span>
+                            <span style="color:var(--text-muted);">Hover dot for metrics · Click to inspect</span>
+                        </div>
+                        <div id="intel-champions-strip" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+                        <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Symbol</th>
+                                        <th>Stage</th>
+                                        <th>Cell</th>
+                                        <th>xₜ</th>
+                                        <th>yₜ</th>
+                                        <th>R_drag / Vol</th>
+                                        <th>Score / 1m</th>
+                                        <th>Bots</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="intel-darwin-slots-tbody">
+                                    <tr><td colspan="8" class="empty-cell">Loading Darwin 50→12 selection slots...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Pane: ALPHA Brain ELO, Mastery, Provenance & Coach -->
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title text-cyan">ALPHA Brain Policy+Value &amp; Hybrid AI Coach</span>
+                                <span class="panel-subtitle">Canonical Fleet Replay Provenance · Ollama / Gemini VIP</span>
+                            </div>
+                        </div>
+                        <div class="panel-header-actions">
+                            <a href="/alpha-brain" class="btn-secondary btn-sm" style="text-decoration:none;">Full ALPHA ↗</a>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible" style="display:flex;flex-direction:column;gap:12px;">
+                        <div class="intel-elo-canvas-wrap">
+                            <canvas id="intel-elo-canvas"></canvas>
+                        </div>
+                        <div class="intel-gauge-list">
+                            <div class="intel-gauge-row">
+                                <div class="intel-gauge-meta"><span>Policy Entropy</span><strong id="intel-val-entropy">--</strong></div>
+                                <div class="intel-gauge-track"><div id="intel-bar-entropy" class="intel-gauge-fill" style="width:70%;background:#38bdf8;"></div></div>
+                            </div>
+                            <div class="intel-gauge-row">
+                                <div class="intel-gauge-meta"><span>Value Calibration RMSE</span><strong id="intel-val-rmse">--</strong></div>
+                                <div class="intel-gauge-track"><div id="intel-bar-rmse" class="intel-gauge-fill" style="width:20%;background:#a78bfa;"></div></div>
+                            </div>
+                            <div class="intel-gauge-row">
+                                <div class="intel-gauge-meta"><span>Live-vs-Paper Parity</span><strong id="intel-val-parity">100%</strong></div>
+                                <div class="intel-gauge-track"><div id="intel-bar-parity" class="intel-gauge-fill" style="width:100%;background:#34d399;"></div></div>
+                            </div>
+                        </div>
+                        <div class="intel-prov-grid">
+                            <div class="intel-prov-cell"><span>LIVE 10x</span><strong id="intel-prov-live">0</strong></div>
+                            <div class="intel-prov-cell"><span>PAPER 1x</span><strong id="intel-prov-paper">0</strong></div>
+                            <div class="intel-prov-cell"><span>GHOST</span><strong id="intel-prov-ghost">0</strong></div>
+                            <div class="intel-prov-cell"><span>QUARANT</span><strong id="intel-prov-quar">0</strong></div>
+                            <div class="intel-prov-cell"><span>CLUSTERS</span><strong id="intel-prov-clus">0</strong></div>
+                        </div>
+                        <div class="intel-provider-grid">
+                            <div class="intel-provider-card">
+                                <strong style="color:#38bdf8;">Gemini Free Tier</strong>
+                                <div class="intel-provider-kv"><span>Model</span><strong id="intel-gem-model">--</strong></div>
+                                <div class="intel-provider-kv"><span>Status</span><strong id="intel-gem-status">--</strong></div>
+                                <div class="intel-provider-kv"><span>RPM/RPD</span><strong id="intel-gem-quota">0/10 | 0/200</strong></div>
+                            </div>
+                            <div class="intel-provider-card">
+                                <strong style="color:#34d399;">Ollama Local</strong>
+                                <div class="intel-provider-kv"><span>Model</span><strong id="intel-oll-model">qwen3:4b</strong></div>
+                                <div class="intel-provider-kv"><span>Status</span><strong id="intel-oll-status">--</strong></div>
+                                <div class="intel-provider-kv"><span>Latency</span><strong id="intel-oll-lat">0 ms</strong></div>
+                            </div>
+                        </div>
+                        <div id="intel-msg-feed" class="intel-msg-feed"></div>
+                        <form id="intel-ask-form" class="intel-ask-form">
+                            <select id="intel-ask-provider" class="field-select field-select-sm" aria-label="AI Provider">
+                                <option value="OLLAMA" selected>Ollama Local</option>
+                                <option value="GEMINI_VIP">Gemini VIP</option>
+                            </select>
+                            <input type="text" id="intel-ask-input" class="field-input" placeholder="Ask ALPHA about fleet edge, Darwin ring, or risk..." autocomplete="off">
+                            <button type="submit" class="btn-primary btn-sm">Ask ALPHA</button>
+                        </form>
+                        <div id="intel-ask-status" style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Resizable Split Pane: Twin Live Foundation (/api/neon-twins/foundation) <-> Reality Gap (/api/neon/reality-gap) -->
+            <div class="split-grid-60-40" data-split-pane="intelligence-bottom" data-split-default="50" data-drag-item="intel-bottom-split">
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">293-Trade Live Twin Foundation Audit</span>
+                                <span class="panel-subtitle">Wired to GET /api/neon-twins/foundation · BOT-05 vs BOT-06 Cohorts</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible" id="intel-foundation-host">
+                        <div class="empty-cell">Loading live foundation cohort forensics...</div>
+                    </div>
+                </div>
+
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title text-amber">Execution Reality Gap Variance Audit</span>
+                                <span class="panel-subtitle">Wired to GET /api/neon/reality-gap · Live vs Simulation Friction</span>
+                            </div>
+                        </div>
+                        <div class="panel-header-actions">
+                            <select id="intel-rg-scenario" class="field-select field-select-sm" aria-label="Reality gap scenario">
+                                <option value="REALISTIC_LIVE_FRICTION" selected>Realistic Live</option>
+                                <option value="FAVORABLE_TREND_REALISTIC">Favorable Trend</option>
+                                <option value="CHOP_STRESS_REALISTIC">Chop Stress</option>
+                                <option value="IDEAL_ZERO_FRICTION">Ideal Zero-Friction</option>
+                            </select>
+                            <select id="intel-rg-cohort" class="field-select field-select-sm" aria-label="Reality gap cohort">
+                                <option value="NEON_GATED_LIVE" selected>NEON Gated</option>
+                                <option value="ALL_LIVE">All Live</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible" id="intel-reality-gap-host">
+                        <div class="empty-cell">Loading simulation-to-live reality gap variance...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
         </main>
     </div>
 
@@ -4260,5 +4491,6 @@
     <script src="/static/js/quant_table_engine.js"></script>
     <script src="/static/js/universal_bot_settings.js"></script>
     <script src="/static/js/workspace_interactions.js"></script>
+    <script src="/static/js/intelligence_hub.js"></script>
 </body>
 </html>

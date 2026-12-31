@@ -769,6 +769,7 @@
         return [
             { title: 'Macro Dashboard', sub: 'VIEW · Overview, Live Ledger & VWAP Radar', run: () => window.switchAppView && window.switchAppView('dashboard') },
             { title: 'Universal Bot Settings Base', sub: 'CONFIG · Unified Fleet Settings, Quota Reset & Backtests', run: () => window.switchAppView && window.switchAppView('bot-settings') },
+            { title: 'Darwin & ALPHA Intelligence Core', sub: 'INTEL · 50->12 Natural Selection, ELO Arena & Reality Gap', run: () => window.switchAppView && window.switchAppView('intelligence') },
             { title: 'Neural Forecaster (BOT-08 KRONOS-AI)', sub: 'VIEW · Pure Neural Cone & Historical Replay', run: () => window.switchAppView && window.switchAppView('forecaster') },
             { title: 'Paper Quant Bot (BOT-01 MACRO)', sub: 'VIEW · Paper Portfolio & 6-Point Gates', run: () => window.switchAppView && window.switchAppView('bot') },
             { title: 'Live Trading Terminal', sub: 'VIEW · Binance Futures Live Execution', run: () => window.switchAppView && window.switchAppView('live') },
@@ -931,9 +932,10 @@
             applySplitRatio(container, def, false);
         });
 
-        // Reset rail & density
+        // Reset rail, rail width & density
         const rail = document.getElementById('kronos-command-rail');
         if (rail) rail.classList.remove('is-collapsed');
+        document.documentElement.style.removeProperty('--kronos-rail-width');
         applyDensityMode('institutional');
 
         // Reset Tiger splitter proportions

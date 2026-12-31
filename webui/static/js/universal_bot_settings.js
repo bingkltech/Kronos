@@ -404,6 +404,24 @@
         saveEndpoint: null,
         sections: [],
       },
+      {
+        canonicalId: 'ALPHA_BRAIN',
+        slot: 'GOVERNOR',
+        name: 'DARWIN & ALPHA',
+        category: 'META',
+        viewTab: 'intelligence',
+        configSource: '/api/darwin/state + /api/alpha/state',
+        enabled: !(res.alpha && res.alpha.training_paused),
+        execMode: String((res.darwin && res.darwin.enforcement_mode) || 'ADVISORY'),
+        riskPct: `ELO ${(res.alpha && res.alpha.active_champion && res.alpha.active_champion.elo_rating) ?? '1200'}`,
+        maxLev: `Ring ${(res.darwin && res.darwin.funnel && res.darwin.funnel.execution_ring_count) ?? 12}/12`,
+        maxConc: `${(res.darwin && res.darwin.funnel && res.darwin.funnel.total_candidates) ?? 50} Pool`,
+        tpTarget: `PF ${(res.alpha && res.alpha.north_star && res.alpha.north_star.alpha_profit_factor) ?? '0.00'}x`,
+        feeGuard: `Parity ${(res.alpha && res.alpha.neural_mastery && res.alpha.neural_mastery.live_paper_parity_pct) ?? '100'}%`,
+        rawConfig: { darwin: res.darwin || {}, alpha: res.alpha || {} },
+        saveEndpoint: null,
+        sections: [],
+      },
     ];
   }
 
@@ -421,6 +439,8 @@
       ['hvn', '/api/hvn-absorption/status'],
       ['kronos', '/api/kronos-bot/state'],
       ['recycler', '/api/recycler/status'],
+      ['darwin', '/api/darwin/state'],
+      ['alpha', '/api/alpha/state'],
     ];
 
     const results = {};

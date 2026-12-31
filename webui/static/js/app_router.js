@@ -104,6 +104,8 @@ function switchAppView(viewName) {
         }, 100);
     } else if (viewName === 'bot-settings') {
         if (typeof window.loadUniversalBotSettings === 'function') window.loadUniversalBotSettings();
+    } else if (viewName === 'intelligence') {
+        if (typeof window.loadIntelligenceHub === 'function') window.loadIntelligenceHub();
     }
 }
 

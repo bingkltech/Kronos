@@ -1,0 +1,383 @@
+/* ============================================================================
+ * KRONOS INTELLIGENCE HUB (#view-intelligence) & RESIZABLE COMMAND RAIL
+ * Darwin 50->12 Natural Selection · ALPHA Brain ELO & Coach · Twin Foundation & Reality Gap
+ * ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+ * 1. RESIZABLE LEFT COMMAND RAIL SPLITTER
+ * ---------------------------------------------------------------------------- */
+.kronos-rail-splitter {
+    width: 6px;
+    flex: 0 0 6px;
+    cursor: col-resize;
+    position: relative;
+    background: transparent;
+    border-right: 1px solid transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+    z-index: 41;
+    transition: background 0.14s ease;
+}
+
+.kronos-rail-splitter::before {
+    content: "";
+    width: 2px;
+    height: 36px;
+    border-radius: 99px;
+    background: rgba(148, 163, 184, 0.24);
+    transition: background 0.14s ease, height 0.14s ease;
+}
+
+.kronos-rail-splitter:hover,
+.kronos-rail-splitter.is-dragging {
+    background: rgba(56, 189, 248, 0.1);
+}
+
+.kronos-rail-splitter:hover::before,
+.kronos-rail-splitter.is-dragging::before {
+    background: var(--accent-cyan);
+    height: 64px;
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+}
+
+.kronos-command-rail.is-collapsed + .kronos-rail-splitter {
+    display: none;
+}
+
+@media (max-width: 1120px) {
+    .kronos-rail-splitter {
+        display: none;
+    }
+}
+
+/* ----------------------------------------------------------------------------
+ * 2. INTELLIGENCE HUB COMMAND BAR & KPI STRIP
+ * ---------------------------------------------------------------------------- */
+.intel-cmd-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 16px;
+    background: linear-gradient(135deg, rgba(13, 19, 31, 0.96), rgba(10, 16, 28, 0.94));
+    border: 1px solid rgba(56, 189, 248, 0.26);
+    border-radius: var(--radius-lg);
+}
+
+.intel-cmd-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.intel-identity-badge {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #e0f2fe;
+    background: rgba(14, 116, 144, 0.28);
+    border: 1px solid rgba(56, 189, 248, 0.48);
+    padding: 5px 10px;
+    border-radius: 6px;
+}
+
+.intel-chip {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid var(--border-medium);
+    color: var(--text-secondary);
+}
+
+.intel-chip.is-live {
+    color: #34d399;
+    border-color: rgba(52, 211, 153, 0.45);
+    background: rgba(16, 185, 129, 0.14);
+}
+
+.intel-chip.is-warn {
+    color: #fbbf24;
+    border-color: rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.12);
+}
+
+.intel-cmd-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+}
+
+.intel-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+@media (max-width: 1180px) {
+    .intel-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* ----------------------------------------------------------------------------
+ * 3. DARWIN 2D REGIME CANVAS & TOOLTIP
+ * ---------------------------------------------------------------------------- */
+.intel-canvas-wrap {
+    position: relative;
+    width: 100%;
+    background: rgba(5, 9, 16, 0.92);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.intel-canvas-wrap canvas {
+    display: block;
+    width: 100%;
+    height: 270px;
+    cursor: crosshair;
+}
+
+.intel-canvas-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: rgba(9, 14, 24, 0.96);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    border-radius: 7px;
+    padding: 6px 9px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-primary);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72);
+    display: none;
+    z-index: 20;
+    white-space: nowrap;
+}
+
+.intel-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    padding-top: 8px;
+}
+
+.intel-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.intel-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+/* ----------------------------------------------------------------------------
+ * 4. ALPHA MASTERY GAUGES, PROVENANCE & COACH MESSENGER
+ * ---------------------------------------------------------------------------- */
+.intel-elo-canvas-wrap {
+    width: 100%;
+    background: rgba(5, 9, 16, 0.9);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 6px;
+}
+
+.intel-elo-canvas-wrap canvas {
+    display: block;
+    width: 100%;
+    height: 155px;
+}
+
+.intel-gauge-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.intel-gauge-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.intel-gauge-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+}
+
+.intel-gauge-track {
+    height: 7px;
+    border-radius: 99px;
+    background: rgba(30, 41, 59, 0.9);
+    overflow: hidden;
+}
+
+.intel-gauge-fill {
+    height: 100%;
+    border-radius: 99px;
+    transition: width 0.25s ease;
+}
+
+.intel-prov-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.intel-prov-cell {
+    background: rgba(7, 11, 18, 0.85);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.intel-prov-cell span {
+    font-size: 9.5px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    font-weight: 700;
+}
+
+.intel-prov-cell strong {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--text-primary);
+}
+
+.intel-msg-feed {
+    max-height: 210px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding-right: 4px;
+}
+
+.intel-msg-item {
+    background: rgba(7, 11, 18, 0.82);
+    border: 1px solid var(--border-subtle);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+}
+
+.intel-msg-item.warning {
+    border-left-color: var(--accent-amber);
+}
+
+.intel-msg-item.critical {
+    border-left-color: var(--accent-red);
+}
+
+.intel-msg-meta {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-bottom: 3px;
+}
+
+.intel-ask-form {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.intel-ask-form input {
+    flex: 1 1 200px;
+}
+
+.intel-provider-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.intel-provider-card {
+    background: rgba(7, 11, 18, 0.82);
+    border: 1px solid var(--border-subtle);
+    border-radius: 7px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11px;
+}
+
+.intel-provider-kv {
+    display: flex;
+    justify-content: space-between;
+    color: var(--text-secondary);
+}
+
+.intel-provider-kv strong {
+    font-family: var(--font-mono);
+    color: var(--text-primary);
+}
+
+/* ----------------------------------------------------------------------------
+ * 5. FOUNDATION & REALITY GAP CARDS
+ * ---------------------------------------------------------------------------- */
+.intel-cohort-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.intel-cohort-card {
+    background: rgba(7, 11, 18, 0.85);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.intel-rg-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+@media (max-width: 900px) {
+    .intel-prov-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .intel-provider-grid,
+    .intel-cohort-grid,
+    .intel-rg-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Density Mode Integration for Intelligence Hub */
+html[data-density="compact"] .intel-cmd-bar {
+    padding: 8px 12px;
+}
+html[data-density="ultra"] .intel-cmd-bar {
+    padding: 6px 10px;
+}
+html[data-density="ultra"] .intel-kpi-grid {
+    gap: 7px;
+}
