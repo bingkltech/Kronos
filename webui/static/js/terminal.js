@@ -48,7 +48,7 @@
 
         window.openNeonCandlesticks = function(symbol) {
             if (typeof switchAppView === 'function') {
-                switchAppView('neon');
+                switchAppView('bot5');
             }
             if (typeof window.setNeonCandlestickSymbol === 'function') {
                 window.setNeonCandlestickSymbol(symbol);
@@ -203,10 +203,48 @@
             }
         });
 
+        // Shared zero-redundancy live Binance active positions cache (for BOT-08 / BOT-09 / BOT-10 chart TP/SL)
+        window.KronosLivePositions = (function () {
+            let bySym = {};
+            let lastFetchMs = 0;
+            let inflight = null;
+            return {
+                get(sym) {
+                    return sym ? (bySym[String(sym).toUpperCase()] || null) : null;
+                },
+                async refresh(force = false) {
+                    const now = Date.now();
+                    if (!force && (now - lastFetchMs) < 8000) return bySym;
+                    if (inflight) return inflight;
+                    inflight = fetch('/api/executioner/status', { cache: 'no-store' })
+                        .then((r) => (r.ok ? r.json() : null))
+                        .then((data) => {
+                            const list = (data && data.live_account && Array.isArray(data.live_account.positions))
+                                ? data.live_account.positions : [];
+                            const next = {};
+                            list.forEach((p) => { if (p && p.symbol) next[String(p.symbol).toUpperCase()] = p; });
+                            bySym = next;
+                            lastFetchMs = Date.now();
+                            return bySym;
+                        })
+                        .catch(() => bySym)
+                        .finally(() => { inflight = null; });
+                    return inflight;
+                },
+            };
+        })();
+
         // View Navigation Switcher
         function switchAppView(viewName) {
             closeAllNavDropdowns();
             currentActiveView = viewName;
+            try {
+                localStorage.setItem('kronos_active_view', viewName);
+                sessionStorage.setItem('kronos_active_view', viewName);
+                if (window.history && typeof window.history.replaceState === 'function') {
+                    window.history.replaceState(null, '', '#' + viewName);
+                }
+            } catch (_) {}
             document.querySelectorAll('.app-view').forEach(el => el.style.display = 'none');
             document.querySelectorAll('.nav-tab').forEach(el => el.classList.remove('active'));
 
@@ -324,15 +362,6 @@
                 if (typeof fetchTigerRadarData === 'function') {
                     fetchTigerRadarData();
                 }
-            } else if (viewName === 'neon') {
-                if (typeof window.loadNeonStrategy === 'function') {
-                    window.loadNeonStrategy();
-                }
-                setTimeout(() => {
-                    if (typeof window.resizeNeonCandlestickChart === 'function') {
-                        window.resizeNeonCandlestickChart();
-                    }
-                }, 100);
             } else if (viewName === 'hvn') {
                 if (typeof window.startHvnPolling === 'function') {
                     window.startHvnPolling();
@@ -1706,23 +1735,48 @@
             loadBotDashboard();
             loadLiveDashboard();
 
-            if (window._INITIAL_VIEW === 'bot01' || window.location.pathname.includes('/bot01') || window.location.hash === '#bot01') {
-                setTimeout(() => { switchAppView('bot01'); }, 100);
-            } else if (window._INITIAL_VIEW === 'bot02' || window.location.pathname.includes('/bot02') || window.location.hash === '#bot02') {
-                setTimeout(() => { switchAppView('bot02'); }, 100);
-            } else if (window._INITIAL_VIEW === 'bot03' || window.location.pathname.includes('/bot03') || window.location.hash === '#bot03') {
-                setTimeout(() => { switchAppView('bot03'); }, 100);
-            } else if (window._INITIAL_VIEW === 'bot04' || window.location.pathname.includes('/bot04') || window.location.hash === '#bot04') {
-                setTimeout(() => { switchAppView('bot04'); }, 100);
-            } else if (window._INITIAL_VIEW === 'bot09' || window.location.pathname.includes('/bot09') || window.location.hash === '#bot09') {
-                setTimeout(() => { switchAppView('bot09'); }, 100);
-            } else if (window._INITIAL_VIEW === 'bot10' || window.location.pathname.includes('/bot10') || window.location.hash === '#bot10') {
-                setTimeout(() => { switchAppView('bot10'); }, 100);
-            } else if (window._INITIAL_VIEW === 'scalper' || window.location.pathname.includes('/scalper') || window.location.hash === '#scalper') {
-                setTimeout(() => { switchAppView('scalper'); }, 100);
-            } else if (window._INITIAL_VIEW === 'tiger' || window.location.pathname.includes('/tiger') || window.location.hash === '#tiger') {
-                setTimeout(() => { switchAppView('tiger'); }, 100);
+            const resolveInitialView = () => {
+                const hashView = (window.location.hash || '').replace(/^#/, '').trim();
+                const path = window.location.pathname || '';
+                const pathMap = [
+                    ['/bot01', 'bot01'], ['/bot02', 'bot02'], ['/bot03', 'bot03'], ['/bot04', 'bot04'],
+                    ['/bot-5', 'bot5'], ['/bot-6', 'bot6'], ['/bot09', 'bot09'], ['/bot10', 'bot10'],
+                    ['/bot11', 'bot11'], ['/scalper', 'scalper'], ['/tiger', 'tiger'],
+                ];
+                for (const [seg, v] of pathMap) {
+                    if (path.includes(seg)) return v;
+                }
+                if (window._INITIAL_VIEW && window._INITIAL_VIEW !== 'dashboard') return window._INITIAL_VIEW;
+                if (hashView) return hashView;
+                try {
+                    return sessionStorage.getItem('kronos_active_view')
+                        || localStorage.getItem('kronos_active_view')
+                        || '';
+                } catch (_) {
+                    return '';
+                }
+            };
+
+            const initialView = resolveInitialView();
+            if (initialView && initialView !== 'dashboard' && (initialView === 'swarm' || document.getElementById(`view-${initialView}`))) {
+                switchAppView(initialView);
             }
+
+            window.addEventListener('hashchange', () => {
+                const hv = (window.location.hash || '').replace(/^#/, '').trim();
+                if (hv && hv !== currentActiveView && (hv === 'swarm' || document.getElementById(`view-${hv}`))) {
+                    switchAppView(hv);
+                }
+            });
+
+            window.addEventListener('beforeunload', () => {
+                try {
+                    if (currentActiveView) {
+                        localStorage.setItem('kronos_active_view', currentActiveView);
+                        sessionStorage.setItem('kronos_active_view', currentActiveView);
+                    }
+                } catch (_) {}
+            });
 
             // Real-time reactive polling for autonomous bot scans and telemetry
             setInterval(() => {
@@ -2678,7 +2732,7 @@
                     await fetch('/api/hvn-absorption/paper/start', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ latency_ms: 25, fee_mode: 'TAKER', record_capture: true })
+                        body: JSON.stringify({ latency_ms: 25, fee_mode: 'MAKER_EDGE', record_capture: false })
                     });
                 } else {
                     await fetch('/api/hvn-absorption/paper/stop', { method: 'POST' });

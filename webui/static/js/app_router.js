@@ -14,7 +14,7 @@ window._neonActiveSymbols = new Set(['BTCUSDT', 'ETHUSDT', 'LINKUSDT']);
 
 window.openNeonCandlesticks = function (symbol) {
     if (typeof switchAppView === 'function') {
-        switchAppView('neon');
+        switchAppView('bot5');
     }
     if (typeof window.setNeonCandlestickSymbol === 'function') {
         window.setNeonCandlestickSymbol(symbol);
@@ -148,6 +148,7 @@ function switchAppView(viewName) {
     currentActiveView = viewName;
     try {
         localStorage.setItem('kronos_active_view', viewName);
+        sessionStorage.setItem('kronos_active_view', viewName);
         if (window.history && typeof window.history.replaceState === 'function') {
             window.history.replaceState(null, '', '#' + viewName);
         }
@@ -282,13 +283,6 @@ function switchAppView(viewName) {
         setTimeout(() => {
             if (typeof window.resizeNeonCandlestickChart === 'function') window.resizeNeonCandlestickChart();
         }, 80);
-    } else if (viewName === 'neon') {
-        if (typeof window.loadNeonStrategy === 'function') window.loadNeonStrategy();
-        setTimeout(() => {
-            if (typeof window.resizeNeonCandlestickChart === 'function') {
-                window.resizeNeonCandlestickChart();
-            }
-        }, 100);
     }
 }
 
@@ -457,29 +451,48 @@ document.addEventListener('DOMContentLoaded', function () {
     if (typeof loadBotDashboard === 'function') loadBotDashboard();
     if (typeof loadLiveDashboard === 'function') loadLiveDashboard();
 
-    if (window._INITIAL_VIEW === 'bot01' || window.location.pathname.includes('/bot01') || window.location.hash === '#bot01') {
-        setTimeout(() => { switchAppView('bot01'); }, 100);
-    } else if (window._INITIAL_VIEW === 'bot02' || window.location.pathname.includes('/bot02') || window.location.hash === '#bot02') {
-        setTimeout(() => { switchAppView('bot02'); }, 100);
-    } else if (window._INITIAL_VIEW === 'bot11' || window.location.pathname.includes('/bot11') || window.location.hash === '#bot11') {
-        setTimeout(() => { switchAppView('bot11'); }, 100);
-    } else if (window._INITIAL_VIEW === 'scalper' || window.location.pathname.includes('/scalper') || window.location.hash === '#scalper') {
-        setTimeout(() => { switchAppView('scalper'); }, 100);
-    } else if (window._INITIAL_VIEW === 'tiger' || window.location.pathname.includes('/tiger') || window.location.hash === '#tiger') {
-        setTimeout(() => { switchAppView('tiger'); }, 100);
-    } else if (window._INITIAL_VIEW === 'bot5' || window.location.pathname.includes('/bot-5') || window.location.hash === '#bot5') {
-        setTimeout(() => { switchAppView('bot5'); }, 100);
-    } else if (window._INITIAL_VIEW === 'bot6' || window.location.pathname.includes('/bot-6') || window.location.hash === '#bot6') {
-        setTimeout(() => { switchAppView('bot6'); }, 100);
-    } else {
+    const resolveInitialView = () => {
+        const hashView = (window.location.hash || '').replace(/^#/, '').trim();
+        const path = window.location.pathname || '';
+        const pathMap = [
+            ['/bot01', 'bot01'], ['/bot02', 'bot02'], ['/bot03', 'bot03'], ['/bot04', 'bot04'],
+            ['/bot-5', 'bot5'], ['/bot-6', 'bot6'], ['/bot09', 'bot09'], ['/bot10', 'bot10'],
+            ['/bot11', 'bot11'], ['/scalper', 'scalper'], ['/tiger', 'tiger'],
+        ];
+        for (const [seg, v] of pathMap) {
+            if (path.includes(seg)) return v;
+        }
+        if (window._INITIAL_VIEW && window._INITIAL_VIEW !== 'dashboard') return window._INITIAL_VIEW;
+        if (hashView) return hashView;
         try {
-            const hashView = (window.location.hash || '').replace(/^#/, '').trim();
-            const savedView = hashView || localStorage.getItem('kronos_active_view') || '';
-            if (savedView && savedView !== 'dashboard' && (savedView === 'swarm' || document.getElementById(`view-${savedView}`))) {
-                setTimeout(() => { switchAppView(savedView); }, 100);
+            return sessionStorage.getItem('kronos_active_view')
+                || localStorage.getItem('kronos_active_view')
+                || '';
+        } catch (_) {
+            return '';
+        }
+    };
+
+    const initialView = resolveInitialView();
+    if (initialView && initialView !== 'dashboard' && (initialView === 'swarm' || document.getElementById(`view-${initialView}`))) {
+        switchAppView(initialView);
+    }
+
+    window.addEventListener('hashchange', () => {
+        const hv = (window.location.hash || '').replace(/^#/, '').trim();
+        if (hv && hv !== currentActiveView && (hv === 'swarm' || document.getElementById(`view-${hv}`))) {
+            switchAppView(hv);
+        }
+    });
+
+    window.addEventListener('beforeunload', () => {
+        try {
+            if (currentActiveView) {
+                localStorage.setItem('kronos_active_view', currentActiveView);
+                sessionStorage.setItem('kronos_active_view', currentActiveView);
             }
         } catch (_) {}
-    }
+    });
 
     const fastPoll = () => {
         if (currentActiveView === 'live') {
