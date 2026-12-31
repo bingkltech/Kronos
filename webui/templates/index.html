@@ -2566,22 +2566,23 @@
 
             <div class="control-bar-actions">
                 <button type="button" class="btn-danger" id="btn-exec-killswitch" onclick="toggleExecutionerKillSwitch()">Executioner: ARMED</button>
+                <button type="button" class="btn-primary" onclick="forceReconcileNow()">Force Reconcile (Binance &harr; PC)</button>
                 <button type="button" class="btn-secondary" onclick="extendExecutioner48h()">Reset 48h Window</button>
                 <button type="button" class="btn-secondary" onclick="refreshExecutionerStatus()">Refresh</button>
             </div>
         </div>
 
-        <!-- PC-Off Safety Notice Banner -->
+        <!-- PC-Off & Signal-Disconnect Fail-Safe Banner -->
         <div class="alert-banner-muted">
             <div>
-                <strong style="color: var(--accent-cyan); font-size: 12.5px;">PC Brain &rarr; AWS Executioner Guardrails Active:</strong>
-                <span style="color: var(--text-secondary); font-size: 12px; margin-left: 6px;">
-                    All 11 bots &amp; Darwin run on your PC and push HMAC-SHA256 signed intents to AWS EC2. If your PC sleeps or disconnects, new entries pause automatically while open Binance positions stay protected by exchange-side SL/TP brackets.
+                <strong style="color: var(--accent-cyan); font-size: 12.5px;">Joint Communication &amp; Disconnect Fail-Safe:</strong>
+                <span id="exec-heartbeat-status" style="color: var(--text-secondary); font-size: 12px; margin-left: 6px;">
+                    AWS pushes state to PC every 15s &amp; immediately on every trade commit. If PC disconnects, new entries auto-pause while open Binance positions remain protected by exchange-side SL/TP brackets; on reconnect, AWS reconciles automatically.
                 </span>
             </div>
             <div class="btn-row">
-                <span class="badge-regime badge-info">HMAC-SHA256</span>
-                <span class="badge-regime badge-amber">Anti-Cannibal Leases</span>
+                <span class="badge-regime badge-info" id="exec-last-hb-badge">Heartbeat: --</span>
+                <span class="badge-regime badge-amber">Auto-Reconcile On Reconnect</span>
             </div>
         </div>
 
@@ -2592,7 +2593,7 @@
                     <span class="card-title">AWS Executioner Gate</span>
                 </div>
                 <div class="card-value text-pos" id="exec-kpi-status">--</div>
-                <div class="card-sub">Whitelisted EC2 (`127.0.0.1:7070`)</div>
+                <div class="card-sub">Whitelisted EC2 (127.0.0.1:7070)</div>
             </div>
 
             <div class="metric-card" data-drag-item="lk-pnl">
@@ -2611,55 +2612,20 @@
                 <div class="card-sub">1 bot per symbol · 5m reversal cooldown</div>
             </div>
 
-            <div class="metric-card" data-drag-item="lk-intents">
+            <div class="metric-card" data-drag-item="lk-history">
                 <div class="card-header">
-                    <span class="card-title">Signed Intents Processed</span>
+                    <span class="card-title">90-Day Net PnL &amp; Win Rate</span>
                 </div>
-                <div class="card-value text-amber" id="exec-kpi-intents">0</div>
-                <div class="card-sub" id="exec-kpi-micro-sub">MICRO ceiling: $25 · Slippage &lt;= 25 bps</div>
+                <div class="card-value text-amber" id="exec-kpi-90d-pnl">--</div>
+                <div class="card-sub" id="exec-kpi-micro-sub">Loading 3-month Binance Futures history...</div>
             </div>
         </div>
 
-        <!-- 11-Bot Promotion Matrix (SHADOW -> MICRO -> LIVE) -->
-        <div class="panel" data-drag-item="live-bot-matrix" data-collapsible="true">
-            <div class="panel-header">
-                <div class="panel-header-left">
-                    <div class="panel-title-group">
-                        <span class="panel-title">Fleet Promotion Gate (SHADOW &rarr; MICRO &rarr; LIVE)</span>
-                        <span class="panel-subtitle">Control which PC bots are authorized to execute real capital on AWS EC2</span>
-                    </div>
-                </div>
-                <div class="panel-header-actions">
-                    <span class="badge-regime badge-amber">BOT-08 / 09 / 10 Armed</span>
-                </div>
-            </div>
-
-            <div class="panel-body-collapsible">
-                <div class="table-scroll-wrap" data-pannable="x">
-                    <table class="quant-table">
-                        <thead>
-                            <tr>
-                                <th>Bot ID</th>
-                                <th>Strategy / Role</th>
-                                <th>Current Tier</th>
-                                <th>Promotion Control (Instant AWS Sync)</th>
-                            </tr>
-                        </thead>
-                        <tbody id="exec-bot-matrix-tbody">
-                            <tr>
-                                <td colspan="4" class="empty-cell">Loading AWS Executioner bot tiers...</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <!-- Active Symbol Execution Leases (Anti-Duplication / Anti-Cannibalization) -->
+        <!-- SECTION 1: Active Symbol Execution Leases (Live Open Positions First) -->
         <div class="panel" data-drag-item="live-leases" data-collapsible="true">
             <div class="panel-header">
                 <div class="panel-header-left">
-                    <span class="panel-title">Active Symbol Execution Leases (AWS Live Positions Lock)</span>
+                    <span class="panel-title">1. Active Symbol Execution Leases (Live Open Positions on AWS)</span>
                 </div>
                 <div class="panel-header-actions">
                     <span class="panel-meta-text text-cyan">Zero Duplication · Zero Cannibalization</span>
@@ -2688,14 +2654,94 @@
             </div>
         </div>
 
-        <!-- Live AWS Executioner Audit Trail -->
+        <!-- SECTION 2: 3-Month Committed & Manually Closed Trade History (Learning Ledger) -->
+        <div class="panel" data-drag-item="live-history-90d" data-collapsible="true">
+            <div class="panel-header">
+                <div class="panel-header-left">
+                    <div class="panel-title-group">
+                        <span class="panel-title">2. 3-Month Committed &amp; Manually Closed Trades (Binance Futures History)</span>
+                        <span class="panel-subtitle" id="exec-history-summary-sub">All Kronos live fills &amp; manual closes from the past 90 days — audit wins, failures &amp; fee drag</span>
+                    </div>
+                </div>
+                <div class="panel-header-actions">
+                    <select id="exec-history-filter" class="field-select field-select-sm" onchange="renderHistoryTable()">
+                        <option value="ALL">All Fills (90d)</option>
+                        <option value="CLOSED">Realized Closes Only (Wins &amp; Losses)</option>
+                        <option value="WINS">Wins Only (+PnL)</option>
+                        <option value="LOSSES">Losses Only (-PnL)</option>
+                    </select>
+                    <button type="button" class="btn-secondary btn-sm" onclick="loadExecutionerHistory()">Reload 90d History</button>
+                </div>
+            </div>
+
+            <div class="panel-body-collapsible">
+                <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
+                    <table class="quant-table">
+                        <thead>
+                            <tr>
+                                <th>Time (UTC)</th>
+                                <th>Symbol</th>
+                                <th>Side</th>
+                                <th>Fill Price</th>
+                                <th>Qty</th>
+                                <th>Fee</th>
+                                <th>Realized PnL ($)</th>
+                                <th>Outcome</th>
+                            </tr>
+                        </thead>
+                        <tbody id="exec-history-tbody">
+                            <tr>
+                                <td colspan="8" class="empty-cell">Loading 3-month Binance Futures trade history from AWS...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- SECTION 3: 11-Bot Promotion Matrix (SHADOW -> MICRO -> LIVE) -->
+        <div class="panel" data-drag-item="live-bot-matrix" data-collapsible="true">
+            <div class="panel-header">
+                <div class="panel-header-left">
+                    <div class="panel-title-group">
+                        <span class="panel-title">3. Fleet Promotion Gate (SHADOW &rarr; MICRO &rarr; LIVE)</span>
+                        <span class="panel-subtitle">Click any Bot ID or Name to jump directly to its dashboard</span>
+                    </div>
+                </div>
+                <div class="panel-header-actions">
+                    <span class="badge-regime badge-amber">BOT-08 / 09 / 10 Armed</span>
+                </div>
+            </div>
+
+            <div class="panel-body-collapsible">
+                <div class="table-scroll-wrap" data-pannable="x">
+                    <table class="quant-table">
+                        <thead>
+                            <tr>
+                                <th>Bot ID</th>
+                                <th>Strategy / Role</th>
+                                <th>Current Tier</th>
+                                <th>Promotion Control (Instant AWS Sync)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="exec-bot-matrix-tbody">
+                            <tr>
+                                <td colspan="4" class="empty-cell">Loading AWS Executioner bot tiers...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- SECTION 4: Live AWS Executioner Audit Trail -->
         <div class="panel" data-drag-item="live-audit" data-collapsible="true">
             <div class="panel-header">
                 <div class="panel-header-left">
-                    <span class="panel-title">AWS Executioner Intent Audit Trail (Last 30 Decisions)</span>
+                    <span class="panel-title">4. AWS Executioner Intent Audit Trail (Last 30 Decisions)</span>
                 </div>
                 <div class="panel-header-actions">
-                    <span class="badge-regime badge-info">data/aws_executioner_audit.jsonl</span>
+                    <span class="badge-regime badge-info" id="exec-kpi-intents-badge">0 Intents</span>
                 </div>
             </div>
 
@@ -4587,7 +4633,7 @@
     <script src="/static/js/terminal.js?v=20261226f"></script>
     <script src="/static/js/kronos_bot_dash.js?v=20261230d"></script>
     <script src="/static/js/tv_chart_zoom.js?v=20261225b"></script>
-    <script src="/static/js/kronos_base_chart.js?v=20261229h"></script>
+    <script src="/static/js/kronos_base_chart.js?v=20261231a"></script>
     <script src="/static/js/kronos_table.js?v=20261229h"></script>
     <script src="/static/js/kronos_fleet_ui_adapter.js?v=20261229h"></script>
     <script src="/static/js/core_cartridge_view.js?v=20261229a"></script>

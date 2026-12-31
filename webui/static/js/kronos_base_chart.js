@@ -366,27 +366,6 @@
                 ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
                 ctx.beginPath(); ctx.moveTo(padL, yL); ctx.lineTo(padL + cw, yL); ctx.stroke();
                 ctx.setLineDash([]);
-                // Multi-series lines (for bots with DI+/DI-, Vortex, Z-score bands, OI + CVD, etc.)
-            seriesArr.forEach((s) => {
-                if (!s || !Array.isArray(s.values)) return;
-                ctx.strokeStyle = s.color || '#38bdf8';
-                ctx.lineWidth = Number(s.width || 1.6);
-                if (Array.isArray(s.dash)) ctx.setLineDash(s.dash);
-                ctx.beginPath();
-                let sStarted = false;
-                s.values.forEach((v, i) => {
-                    if (v === null || !Number.isFinite(v)) return;
-                    if (!sStarted) { ctx.moveTo(xOf(i), yOf(v)); sStarted = true; }
-                    else ctx.lineTo(xOf(i), yOf(v));
-                });
-                ctx.stroke();
-                ctx.setLineDash([]);
-            });
-
-            if (typeof cfg.onAfterDraw === 'function') {
-                try { cfg.onAfterDraw(ctx, { ...lastMeta, data: lastData, zoomState }); } catch (_) {}
-            }
-            ctx.restore();
                 ctx.fillStyle = '#f5c869';
                 ctx.fillRect(padL + cw + 2, yL - 8, padR - 4, 16);
                 ctx.fillStyle = '#090d16';
