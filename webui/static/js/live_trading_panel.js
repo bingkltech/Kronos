@@ -92,6 +92,24 @@ async function loadLiveDashboard() {
 
         if (cdEl && data.autopilot) cdEl.textContent = `${data.autopilot.next_scan_seconds}s`;
 
+        if (data.trade_quota) {
+            const q = data.trade_quota;
+            const cap = Number(q.trade_cap || 50);
+            const used = Number(q.session_trades || 0);
+            const pct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0;
+            const qSum = document.getElementById('live-quota-summary');
+            const qFill = document.getElementById('live-quota-bar-fill');
+            const qCap = document.getElementById('live-quota-cap-input');
+            const qMeta = document.getElementById('live-quota-meta');
+            if (qSum) qSum.textContent = `${used} / ${cap} Trades (${q.trades_remaining ?? Math.max(0, cap - used)} left)`;
+            if (qFill) {
+                qFill.style.width = `${pct}%`;
+                qFill.style.background = pct >= 90 ? '#f87171' : pct >= 70 ? '#f59e0b' : 'linear-gradient(90deg, #10b981, #38bdf8)';
+            }
+            if (qCap && document.activeElement !== qCap) qCap.value = String(cap);
+            if (qMeta) qMeta.textContent = `Macro: ${q.macro_trades ?? 0}/${q.allocation?.macro ?? 6} · Scalp: ${q.scalp_trades ?? 0}/${q.allocation?.scalp ?? 3} · Max Concurrent: ${q.max_concurrent_positions ?? 9}`;
+        }
+
         const acct = data.live_account || {};
         const walletBal = Number(acct.total_wallet_balance_usd || 0);
         const availBal = Number(acct.available_balance_usd || 0);
@@ -463,3 +481,23 @@ async function loadLiveTradesHistory() {
         showStatus('error', 'Failed to fetch live trade history');
     }
 }
+
+window.resetLiveQuotaInline = async function () {
+    const capEl = document.getElementById('live-quota-cap-input');
+    const newCap = Math.max(1, parseInt(String((capEl && capEl.value) || '50'), 10));
+    const ok = await window.showAppConfirm({
+        title: 'Reset Live Session Trade Quota',
+        message: `Reset session trade counter to 0/${newCap} and re-arm Live Quota?`,
+        confirmText: `Reset to 0/${newCap}`,
+        danger: false,
+    });
+    if (!ok) return;
+    try {
+        const resp = await axios.post('/api/live/reset-quota', { trade_cap: newCap });
+        showStatus('success', resp.data?.message || `Live quota reset to 0/${newCap}.`);
+        loadLiveDashboard();
+        if (typeof window.loadUniversalBotSettings === 'function') window.loadUniversalBotSettings();
+    } catch (err) {
+        showStatus('error', 'Failed to reset live quota: ' + (err.response?.data?.error || err.message));
+    }
+};

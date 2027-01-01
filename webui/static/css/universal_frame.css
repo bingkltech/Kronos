@@ -1024,3 +1024,49 @@ html[data-density="ultra"] .panel {
     font-size: 11px;
     color: var(--text-secondary);
 }
+
+.qte-action-btn {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    border-radius: 5px;
+    padding: 4px 8px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.qte-action-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--border-active);
+    background: rgba(56, 189, 248, 0.12);
+}
+
+.live-quota-card {
+    background: rgba(13, 19, 31, 0.94);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: var(--radius-md, 10px);
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.live-quota-bar-track {
+    width: 180px;
+    height: 7px;
+    background: rgba(30, 41, 59, 0.9);
+    border-radius: 99px;
+    overflow: hidden;
+    border: 1px solid var(--border-subtle);
+}
+.live-quota-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #10b981, #38bdf8);
+    transition: width 0.25s ease;
+}
+

@@ -6,7 +6,7 @@
   <title>KRONOS // #alpha-brain — Autonomous Intelligence</title>
   <link rel="stylesheet" href="/static/css/alpha_brain.css" />
 </head>
-<body id="alpha-brain">
+<body id="alpha-brain" data-density="standard">
   <header class="alpha-header">
     <div class="brand">
       <span class="badge-live-iso">NEON AIR-GAPPED</span>
@@ -17,6 +17,8 @@
       <span id="hdr-elo" class="pill pill-gold">ELO 1200.00</span>
       <span id="hdr-darwin" class="pill pill-cyan">Darwin: Syncing</span>
       <span id="hdr-status" class="pill pill-green">TRAINING ACTIVE</span>
+      <button type="button" id="alpha-density-btn" class="btn-xs" title="Cycle Density (Compact / Standard / Wide)">DENSITY: STD</button>
+      <button type="button" id="alpha-reset-layout-btn" class="btn-xs" title="Reset split panes and collapsed panels">Reset Layout</button>
       <a href="/darwin-arena" class="back-link">Darwin Arena &rarr;</a>
       <a href="/" class="back-link">Live Terminal &rarr;</a>
     </div>
@@ -40,107 +42,218 @@
     </div>
   </section>
 
-  <main class="quad-grid">
-    <!-- QUADRANT 1: Learning Curve & ELO -->
-    <section class="card" id="q1-elo">
-      <div class="card-head">
-        <h2>1. Learning Curve &amp; ELO Arena</h2>
-        <span id="q1-exp-delta" class="metric-tag">Δ Expectancy: 0.00%</span>
+  <main class="quad-stack">
+    <!-- ROW 1: Learning Curve & ELO <-> Neural Mastery Parametrics -->
+    <div class="split-row" data-alpha-split="row1">
+      <div class="split-pane" style="flex: 0 0 50%;">
+        <section class="card" id="q1-elo">
+          <div class="card-head">
+            <h2>1. Learning Curve &amp; ELO Arena</h2>
+            <div class="card-head-right">
+              <span id="q1-exp-delta" class="metric-tag">Δ Expectancy: 0.00%</span>
+              <button type="button" class="btn-xs" data-alpha-collapse="q1-elo">Collapse</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="kpi-row">
+              <div class="kpi"><label>Active Champion</label><strong id="q1-champ">—</strong></div>
+              <div class="kpi"><label>Current ELO</label><strong id="q1-elo-val">—</strong></div>
+              <div class="kpi"><label>Peak ELO</label><strong id="q1-peak-elo">—</strong></div>
+              <div class="kpi"><label>OOS Sortino</label><strong id="q1-sortino">—</strong></div>
+            </div>
+            <div class="elo-canvas-wrap">
+              <canvas id="elo-canvas" width="540" height="190"></canvas>
+              <div id="elo-tooltip" class="elo-tooltip"></div>
+            </div>
+          </div>
+        </section>
       </div>
-      <div class="kpi-row">
-        <div class="kpi"><label>Active Champion</label><strong id="q1-champ">—</strong></div>
-        <div class="kpi"><label>Current ELO</label><strong id="q1-elo-val">—</strong></div>
-        <div class="kpi"><label>Peak ELO</label><strong id="q1-peak-elo">—</strong></div>
-        <div class="kpi"><label>OOS Sortino</label><strong id="q1-sortino">—</strong></div>
-      </div>
-      <canvas id="elo-canvas" width="540" height="190"></canvas>
-    </section>
 
-    <!-- QUADRANT 2: Neural Mastery Parametrics -->
-    <section class="card" id="q2-mastery">
-      <div class="card-head">
-        <h2>2. Neural Mastery Parametrics</h2>
-        <span id="q2-parity-badge" class="metric-tag">Parity: 100.00%</span>
-      </div>
-      <div class="param-bars">
-        <div class="param-item">
-          <div class="param-label"><span>Policy Entropy (Exploration &rarr; Mastery)</span><strong id="q2-entropy">1.0000</strong></div>
-          <div class="bar-track"><div id="bar-entropy" class="bar-fill cyan" style="width:100%"></div></div>
-        </div>
-        <div class="param-item">
-          <div class="param-label"><span>Value Calibration RMSE (Lower = Tighter)</span><strong id="q2-rmse">0.0000</strong></div>
-          <div class="bar-track"><div id="bar-rmse" class="bar-fill purple" style="width:10%"></div></div>
-        </div>
-        <div class="param-item">
-          <div class="param-label"><span>Live-vs-Paper Parity %</span><strong id="q2-parity">100.00%</strong></div>
-          <div class="bar-track"><div id="bar-parity" class="bar-fill green" style="width:100%"></div></div>
-        </div>
-      </div>
-      <div class="prov-box" id="q2-provenance">
-        <h3>Replay Buffer Provenance Split</h3>
-        <div class="prov-grid">
-          <div><label>LIVE (10x Gold Mine)</label><strong id="prov-live">0</strong></div>
-          <div><label>REALISTIC PAPER (1x)</label><strong id="prov-paper">0</strong></div>
-          <div><label>GHOST BLOCKED (0.5x)</label><strong id="prov-ghost">0</strong></div>
-          <div><label>LEGACY QUARANTINED (0x)</label><strong id="prov-legacy">0</strong></div>
-          <div><label>EPISODE CLUSTERS</label><strong id="prov-clusters">0</strong></div>
-        </div>
-        <div id="prov-fleet-bots" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;font-size:11px;"></div>
-      </div>
-    </section>
+      <div class="v-splitter" title="Drag to resize · Double-click to reset 50/50"></div>
 
-    <!-- QUADRANT 3: ALPHA Direct Messenger & Ask ALPHA -->
-    <section class="card" id="q3-messenger">
-      <div class="card-head">
-        <h2>3. ALPHA Direct Messenger</h2>
-        <span class="metric-tag">Proactive Coach</span>
+      <div class="split-pane" style="flex: 1 1 50%;">
+        <section class="card" id="q2-mastery">
+          <div class="card-head">
+            <h2>2. Neural Mastery Parametrics</h2>
+            <div class="card-head-right">
+              <span id="q2-parity-badge" class="metric-tag">Parity: 100.00%</span>
+              <button type="button" class="btn-xs" data-alpha-collapse="q2-mastery">Collapse</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="param-bars">
+              <div class="param-item">
+                <div class="param-label"><span>Policy Entropy (Exploration &rarr; Mastery)</span><strong id="q2-entropy">1.0000</strong></div>
+                <div class="bar-track"><div id="bar-entropy" class="bar-fill cyan" style="width:100%"></div></div>
+              </div>
+              <div class="param-item">
+                <div class="param-label"><span>Value Calibration RMSE (Lower = Tighter)</span><strong id="q2-rmse">0.0000</strong></div>
+                <div class="bar-track"><div id="bar-rmse" class="bar-fill purple" style="width:10%"></div></div>
+              </div>
+              <div class="param-item">
+                <div class="param-label"><span>Live-vs-Paper Parity %</span><strong id="q2-parity">100.00%</strong></div>
+                <div class="bar-track"><div id="bar-parity" class="bar-fill green" style="width:100%"></div></div>
+              </div>
+            </div>
+            <div class="prov-box" id="q2-provenance">
+              <h3>Replay Buffer Provenance Split</h3>
+              <div class="prov-grid">
+                <div><label>LIVE (10x Gold Mine)</label><strong id="prov-live">0</strong></div>
+                <div><label>REALISTIC PAPER (1x)</label><strong id="prov-paper">0</strong></div>
+                <div><label>GHOST BLOCKED (0.5x)</label><strong id="prov-ghost">0</strong></div>
+                <div><label>LEGACY QUARANTINED (0x)</label><strong id="prov-legacy">0</strong></div>
+                <div><label>EPISODE CLUSTERS</label><strong id="prov-clusters">0</strong></div>
+              </div>
+              <div id="prov-fleet-bots" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;font-size:11px;"></div>
+            </div>
+          </div>
+        </section>
       </div>
-      <div id="msg-feed" class="msg-feed">
-        <div class="msg-empty">No milestones emitted yet. Ask ALPHA below to inspect current brain state.</div>
-      </div>
-      <form id="ask-form" class="ask-form">
-        <select id="ask-provider" aria-label="AI Provider" style="background:#0d1320;color:#e6edf7;border:1px solid #243049;border-radius:6px;padding:6px;font-family:inherit;font-size:0.75rem;">
-          <option value="OLLAMA" selected>Ollama Local (qwen3:4b &middot; Default)</option>
-          <option value="GEMINI_VIP">Gemini VIP (Critical Only)</option>
-        </select>
-        <input id="ask-input" type="text" placeholder="Ask ALPHA about ELO, slippage drift, or regime readiness..." autocomplete="off" />
-        <button id="ask-submit" type="submit" class="btn btn-cyan">Ask ALPHA</button>
-      </form>
-      <div id="ask-status" class="ctrl-toast"></div>
-    </section>
+    </div>
 
-    <!-- QUADRANT 4: Provider Health & Controls -->
-    <section class="card" id="q4-controls">
-      <div class="card-head">
-        <h2>4. Hybrid AI Provider Health &amp; Safety Controls</h2>
-        <span class="metric-tag">PC-Only Training</span>
+    <!-- ROW 2: ALPHA Direct Messenger <-> Provider Health & Controls -->
+    <div class="split-row" data-alpha-split="row2">
+      <div class="split-pane" style="flex: 0 0 50%;">
+        <section class="card" id="q3-messenger">
+          <div class="card-head">
+            <h2>3. ALPHA Direct Messenger</h2>
+            <div class="card-head-right">
+              <span class="metric-tag">Proactive Coach</span>
+              <button type="button" class="btn-xs" data-alpha-collapse="q3-messenger">Collapse</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="msg-feed" class="msg-feed">
+              <div class="msg-empty">No milestones emitted yet. Ask ALPHA below to inspect current brain state.</div>
+            </div>
+            <form id="ask-form" class="ask-form">
+              <select id="ask-provider" aria-label="AI Provider" style="background:#0d1320;color:#e6edf7;border:1px solid #243049;border-radius:6px;padding:6px;font-family:inherit;font-size:0.75rem;">
+                <option value="OLLAMA" selected>Ollama Local (qwen3:4b &middot; Default)</option>
+                <option value="GEMINI_VIP">Gemini VIP (Critical Only)</option>
+              </select>
+              <input id="ask-input" type="text" placeholder="Ask ALPHA about ELO, slippage drift, or regime readiness..." autocomplete="off" />
+              <button id="ask-submit" type="submit" class="btn btn-cyan">Ask ALPHA</button>
+            </form>
+            <div id="ask-status" class="ctrl-toast"></div>
+          </div>
+        </section>
       </div>
-      <div class="provider-grid">
-        <div class="provider-box">
-          <h3>Gemini Free Tier</h3>
-          <div class="kv"><span>Primary Model</span><strong id="prov-gem-model">—</strong></div>
-          <div class="kv"><span>Status</span><strong id="prov-gem-status">—</strong></div>
-          <div class="kv"><span>RPM / RPD Used</span><strong id="prov-gem-quota">0/10 | 0/200</strong></div>
-          <div class="kv"><span>HTTP 429 Failovers</span><strong id="prov-gem-429">0</strong></div>
-        </div>
-        <div class="provider-box">
-          <h3>Local Ollama</h3>
-          <div class="kv"><span>Model</span><strong id="prov-oll-model">qwen3:4b</strong></div>
-          <div class="kv"><span>Status</span><strong id="prov-oll-status">—</strong></div>
-          <div class="kv"><span>Last Latency</span><strong id="prov-oll-lat">0 ms</strong></div>
-          <div class="kv"><span>Failovers Handled</span><strong id="prov-oll-failovers">0</strong></div>
-        </div>
+
+      <div class="v-splitter" title="Drag to resize · Double-click to reset 50/50"></div>
+
+      <div class="split-pane" style="flex: 1 1 50%;">
+        <section class="card" id="q4-controls">
+          <div class="card-head">
+            <h2>4. Hybrid AI Provider Health &amp; Safety Controls</h2>
+            <div class="card-head-right">
+              <span class="metric-tag">PC-Only Training</span>
+              <button type="button" class="btn-xs" data-alpha-collapse="q4-controls">Collapse</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="provider-grid">
+              <div class="provider-box">
+                <h3>Gemini Free Tier</h3>
+                <div class="kv"><span>Primary Model</span><strong id="prov-gem-model">—</strong></div>
+                <div class="kv"><span>Status</span><strong id="prov-gem-status">—</strong></div>
+                <div class="kv"><span>RPM / RPD Used</span><strong id="prov-gem-quota">0/10 | 0/200</strong></div>
+                <div class="kv"><span>HTTP 429 Failovers</span><strong id="prov-gem-429">0</strong></div>
+              </div>
+              <div class="provider-box">
+                <h3>Local Ollama</h3>
+                <div class="kv"><span>Model</span><strong id="prov-oll-model">qwen3:4b</strong></div>
+                <div class="kv"><span>Status</span><strong id="prov-oll-status">—</strong></div>
+                <div class="kv"><span>Last Latency</span><strong id="prov-oll-lat">0 ms</strong></div>
+                <div class="kv"><span>Failovers Handled</span><strong id="prov-oll-failovers">0</strong></div>
+              </div>
+            </div>
+            <div class="controls-row">
+              <button id="btn-train" class="btn btn-cyan">Run Self-Play Cycle</button>
+              <button id="btn-pause" class="btn btn-amber">Pause Training</button>
+              <button id="btn-quarantine" class="btn btn-red">Quarantine Active Gen</button>
+              <button id="btn-rollback" class="btn btn-outline">Rollback Generation</button>
+            </div>
+            <div id="ctrl-toast" class="ctrl-toast"></div>
+          </div>
+        </section>
       </div>
-      <div class="controls-row">
-        <button id="btn-train" class="btn btn-cyan">Run Self-Play Cycle</button>
-        <button id="btn-pause" class="btn btn-amber">Pause Training</button>
-        <button id="btn-quarantine" class="btn btn-red">Quarantine Active Gen</button>
-        <button id="btn-rollback" class="btn btn-outline">Rollback Generation</button>
+    </div>
+
+    <!-- ROW 3: Arena Generations Ledger <-> Live Gold Mine & Fleet Learnings Forensics -->
+    <div class="split-row" data-alpha-split="row3">
+      <div class="split-pane" style="flex: 0 0 54%;">
+        <section class="card" id="q5-generations">
+          <div class="card-head">
+            <h2>5. Arena Generations &amp; Rollback Ledger</h2>
+            <div class="card-head-right">
+              <span id="q5-gen-count" class="metric-tag">0 generations</span>
+              <button type="button" class="btn-xs" data-alpha-collapse="q5-generations">Collapse</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="alpha-table-toolbar">
+              <input id="gen-filter-input" type="search" class="alpha-filter-input" placeholder="Filter generation, status, parent..." />
+              <button id="gen-export-csv" type="button" class="btn-xs">Export CSV</button>
+            </div>
+            <div class="alpha-table-wrap">
+              <table class="alpha-table" id="gen-table">
+                <thead>
+                  <tr>
+                    <th data-gen-sort="generation_id">Generation</th>
+                    <th data-gen-sort="elo_rating">ELO</th>
+                    <th data-gen-sort="oos_sortino">Sortino</th>
+                    <th data-gen-sort="oos_expectancy_pct">Expectancy</th>
+                    <th data-gen-sort="status">Status</th>
+                    <th data-gen-sort="parent_id">Parent</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="gen-tbody">
+                  <tr><td colspan="7" class="msg-empty">Loading Arena manifests...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       </div>
-      <div id="ctrl-toast" class="ctrl-toast"></div>
-    </section>
+
+      <div class="v-splitter" title="Drag to resize · Double-click to reset"></div>
+
+      <div class="split-pane" style="flex: 1 1 46%;">
+        <section class="card" id="q6-forensics">
+          <div class="card-head">
+            <h2>6. Live Gold Mine &amp; Fleet Knowledge Forensics</h2>
+            <div class="card-head-right">
+              <span id="q6-gym-tag" class="metric-tag">Gym OOS: Standby</span>
+              <button type="button" class="btn-xs" data-alpha-collapse="q6-forensics">Collapse</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="kpi-row">
+              <div class="kpi"><label>Live Trades (10x)</label><strong id="gm-count">—</strong></div>
+              <div class="kpi"><label>Live Win Rate</label><strong id="gm-wr">—</strong></div>
+              <div class="kpi"><label>Live Profit Factor</label><strong id="gm-pf">—</strong></div>
+              <div class="kpi"><label>Fee-Killed Wins</label><strong id="gm-feekill">—</strong></div>
+            </div>
+            <div class="prov-box">
+              <h3>Top Live Winners &amp; Bleeders</h3>
+              <div class="alpha-chip-row" id="gm-chips">
+                <span class="alpha-chip">Awaiting live gold mine forensics...</span>
+              </div>
+            </div>
+            <div class="prov-box">
+              <h3>Fleet Learnings &amp; Self-Play Gym Summary</h3>
+              <div id="fleet-learnings-box" style="font-size:0.73rem;color:var(--muted);line-height:1.5;">
+                Loading fleet knowledge digest...
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
 
+  <script src="/static/js/ui_utils.js"></script>
   <script src="/static/js/alpha_brain.js"></script>
 </body>
 </html>

@@ -29,6 +29,9 @@
     { id: 'ubs-matrix-tbody', title: 'Universal Bot Settings Matrix', placeholder: 'Filter bot, slot, mode, role...' },
     { id: 'ml-comparison-tbody', title: 'Trajectory Forecast Comparison', placeholder: 'Filter timestamp, actual, predicted...' },
     { id: 'ta-scanner-tbody', title: 'Twin Arbitrage Comparison Scanner', placeholder: 'Filter symbol, verdict, bias...' },
+    { id: 'int-darwin-slots-tbody', title: 'Darwin 50 -> 12 Arena Slots', placeholder: 'Filter symbol, stage, cell, bot...' },
+    { id: 'int-alpha-gens-tbody', title: 'ALPHA Arena Generations', placeholder: 'Filter generation, status, parent...' },
+    { id: 'scalper-forensics-tbody', title: 'Lightning Scalper Forensics', placeholder: 'Filter symbol, side, root cause...' },
   ];
 
   const registry = new Map();
@@ -42,10 +45,13 @@
     }
   }
 
-  function saveTablePref(tableId, hiddenCols) {
+  function saveTablePref(tableId, hiddenCols, sorts) {
     try {
       const all = loadPrefs();
-      all[tableId] = { hiddenCols: Array.from(hiddenCols) };
+      all[tableId] = {
+        hiddenCols: Array.from(hiddenCols),
+        sorts: Array.isArray(sorts) ? sorts : [],
+      };
       localStorage.setItem(PREFS_KEY, JSON.stringify(all));
     } catch (_) {}
   }
@@ -164,7 +170,7 @@
       headerCells,
       headers,
       search: '',
-      sorts: [], // [{ colIdx, dir: 'asc'|'desc' }]
+      sorts: Array.isArray(prefs.sorts) ? prefs.sorts : [],
       hiddenCols: new Set(Array.isArray(prefs.hiddenCols) ? prefs.hiddenCols : []),
       isApplying: false,
       countBadge: null,
@@ -208,7 +214,7 @@
 
     const sortHint = document.createElement('span');
     sortHint.style.cssText = 'font-size:10px;color:var(--text-muted);font-family:var(--font-mono);';
-    sortHint.textContent = 'Click col sort · Shift+Click multi · Row inspect';
+    sortHint.textContent = 'Click sort · Shift+Click multi · Row inspect';
 
     const colWrap = document.createElement('div');
     colWrap.className = 'qte-col-wrap';
@@ -228,7 +234,7 @@
       cb.addEventListener('change', () => {
         if (cb.checked) state.hiddenCols.delete(idx);
         else state.hiddenCols.add(idx);
-        saveTablePref(state.id, state.hiddenCols);
+        saveTablePref(state.id, state.hiddenCols, state.sorts);
         applyState(state);
       });
       const txt = document.createElement('span');
@@ -249,10 +255,49 @@
       if (!colWrap.contains(e.target)) colPopover.classList.remove('is-open');
     });
 
+    const resetSortBtn = document.createElement('button');
+    resetSortBtn.type = 'button';
+    resetSortBtn.className = 'qte-action-btn';
+    resetSortBtn.textContent = 'Reset Sort';
+    resetSortBtn.title = 'Clear multi-column sorts';
+    resetSortBtn.addEventListener('click', () => {
+      state.sorts = [];
+      saveTablePref(state.id, state.hiddenCols, state.sorts);
+      applyState(state);
+    });
+
+    const exportCsvBtn = document.createElement('button');
+    exportCsvBtn.type = 'button';
+    exportCsvBtn.className = 'qte-action-btn';
+    exportCsvBtn.textContent = 'CSV';
+    exportCsvBtn.title = 'Export visible rows to CSV';
+    exportCsvBtn.addEventListener('click', () => {
+      const visCols = state.headers
+        .map((h, i) => ({ h, i }))
+        .filter(({ h, i }) => !state.hiddenCols.has(i) && h.toLowerCase() !== 'action' && h.toLowerCase() !== 'actions');
+      const escCsv = (s) => `"${String(s || '').replace(/"/g, '""')}"`;
+      const lines = [visCols.map(({ h }) => escCsv(h)).join(',')];
+      Array.from(state.tbody.querySelectorAll('tr')).forEach((tr) => {
+        if (isPlaceholderRow(tr) || tr.style.display === 'none') return;
+        lines.push(visCols.map(({ i }) => escCsv((tr.cells[i]?.textContent || '').replace(/\s+/g, ' ').trim())).join(','));
+      });
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kronos_${state.id}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+
     colWrap.appendChild(colBtn);
     colWrap.appendChild(colPopover);
     right.appendChild(sortHint);
     right.appendChild(colWrap);
+    right.appendChild(resetSortBtn);
+    right.appendChild(exportCsvBtn);
 
     toolbar.appendChild(left);
     toolbar.appendChild(right);
@@ -286,6 +331,7 @@
             state.sorts = [{ colIdx: idx, dir: 'desc' }];
           }
         }
+        saveTablePref(state.id, state.hiddenCols, state.sorts);
         applyState(state);
       });
     });

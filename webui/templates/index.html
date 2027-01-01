@@ -1293,6 +1293,22 @@
             </div>
         </div>
 
+        <!-- Live Session Trade Quota & Inline Reset Strip -->
+        <div class="live-quota-card" data-drag-item="live-quota">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <span class="badge-regime badge-info">SESSION TRADE QUOTA</span>
+                <strong id="live-quota-summary" style="font-family:var(--font-mono);font-size:12.5px;color:var(--text-primary);">0 / 50 Trades</strong>
+                <div class="live-quota-bar-track"><div class="live-quota-bar-fill" id="live-quota-bar-fill"></div></div>
+                <span id="live-quota-meta" style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">Macro: 0/6 · Scalp: 0/3</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <label for="live-quota-cap-input" style="font-size:11px;color:var(--text-secondary);">Cap:</label>
+                <input type="number" id="live-quota-cap-input" class="qte-search-input" style="width:74px;padding:4px 8px;" min="1" max="500" value="50">
+                <button type="button" class="btn-secondary btn-sm" onclick="window.resetLiveQuotaInline && window.resetLiveQuotaInline()">Reset Quota</button>
+                <button type="button" class="qte-action-btn" onclick="switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('MACRO');">⚙ Bot Settings</button>
+            </div>
+        </div>
+
         <!-- Binance API Whitelist Alert Banner -->
         <div id="live-api-error-banner" class="alert-banner-danger" style="display: none;">
             <div>
