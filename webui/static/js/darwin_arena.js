@@ -3,7 +3,8 @@ let latestDarwinData = null;
 let dwSlotSearch = '';
 let dwStageFilter = 'ALL';
 let dwCellFilter = 'ALL';
-let dwSort = { key: 'opportunity_score', dir: 'desc' };
+let dwSorts = [{ key: 'opportunity_score', dir: 'desc' }];
+let dwHiddenCols = new Set();
 let dwSelectedSymbol = null;
 let dwCanvasPts = [];
 
@@ -43,17 +44,13 @@ function drawRegimeGrid(slots, thresholds) {
   const yCut = mapY(ty);
   const xNeg = mapX(-tx);
   const xPos = mapX(tx);
-  // Cell C (top center)
   ctx.fillStyle = 'rgba(248, 113, 113, 0.12)';
   ctx.fillRect(xNeg, pad, xPos - xNeg, yCut - pad);
-  // Cell D (top left & right)
   ctx.fillStyle = 'rgba(251, 191, 36, 0.10)';
   ctx.fillRect(pad, pad, xNeg - pad, yCut - pad);
   ctx.fillRect(xPos, pad, (w - pad) - xPos, yCut - pad);
-  // Cell B (bottom center)
   ctx.fillStyle = 'rgba(34, 211, 238, 0.10)';
   ctx.fillRect(xNeg, yCut, xPos - xNeg, (h - pad) - yCut);
-  // Cell A (bottom left & right)
   ctx.fillStyle = 'rgba(52, 211, 153, 0.10)';
   ctx.fillRect(pad, yCut, xNeg - pad, (h - pad) - yCut);
   ctx.fillRect(xPos, yCut, (w - pad) - xPos, (h - pad) - yCut);
@@ -109,19 +106,90 @@ function drawRegimeGrid(slots, thresholds) {
   });
 }
 
-function showSlotInspector(slot) {
-  const bar = document.getElementById('dw-inspect-bar');
-  if (!bar || !slot) return;
-  dwSelectedSymbol = slot.symbol;
-  bar.classList.add('open');
-  bar.innerHTML = `
-    <div>
-      <strong style="color:#22d3ee;">${esc(slot.symbol)}</strong>
-      <span style="color:#8b9bb8;"> · ${esc(slot.stage)} · ${esc(slot.cell_micro)}</span>
-      <span style="color:#e6edf7;"> · x=${esc(slot.x_t)} y=${esc(slot.y_t)} · R_drag=${esc(slot.r_drag)} · Score=${esc(slot.opportunity_score)} · Bots=${esc((slot.assigned_bots || []).join(', ') || 'None')}</span>
+// Slide-Over Habitat Slot Inspector Drawer
+let dwInspBackdrop = null;
+let dwInspDrawer = null;
+
+function ensureDwDrawer() {
+  if (dwInspDrawer) return;
+  dwInspBackdrop = document.createElement('div');
+  dwInspBackdrop.className = 'slide-backdrop';
+  dwInspDrawer = document.createElement('aside');
+  dwInspDrawer.className = 'slide-drawer';
+  dwInspDrawer.setAttribute('role', 'dialog');
+  dwInspDrawer.setAttribute('aria-modal', 'true');
+  dwInspDrawer.setAttribute('aria-label', 'Habitat Slot Telemetry Inspector');
+  dwInspDrawer.innerHTML = `
+    <div class="slide-hdr">
+      <div>
+        <strong id="dw-insp-title" style="color:var(--cyan);">Habitat Slot</strong>
+        <div id="dw-insp-sub" style="font-size:0.7rem;color:var(--muted);">Darwin 50 -> 12</div>
+      </div>
+      <button type="button" class="btn-xs" id="dw-insp-close">ESC · Close</button>
     </div>
-    <button type="button" class="btn-xs" onclick="closeSlotInspector()">Clear</button>
+    <div class="slide-body" id="dw-insp-body"></div>
+    <div class="slide-foot" id="dw-insp-foot"></div>
   `;
+  document.body.appendChild(dwInspBackdrop);
+  document.body.appendChild(dwInspDrawer);
+  dwInspBackdrop.addEventListener('click', closeSlotInspector);
+  dwInspDrawer.querySelector('#dw-insp-close').addEventListener('click', closeSlotInspector);
+}
+
+function showSlotInspector(slot) {
+  if (!slot) return;
+  ensureDwDrawer();
+  dwSelectedSymbol = slot.symbol;
+
+  const bar = document.getElementById('dw-inspect-bar');
+  if (bar) {
+    bar.classList.add('open');
+    bar.innerHTML = `
+      <div>
+        <strong style="color:#22d3ee;">${esc(slot.symbol)}</strong>
+        <span style="color:#8b9bb8;"> · ${esc(slot.stage)} · ${esc(slot.cell_micro)}</span>
+        <span style="color:#e6edf7;"> · x=${esc(slot.x_t)} y=${esc(slot.y_t)} · R_drag=${esc(slot.r_drag)} · Score=${esc(slot.opportunity_score)}</span>
+      </div>
+      <button type="button" class="btn-xs" onclick="closeSlotInspector()">Clear</button>
+    `;
+  }
+
+  document.getElementById('dw-insp-title').textContent = `${slot.symbol} · Habitat Slot`;
+  document.getElementById('dw-insp-sub').textContent = `${slot.stage} · Micro ${slot.cell_micro} · Macro ${slot.cell_macro || '--'}`;
+  const entries = [
+    ['Symbol', slot.symbol],
+    ['Stage', slot.stage],
+    ['Micro Cell', slot.cell_micro],
+    ['Macro Cell', slot.cell_macro || '--'],
+    ['x_t (Drift)', slot.x_t],
+    ['y_t (Chop)', slot.y_t],
+    ['EV Net (Backend)', slot.ev_net_pct],
+    ['R_drag', slot.r_drag],
+    ['Jump Ratio', slot.jump_ratio ?? '--'],
+    ['Opportunity Score', slot.opportunity_score],
+    ['Warmup (Micro / Macro)', `${slot.warmup_micro ?? 0} / ${slot.warmup_macro ?? 0}`],
+    ['Chop / Cooldown Bars', `${slot.chop_bars ?? 0} / ${slot.cooldown_bars ?? 0}`],
+    ['Open Position', slot.has_open_position ? 'YES' : 'NO'],
+    ['Assigned Bots', (slot.assigned_bots || []).join(', ') || 'None'],
+    ['Last Eviction Reason', slot.last_eviction_reason || 'None'],
+  ];
+  document.getElementById('dw-insp-body').innerHTML = `
+    <div class="slide-kv-grid">
+      ${entries.map(([k, v]) => `
+        <div class="slide-kv">
+          <label>${esc(k)}</label>
+          <strong>${esc(v)}</strong>
+        </div>
+      `).join('')}
+    </div>
+  `;
+  document.getElementById('dw-insp-foot').innerHTML = `
+    <a href="/" class="btn btn-cyan">Open Main Terminal →</a>
+    <button type="button" class="btn-xs" onclick="closeSlotInspector()">Close</button>
+  `;
+  dwInspBackdrop.classList.add('open');
+  dwInspDrawer.classList.add('open');
+
   if (latestDarwinData) {
     drawRegimeGrid(latestDarwinData.slots, latestDarwinData.regime_thresholds);
     renderSlotsTable(latestDarwinData.slots || []);
@@ -130,6 +198,8 @@ function showSlotInspector(slot) {
 
 window.closeSlotInspector = function () {
   dwSelectedSymbol = null;
+  if (dwInspBackdrop) dwInspBackdrop.classList.remove('open');
+  if (dwInspDrawer) dwInspDrawer.classList.remove('open');
   const bar = document.getElementById('dw-inspect-bar');
   if (bar) bar.classList.remove('open');
   if (latestDarwinData) {
@@ -153,20 +223,36 @@ function getFilteredSortedSlots(slots) {
   });
 
   list.sort((a, b) => {
-    const k = dwSort.key;
-    const va = Array.isArray(a[k]) ? a[k].join(',') : (a[k] ?? '');
-    const vb = Array.isArray(b[k]) ? b[k].join(',') : (b[k] ?? '');
-    const na = Number(va);
-    const nb = Number(vb);
-    let cmp = 0;
-    if (Number.isFinite(na) && Number.isFinite(nb) && String(va) !== '' && String(vb) !== '') {
-      cmp = na - nb;
-    } else {
-      cmp = String(va).localeCompare(String(vb));
+    for (const s of dwSorts) {
+      const va = Array.isArray(a[s.key]) ? a[s.key].join(',') : (a[s.key] ?? '');
+      const vb = Array.isArray(b[s.key]) ? b[s.key].join(',') : (b[s.key] ?? '');
+      const na = Number(va);
+      const nb = Number(vb);
+      let cmp = 0;
+      if (Number.isFinite(na) && Number.isFinite(nb) && String(va) !== '' && String(vb) !== '') {
+        cmp = na - nb;
+      } else {
+        cmp = String(va).localeCompare(String(vb));
+      }
+      if (cmp !== 0) return s.dir === 'desc' ? -cmp : cmp;
     }
-    return dwSort.dir === 'desc' ? -cmp : cmp;
+    return 0;
   });
   return list;
+}
+
+function applyDwColumnVisibility() {
+  const table = document.getElementById('dw-slots-table');
+  if (!table) return;
+  table.querySelectorAll('thead th').forEach((th, idx) => {
+    th.classList.toggle('col-hidden', dwHiddenCols.has(idx));
+  });
+  table.querySelectorAll('tbody tr').forEach((tr) => {
+    if (tr.children.length < 2) return;
+    Array.from(tr.children).forEach((td, idx) => {
+      td.classList.toggle('col-hidden', dwHiddenCols.has(idx));
+    });
+  });
 }
 
 function renderSlotsTable(slots) {
@@ -174,17 +260,25 @@ function renderSlotsTable(slots) {
   const countTag = document.getElementById('dw-slot-count');
   if (!tbody) return;
 
+  document.querySelectorAll('[data-dw-sort]').forEach((th) => {
+    const key = th.getAttribute('data-dw-sort');
+    const found = dwSorts.find((s) => s.key === key);
+    if (found) th.setAttribute('aria-sort', found.dir === 'asc' ? 'ascending' : 'descending');
+    else th.removeAttribute('aria-sort');
+  });
+
   const filtered = getFilteredSortedSlots(slots);
   if (countTag) countTag.textContent = `${filtered.length} / ${(slots || []).length} slots`;
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="10" class="muted-cell">No arena slots match active filters.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" class="muted-cell">No arena slots match active filters.</td></tr>';
+    applyDwColumnVisibility();
     return;
   }
 
   tbody.innerHTML = filtered.map((s) => {
     const isSel = dwSelectedSymbol && dwSelectedSymbol === s.symbol;
-    const evDisplay = s.ev_net_pct !== undefined && s.ev_net_pct !== null ? `${(parseFloat(s.ev_net_pct) * 100).toFixed(2)}%` : '--';
+    const evDisplay = s.ev_net_pct !== undefined && s.ev_net_pct !== null && s.ev_net_pct !== '' ? String(s.ev_net_pct) : '--';
     return `
       <tr class="dw-slot-row ${isSel ? 'is-selected' : ''}" data-slot-sym="${esc(s.symbol)}">
         <td><strong>${esc(s.symbol)}</strong></td>
@@ -192,8 +286,9 @@ function renderSlotsTable(slots) {
         <td>${esc(String(s.cell_micro || '').replace('CELL_', ''))}</td>
         <td>${esc(s.x_t)}</td>
         <td>${esc(s.y_t)}</td>
-        <td>${evDisplay}</td>
+        <td>${esc(evDisplay)}</td>
         <td>${esc(s.r_drag)}</td>
+        <td>${esc(s.jump_ratio ?? '--')}</td>
         <td>${esc(s.opportunity_score)}</td>
         <td>${esc(s.warmup_micro)}</td>
         <td>${esc((s.assigned_bots || []).join(',')) || '—'}</td>
@@ -208,10 +303,22 @@ function renderSlotsTable(slots) {
       if (found) showSlotInspector(found);
     });
   });
+
+  applyDwColumnVisibility();
 }
 
 function renderDarwin(data) {
   latestDarwinData = data;
+  const errBanner = document.getElementById('dw-error-banner');
+  if (errBanner) {
+    if (data.last_error) {
+      errBanner.style.display = 'block';
+      errBanner.textContent = `Darwin Daemon Warning: ${data.last_error}`;
+    } else {
+      errBanner.style.display = 'none';
+    }
+  }
+
   const wsEl = document.getElementById('dw-ws-pill');
   wsEl.textContent = data.ws_connected ? 'WS: !ticker@arr LIVE (0 REST)' : 'WS: RECONNECTING';
   wsEl.className = `pill ${data.ws_connected ? 'pill-green' : 'pill-red'}`;
@@ -222,8 +329,7 @@ function renderDarwin(data) {
   document.getElementById('btn-toggle-mode').textContent =
     data.enforcement_mode === 'ENFORCE' ? 'Switch to ADVISORY Mode' : 'Switch to ENFORCE Mode';
 
-  const tide = (parseFloat(data.btc_tide_1m_pct || '0') * 100).toFixed(3);
-  document.getElementById('dw-btc-pill').textContent = `BTC 1m Tide: ${tide}%`;
+  document.getElementById('dw-btc-pill').textContent = `BTC 1m Tide: ${data.btc_tide_1m_pct ?? '--'}`;
   document.getElementById('dw-frames-tag').textContent = `WS Frames: ${data.frames_received ?? 0}`;
 
   const f = data.funnel || {};
@@ -257,12 +363,19 @@ function renderDarwin(data) {
   document.getElementById('sg-weight').textContent = `${sg.used_weight_1m ?? 0} / ${sg.weight_cap_1m ?? 2400}`;
   document.getElementById('sg-streams').textContent = `${sg.active_streams_count ?? 1} / ${sg.max_ws_streams ?? 1024}`;
   document.getElementById('sg-rdrag').textContent = `<= ${data.regime_thresholds?.max_r_drag || '0.30'}`;
+  const swapsEl = document.getElementById('sg-swaps');
+  const cdEl = document.getElementById('sg-cooldown');
+  const ticksEl = document.getElementById('sg-ticks');
+  if (swapsEl) swapsEl.textContent = `${sg.swaps_last_10m ?? 0} / ${sg.max_swaps_allowed ?? 4}`;
+  if (cdEl) cdEl.textContent = `${sg.cooldown_remaining_sec ?? 0}s`;
+  if (ticksEl) ticksEl.textContent = String(data.raw_ticks_received ?? 0);
 
   const champs = data.champions || {};
   document.getElementById('champ-list').innerHTML = Object.entries(champs).map(([k, v]) => `
     <div class="champ-item">
       <strong>${esc(k)}</strong>
-      <div style="color:#8b9bb8;">${esc(v.genome_id)} &middot; Kelly ${esc(v.kelly_fraction)} &middot; Promos ${esc(v.promotions)}</div>
+      <div style="color:#8b9bb8;">${esc(v.genome_id)} &middot; Fit ${esc(v.oos_fitness ?? '--')} &middot; Kelly ${esc(v.kelly_fraction)}</div>
+      <div style="color:#64748b;">τ=(${esc(v.tau_x ?? '--')}, ${esc(v.tau_y ?? '--')}) &middot; Promos ${esc(v.promotions)}</div>
     </div>
   `).join('');
 }
@@ -399,7 +512,40 @@ function initDarwinFrame() {
     });
   }
 
-  // Table filter, sort & CSV export
+  // Table filter, multi-column sort, column visibility & CSV export
+  const savedDw = loadDarwinLayout();
+  if (Array.isArray(savedDw.hiddenCols)) {
+    dwHiddenCols = new Set(savedDw.hiddenCols);
+  }
+  const colBtn = document.getElementById('dw-col-btn');
+  const colPop = document.getElementById('dw-col-pop');
+  if (colBtn && colPop) {
+    const cols = ['Symbol', 'Stage', 'Cell', 'x_t', 'y_t', 'EV_net', 'R_drag', 'Jump', 'Score', 'Warmup', 'Bot(s)'];
+    colPop.innerHTML = cols.map((n, idx) => `
+      <label><input type="checkbox" data-col-idx="${idx}" ${dwHiddenCols.has(idx) ? '' : 'checked'}> ${esc(n)}</label>
+    `).join('');
+    colBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = colPop.classList.toggle('open');
+      colBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+      if (!colPop.contains(e.target) && e.target !== colBtn) {
+        colPop.classList.remove('open');
+        colBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    colPop.addEventListener('change', (e) => {
+      const cb = e.target;
+      if (!cb || cb.type !== 'checkbox') return;
+      const idx = Number(cb.dataset.colIdx);
+      if (cb.checked) dwHiddenCols.delete(idx);
+      else dwHiddenCols.add(idx);
+      saveDarwinLayout({ hiddenCols: Array.from(dwHiddenCols) });
+      applyDwColumnVisibility();
+    });
+  }
+
   const searchInp = document.getElementById('dw-slot-search');
   if (searchInp) {
     searchInp.addEventListener('input', () => {
@@ -422,10 +568,20 @@ function initDarwinFrame() {
     });
   }
   document.querySelectorAll('[data-dw-sort]').forEach((th) => {
-    th.addEventListener('click', () => {
+    th.title = 'Click to sort · Shift+Click for multi-column sort';
+    th.addEventListener('click', (e) => {
       const key = th.getAttribute('data-dw-sort');
-      if (dwSort.key === key) dwSort.dir = dwSort.dir === 'desc' ? 'asc' : 'desc';
-      else { dwSort.key = key; dwSort.dir = 'desc'; }
+      const idx = dwSorts.findIndex((s) => s.key === key);
+      if (!e.shiftKey) {
+        if (idx === 0 && dwSorts.length === 1) {
+          dwSorts[0].dir = dwSorts[0].dir === 'desc' ? 'asc' : 'desc';
+        } else {
+          dwSorts = [{ key, dir: 'desc' }];
+        }
+      } else {
+        if (idx >= 0) dwSorts[idx].dir = dwSorts[idx].dir === 'desc' ? 'asc' : 'desc';
+        else dwSorts.push({ key, dir: 'desc' });
+      }
       if (latestDarwinData) renderSlotsTable(latestDarwinData.slots || []);
     });
   });
@@ -433,7 +589,7 @@ function initDarwinFrame() {
   if (csvBtn) {
     csvBtn.addEventListener('click', () => {
       const rows = getFilteredSortedSlots((latestDarwinData && latestDarwinData.slots) || []);
-      const cols = ['symbol', 'stage', 'cell_micro', 'x_t', 'y_t', 'ev_net_pct', 'r_drag', 'opportunity_score', 'warmup_micro', 'assigned_bots'];
+      const cols = ['symbol', 'stage', 'cell_micro', 'x_t', 'y_t', 'ev_net_pct', 'r_drag', 'jump_ratio', 'opportunity_score', 'warmup_micro', 'assigned_bots'];
       const lines = [cols.join(','), ...rows.map((r) => cols.map((c) => {
         const v = Array.isArray(r[c]) ? r[c].join(';') : (r[c] ?? '');
         return `"${String(v).replace(/"/g, '""')}"`;
@@ -449,7 +605,83 @@ function initDarwinFrame() {
       URL.revokeObjectURL(url);
     });
   }
+
+  const cmdBtn = document.getElementById('dw-cmd-btn');
+  if (cmdBtn) cmdBtn.addEventListener('click', openDarwinCommandPalette);
 }
+
+// Native <dialog> Command Palette & Keyboard Shortcuts
+let dwCmdDlg = null;
+
+function openDarwinCommandPalette() {
+  if (!dwCmdDlg) {
+    dwCmdDlg = document.createElement('dialog');
+    dwCmdDlg.className = 'cmd-dlg';
+    dwCmdDlg.innerHTML = `
+      <div class="cmd-head">
+        <span style="color:var(--cyan);font-weight:700;">⌘K</span>
+        <input type="text" class="cmd-inp" id="dw-cmd-inp" placeholder="Search Darwin Arena commands..." autocomplete="off">
+        <span class="kbd">ESC</span>
+      </div>
+      <div class="cmd-list" id="dw-cmd-list"></div>
+    `;
+    document.body.appendChild(dwCmdDlg);
+    dwCmdDlg.addEventListener('click', (e) => { if (e.target === dwCmdDlg) dwCmdDlg.close(); });
+    dwCmdDlg.querySelector('#dw-cmd-inp').addEventListener('input', (e) => renderDarwinCmds(e.target.value));
+  }
+  const inp = dwCmdDlg.querySelector('#dw-cmd-inp');
+  inp.value = '';
+  renderDarwinCmds('');
+  if (!dwCmdDlg.open) dwCmdDlg.showModal();
+  inp.focus();
+}
+
+function renderDarwinCmds(q) {
+  const cmds = [
+    { label: 'Toggle ENFORCE / ADVISORY Mode', kbd: 'M', fn: () => document.getElementById('btn-toggle-mode')?.click() },
+    { label: 'Force Bar & Ring Rebalance', kbd: 'B', fn: () => document.getElementById('btn-advance-bar')?.click() },
+    { label: 'Cycle Display Density (Std / Compact / Wide)', kbd: 'D', fn: () => document.getElementById('dw-density-btn')?.click() },
+    { label: 'Focus Regime Grid (Q1)', kbd: '1', fn: () => document.getElementById('dw-q1-grid')?.scrollIntoView({ behavior: 'smooth' }) },
+    { label: 'Focus Bot Habitat Matrix (Q2)', kbd: '2', fn: () => document.getElementById('dw-q2-bots')?.scrollIntoView({ behavior: 'smooth' }) },
+    { label: 'Focus Arena Slots Table (Q3)', kbd: '3', fn: () => document.getElementById('dw-q3-table')?.scrollIntoView({ behavior: 'smooth' }) },
+    { label: 'Focus Stream Guard & MAP-Elites (Q4)', kbd: '4', fn: () => document.getElementById('dw-q4-guard')?.scrollIntoView({ behavior: 'smooth' }) },
+    { label: 'Open ALPHA Brain Policy+Value Arena', kbd: '', fn: () => { window.location.href = '/alpha-brain'; } },
+    { label: 'Return to Main Kronos Terminal', kbd: '', fn: () => { window.location.href = '/'; } },
+  ];
+  const query = String(q || '').trim().toLowerCase();
+  const list = query ? cmds.filter((c) => c.label.toLowerCase().includes(query)) : cmds;
+  const host = document.getElementById('dw-cmd-list');
+  host.innerHTML = list.map((c, i) => `
+    <button type="button" class="cmd-item" data-cmd-i="${i}">
+      <span>${esc(c.label)}</span>
+      ${c.kbd ? `<span class="kbd">${esc(c.kbd)}</span>` : ''}
+    </button>
+  `).join('');
+  host.querySelectorAll('.cmd-item').forEach((btn, i) => {
+    btn.addEventListener('click', () => { dwCmdDlg.close(); list[i].fn(); });
+  });
+}
+
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openDarwinCommandPalette();
+    return;
+  }
+  if (e.key === 'Escape') { closeSlotInspector(); return; }
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  if (dwCmdDlg && dwCmdDlg.open) return;
+
+  if (e.key === '?') { e.preventDefault(); openDarwinCommandPalette(); }
+  else if (e.key.toLowerCase() === 'm') { e.preventDefault(); document.getElementById('btn-toggle-mode')?.click(); }
+  else if (e.key.toLowerCase() === 'b') { e.preventDefault(); document.getElementById('btn-advance-bar')?.click(); }
+  else if (e.key.toLowerCase() === 'd') { e.preventDefault(); document.getElementById('dw-density-btn')?.click(); }
+  else if (['1', '2', '3', '4'].includes(e.key)) {
+    const map = { '1': 'dw-q1-grid', '2': 'dw-q2-bots', '3': 'dw-q3-table', '4': 'dw-q4-guard' };
+    document.getElementById(map[e.key])?.scrollIntoView({ behavior: 'smooth' });
+  }
+});
 
 async function fetchDarwin() {
   const res = await fetch('/api/darwin/state');

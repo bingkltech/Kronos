@@ -15,8 +15,10 @@
     <div class="header-meta">
       <span id="hdr-gen" class="pill pill-cyan">ALPHA_Gen_1</span>
       <span id="hdr-elo" class="pill pill-gold">ELO 1200.00</span>
+      <span id="hdr-cycles" class="pill">Cycles: 0</span>
       <span id="hdr-darwin" class="pill pill-cyan">Darwin: Syncing</span>
       <span id="hdr-status" class="pill pill-green">TRAINING ACTIVE</span>
+      <button type="button" id="alpha-cmd-btn" class="btn-xs" title="Open Command Palette &amp; Shortcuts (Ctrl+K / ?)">⌘K Commands</button>
       <button type="button" id="alpha-density-btn" class="btn-xs" title="Cycle Density (Compact / Standard / Wide)">DENSITY: STD</button>
       <button type="button" id="alpha-reset-layout-btn" class="btn-xs" title="Reset split panes and collapsed panels">Reset Layout</button>
       <a href="/darwin-arena" class="back-link">Darwin Arena &rarr;</a>
@@ -39,6 +41,20 @@
       <span id="stage-1-pill" class="pill pill-cyan">Stage 1: Filter &amp; Sizer</span>
       <span id="stage-2-pill" class="pill">Stage 2: Autonomous Paper</span>
       <span id="stage-3-pill" class="pill">Stage 3: Earned AWS Live</span>
+    </div>
+  </section>
+
+  <section class="darwin-align-strip" id="darwin-align-strip" aria-label="Darwin Habitat &amp; Hydration Telemetry">
+    <div class="da-group">
+      <span style="color:var(--cyan);font-weight:700;">DARWIN RING:</span>
+      <span id="da-btc-tide" class="pill">BTC 1m: --</span>
+      <span id="da-guard-zone" class="pill">Guard: --</span>
+      <span id="da-cells-summary" style="color:var(--muted);">Cells: --</span>
+      <div id="da-ring-symbols" class="da-group"></div>
+    </div>
+    <div class="da-group">
+      <span style="color:var(--muted);">Hydration:</span>
+      <span id="da-hydration-summary" style="color:var(--text);">Syncing ledger hydration...</span>
     </div>
   </section>
 
@@ -93,6 +109,10 @@
               <div class="param-item">
                 <div class="param-label"><span>Live-vs-Paper Parity %</span><strong id="q2-parity">100.00%</strong></div>
                 <div class="bar-track"><div id="bar-parity" class="bar-fill green" style="width:100%"></div></div>
+              </div>
+              <div class="param-item">
+                <div class="param-label"><span>Optimism Bias Drift %</span><strong id="q2-bias">0.00%</strong></div>
+                <div class="bar-track"><div id="bar-bias" class="bar-fill amber" style="width:5%"></div></div>
               </div>
             </div>
             <div class="prov-box" id="q2-provenance">
@@ -193,19 +213,25 @@
           <div class="card-body">
             <div class="alpha-table-toolbar">
               <input id="gen-filter-input" type="search" class="alpha-filter-input" placeholder="Filter generation, status, parent..." />
-              <button id="gen-export-csv" type="button" class="btn-xs">Export CSV</button>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <div class="col-pop-wrap">
+                  <button id="gen-col-btn" type="button" class="btn-xs" aria-expanded="false">Columns ▾</button>
+                  <div id="gen-col-pop" class="col-pop"></div>
+                </div>
+                <button id="gen-export-csv" type="button" class="btn-xs">Export CSV</button>
+              </div>
             </div>
             <div class="alpha-table-wrap">
               <table class="alpha-table" id="gen-table">
                 <thead>
                   <tr>
-                    <th data-gen-sort="generation_id">Generation</th>
-                    <th data-gen-sort="elo_rating">ELO</th>
-                    <th data-gen-sort="oos_sortino">Sortino</th>
-                    <th data-gen-sort="oos_expectancy_pct">Expectancy</th>
-                    <th data-gen-sort="status">Status</th>
-                    <th data-gen-sort="parent_id">Parent</th>
-                    <th>Action</th>
+                    <th data-gen-sort="generation_id" data-col-idx="0">Generation</th>
+                    <th data-gen-sort="elo_rating" data-col-idx="1">ELO</th>
+                    <th data-gen-sort="oos_sortino" data-col-idx="2">Sortino</th>
+                    <th data-gen-sort="oos_expectancy_pct" data-col-idx="3">Expectancy</th>
+                    <th data-gen-sort="status" data-col-idx="4">Status</th>
+                    <th data-gen-sort="parent_id" data-col-idx="5">Parent</th>
+                    <th data-col-idx="6">Action</th>
                   </tr>
                 </thead>
                 <tbody id="gen-tbody">
@@ -233,16 +259,23 @@
               <div class="kpi"><label>Live Trades (10x)</label><strong id="gm-count">—</strong></div>
               <div class="kpi"><label>Live Win Rate</label><strong id="gm-wr">—</strong></div>
               <div class="kpi"><label>Live Profit Factor</label><strong id="gm-pf">—</strong></div>
-              <div class="kpi"><label>Fee-Killed Wins</label><strong id="gm-feekill">—</strong></div>
+              <div class="kpi"><label>Compounded Net / Fee-Kill</label><strong id="gm-feekill">—</strong></div>
             </div>
             <div class="prov-box">
-              <h3>Top Live Winners &amp; Bleeders</h3>
+              <h3>Self-Play Gym OOS Duel (Challenger vs. Champion)</h3>
+              <div id="gm-gym-duel" class="gym-duel-grid">
+                <div class="gym-duel-box"><span style="color:var(--muted);">Challenger OOS</span><strong>Awaiting cycle...</strong></div>
+                <div class="gym-duel-box"><span style="color:var(--muted);">Champion OOS</span><strong>Awaiting cycle...</strong></div>
+              </div>
+            </div>
+            <div class="prov-box">
+              <h3>Top Live Winners, Bleeders &amp; Exit Cohorts</h3>
               <div class="alpha-chip-row" id="gm-chips">
                 <span class="alpha-chip">Awaiting live gold mine forensics...</span>
               </div>
             </div>
             <div class="prov-box">
-              <h3>Fleet Learnings &amp; Self-Play Gym Summary</h3>
+              <h3>Fleet Learnings Digest</h3>
               <div id="fleet-learnings-box" style="font-size:0.73rem;color:var(--muted);line-height:1.5;">
                 Loading fleet knowledge digest...
               </div>

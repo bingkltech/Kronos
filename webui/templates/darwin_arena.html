@@ -15,13 +15,16 @@
     <div class="dw-meta">
       <span id="dw-ws-pill" class="pill pill-cyan">WS: CONNECTING</span>
       <span id="dw-mode-pill" class="pill pill-amber">MODE: ADVISORY</span>
-      <span id="dw-btc-pill" class="pill">BTC 1m Tide: 0.00%</span>
+      <span id="dw-btc-pill" class="pill">BTC 1m Tide: --</span>
+      <button type="button" id="dw-cmd-btn" class="btn-xs" title="Open Command Palette &amp; Shortcuts (Ctrl+K / ?)">⌘K Commands</button>
       <button type="button" id="dw-density-btn" class="btn-xs" title="Cycle Density Mode">DENSITY: STD</button>
       <button type="button" id="dw-reset-layout-btn" class="btn-xs" title="Reset splitters and collapsed cards">Reset Layout</button>
       <a href="/alpha-brain" class="nav-pill-link">ALPHA Brain &rarr;</a>
       <a href="/" class="nav-pill-link">Main Terminal &rarr;</a>
     </div>
   </header>
+
+  <div id="dw-error-banner" class="dw-error-banner" role="alert"></div>
 
   <section class="funnel-strip">
     <div class="f-box"><label>Observation Pool</label><strong id="f-obs">0 / 50</strong></div>
@@ -116,13 +119,19 @@
                   <option value="CELL_C_TOXIC_CHOP">CELL_C_TOXIC_CHOP</option>
                 </select>
               </div>
-              <button id="dw-export-csv" type="button" class="btn-xs">Export CSV</button>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <div class="col-pop-wrap">
+                  <button id="dw-col-btn" type="button" class="btn-xs" aria-expanded="false">Columns ▾</button>
+                  <div id="dw-col-pop" class="col-pop"></div>
+                </div>
+                <button id="dw-export-csv" type="button" class="btn-xs">Export CSV</button>
+              </div>
             </div>
 
             <div id="dw-inspect-bar" class="dw-inspect-bar"></div>
 
             <div class="table-wrap">
-              <table>
+              <table id="dw-slots-table">
                 <thead>
                   <tr>
                     <th data-dw-sort="symbol">Symbol</th>
@@ -132,13 +141,14 @@
                     <th data-dw-sort="y_t">y&#x209C;</th>
                     <th data-dw-sort="ev_net_pct">EV_net</th>
                     <th data-dw-sort="r_drag">R_drag</th>
+                    <th data-dw-sort="jump_ratio">Jump</th>
                     <th data-dw-sort="opportunity_score">Score S&#x1D62;</th>
                     <th data-dw-sort="warmup_micro">Warmup</th>
                     <th data-dw-sort="assigned_bots">Bot(s)</th>
                   </tr>
                 </thead>
                 <tbody id="slots-tbody">
-                  <tr><td colspan="10" class="muted-cell">Waiting for zero-weight !ticker@arr frames...</td></tr>
+                  <tr><td colspan="11" class="muted-cell">Waiting for zero-weight !ticker@arr frames...</td></tr>
                 </tbody>
               </table>
             </div>
@@ -162,6 +172,9 @@
               <div class="sg-box"><label>1m REST Weight</label><strong id="sg-weight">0 / 2400</strong></div>
               <div class="sg-box"><label>Active WS Streams</label><strong id="sg-streams">1 / 1024</strong></div>
               <div class="sg-box"><label>R_drag Ceiling</label><strong id="sg-rdrag">&le; 0.30</strong></div>
+              <div class="sg-box"><label>Swaps / 10m</label><strong id="sg-swaps">0 / 4</strong></div>
+              <div class="sg-box"><label>Cooldown Left</label><strong id="sg-cooldown">0s</strong></div>
+              <div class="sg-box"><label>Raw Ticks</label><strong id="sg-ticks">0</strong></div>
             </div>
             <div class="controls-row">
               <button id="btn-toggle-mode" class="btn btn-amber">Switch to ENFORCE Mode</button>

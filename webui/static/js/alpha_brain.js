@@ -1,6 +1,7 @@
 const ALPHA_LAYOUT_KEY = 'kronos_alpha_layout_v1';
 let latestAlphaData = null;
-let genSortState = { key: 'elo_rating', dir: 'desc' };
+let genSorts = [{ key: 'elo_rating', dir: 'desc' }];
+let genHiddenCols = new Set();
 let genFilterText = '';
 let eloCanvasPoints = [];
 
@@ -48,7 +49,6 @@ function drawEloChart(history) {
   const maxY = Math.max(...pts) + 15;
   const span = Math.max(1, maxY - minY);
 
-  // Subtle horizontal guide lines
   ctx.strokeStyle = 'rgba(139, 155, 184, 0.14)';
   ctx.lineWidth = 1;
   for (let i = 1; i <= 3; i++) {
@@ -87,12 +87,34 @@ function drawEloChart(history) {
   });
 }
 
+function applyGenColumnVisibility() {
+  const table = document.getElementById('gen-table');
+  if (!table) return;
+  table.querySelectorAll('thead th').forEach((th, idx) => {
+    th.classList.toggle('col-hidden', genHiddenCols.has(idx));
+  });
+  table.querySelectorAll('tbody tr').forEach((tr) => {
+    if (tr.children.length < 2) return;
+    Array.from(tr.children).forEach((td, idx) => {
+      td.classList.toggle('col-hidden', genHiddenCols.has(idx));
+    });
+  });
+}
+
 function renderGenerationsTable(generations) {
   const tbody = document.getElementById('gen-tbody');
   const countEl = document.getElementById('q5-gen-count');
   if (!tbody) return;
   const rows = Array.isArray(generations) ? generations.slice() : [];
   if (countEl) countEl.textContent = `${rows.length} generations`;
+
+  // Update header sort attributes
+  document.querySelectorAll('[data-gen-sort]').forEach((th) => {
+    const key = th.getAttribute('data-gen-sort');
+    const found = genSorts.find((s) => s.key === key);
+    if (found) th.setAttribute('aria-sort', found.dir === 'asc' ? 'ascending' : 'descending');
+    else th.removeAttribute('aria-sort');
+  });
 
   const q = genFilterText.trim().toLowerCase();
   const filtered = rows.filter((g) => {
@@ -102,22 +124,25 @@ function renderGenerationsTable(generations) {
   });
 
   filtered.sort((a, b) => {
-    const k = genSortState.key;
-    const va = a[k] ?? '';
-    const vb = b[k] ?? '';
-    const na = Number(va);
-    const nb = Number(vb);
-    let cmp = 0;
-    if (Number.isFinite(na) && Number.isFinite(nb) && String(va) !== '' && String(vb) !== '') {
-      cmp = na - nb;
-    } else {
-      cmp = String(va).localeCompare(String(vb));
+    for (const s of genSorts) {
+      const va = a[s.key] ?? '';
+      const vb = b[s.key] ?? '';
+      const na = Number(va);
+      const nb = Number(vb);
+      let cmp = 0;
+      if (Number.isFinite(na) && Number.isFinite(nb) && String(va) !== '' && String(vb) !== '') {
+        cmp = na - nb;
+      } else {
+        cmp = String(va).localeCompare(String(vb));
+      }
+      if (cmp !== 0) return s.dir === 'desc' ? -cmp : cmp;
     }
-    return genSortState.dir === 'desc' ? -cmp : cmp;
+    return 0;
   });
 
   if (!filtered.length) {
     tbody.innerHTML = '<tr><td colspan="7" class="msg-empty">No generation manifests match filter.</td></tr>';
+    applyGenColumnVisibility();
     return;
   }
 
@@ -125,7 +150,7 @@ function renderGenerationsTable(generations) {
     const st = String(g.status || 'CANDIDATE').toUpperCase();
     const stCol = st === 'CHAMPION' || st === 'ACTIVE' ? '#34d399' : st === 'QUARANTINED' ? '#f87171' : '#8b9bb8';
     return `
-      <tr>
+      <tr data-gen-id="${escHtml(g.generation_id)}">
         <td><strong>${escHtml(g.generation_id)}</strong></td>
         <td>${escHtml(g.elo_rating ?? '--')}</td>
         <td>${escHtml(g.oos_sortino ?? '--')}</td>
@@ -133,12 +158,22 @@ function renderGenerationsTable(generations) {
         <td style="color:${stCol};font-weight:700;">${escHtml(st)}</td>
         <td>${escHtml(g.parent_id || 'ROOT')}</td>
         <td>
-          <button type="button" class="btn-xs" onclick="rollbackToGen('${escHtml(g.generation_id)}')">Rollback</button>
-          <button type="button" class="btn-xs" style="color:#f87171;" onclick="quarantineGen('${escHtml(g.generation_id)}')">Quarantine</button>
+          <button type="button" class="btn-xs" onclick="event.stopPropagation(); rollbackToGen('${escHtml(g.generation_id)}')">Rollback</button>
+          <button type="button" class="btn-xs" style="color:#f87171;" onclick="event.stopPropagation(); quarantineGen('${escHtml(g.generation_id)}')">Quarantine</button>
         </td>
       </tr>
     `;
   }).join('');
+
+  tbody.querySelectorAll('tr[data-gen-id]').forEach((tr) => {
+    tr.addEventListener('click', () => {
+      const gid = tr.getAttribute('data-gen-id');
+      const gen = rows.find((x) => x.generation_id === gid);
+      if (gen) openGenInspector(gen);
+    });
+  });
+
+  applyGenColumnVisibility();
 }
 
 function renderForensics(data) {
@@ -152,7 +187,8 @@ function renderForensics(data) {
     set('gm-count', String(gm.live_trades_count ?? 0));
     set('gm-wr', `${gm.live_win_rate_pct ?? '0.0'}%`);
     set('gm-pf', `${gm.live_profit_factor ?? '0.00'}x`);
-    set('gm-feekill', String(gm.fee_killed_wins_count ?? 0));
+    const compRet = gm.live_compounded_net_return_pct !== undefined ? `${gm.live_compounded_net_return_pct}%` : '--';
+    set('gm-feekill', `${compRet} / ${gm.fee_killed_wins_count ?? 0}`);
 
     const chipsEl = document.getElementById('gm-chips');
     if (chipsEl) {
@@ -162,18 +198,22 @@ function renderForensics(data) {
       const bleeders = (gm.top_live_bleeders || []).map((b) =>
         `<span class="alpha-chip bleed">- ${escHtml(b.symbol)} (${escHtml(b.net_return_pct ?? b.pnl_usd ?? '')})</span>`
       );
-      chipsEl.innerHTML = [...winners, ...bleeders].join('') || '<span class="alpha-chip">No live cohorts tagged yet.</span>';
+      const exits = Object.entries(gm.exit_breakdown || {}).slice(0, 4).map(([k, v]) =>
+        `<span class="alpha-chip">${escHtml(k)}: ${escHtml(v.trades)}t (${escHtml(v.win_rate_pct)}% WR)</span>`
+      );
+      chipsEl.innerHTML = [...winners, ...bleeders, ...exits].join('') || '<span class="alpha-chip">No live cohorts tagged yet.</span>';
     }
   } else {
     set('gm-count', '0');
     set('gm-wr', '0.0%');
     set('gm-pf', '0.00x');
-    set('gm-feekill', '0');
+    set('gm-feekill', '0% / 0');
     const chipsEl = document.getElementById('gm-chips');
     if (chipsEl) chipsEl.innerHTML = '<span class="alpha-chip">Awaiting live replay buffer trades (10x weight).</span>';
   }
 
-  const gym = (data.last_cycle_result && data.last_cycle_result.self_play_gym) || {};
+  const lastCycle = data.last_cycle_result || {};
+  const gym = lastCycle.self_play_gym || {};
   const gymTag = document.getElementById('q6-gym-tag');
   if (gymTag) {
     gymTag.textContent = gym.available
@@ -181,13 +221,44 @@ function renderForensics(data) {
       : 'Gym OOS: Standby';
   }
 
+  const duelEl = document.getElementById('gm-gym-duel');
+  if (duelEl) {
+    if (gym.available) {
+      const ch = gym.challenger_oos || {};
+      const cmp = gym.champion_oos || {};
+      duelEl.innerHTML = `
+        <div class="gym-duel-box">
+          <span style="color:var(--cyan);">Challenger (${escHtml(lastCycle.challenger_id || 'CAND')})</span>
+          <strong>Net ${escHtml(ch.net_return_pct ?? '--')}% · PF ${escHtml(ch.profit_factor ?? '--')}x</strong>
+          <span style="color:var(--muted);">${escHtml(ch.trades_executed ?? 0)} trades · ELO ${escHtml(lastCycle.challenger_elo ?? '--')}</span>
+        </div>
+        <div class="gym-duel-box">
+          <span style="color:var(--amber);">Incumbent Champion</span>
+          <strong>Net ${escHtml(cmp.net_return_pct ?? '--')}% · PF ${escHtml(cmp.profit_factor ?? '--')}x</strong>
+          <span style="color:${lastCycle.promoted ? '#34d399' : '#8b9bb8'};">${lastCycle.promoted ? 'PROMOTED' : 'DEFENDED'} · ELO ${escHtml(lastCycle.champion_elo ?? '--')}</span>
+        </div>
+      `;
+    } else {
+      duelEl.innerHTML = `
+        <div class="gym-duel-box"><span style="color:var(--muted);">Challenger OOS</span><strong>Standby (${escHtml(data.worker_cycles ?? 0)} cycles)</strong></div>
+        <div class="gym-duel-box"><span style="color:var(--muted);">Verdict</span><strong>${escHtml(lastCycle.reason || 'Run Self-Play Cycle')}</strong></div>
+      `;
+    }
+  }
+
   const flBox = document.getElementById('fleet-learnings-box');
   if (flBox) {
     const fl = data.fleet_learnings || {};
-    const digestText = typeof fl === 'string'
-      ? fl
-      : fl.summary || fl.digest || (Array.isArray(fl.rules) ? fl.rules.slice(0, 4).join(' · ') : JSON.stringify(fl).slice(0, 260));
-    flBox.textContent = digestText || 'Fleet knowledge digest nominal.';
+    if (typeof fl === 'string') {
+      flBox.textContent = fl;
+    } else if (Array.isArray(fl.rules) && fl.rules.length) {
+      flBox.innerHTML = fl.rules.slice(0, 5).map((r) => `<div>• ${escHtml(typeof r === 'string' ? r : JSON.stringify(r))}</div>`).join('');
+    } else {
+      const entries = Object.entries(fl).slice(0, 6);
+      flBox.innerHTML = entries.length
+        ? entries.map(([k, v]) => `<div><strong style="color:var(--text);">${escHtml(k)}:</strong> ${escHtml(typeof v === 'object' ? JSON.stringify(v) : v)}</div>`).join('')
+        : 'Fleet knowledge digest nominal.';
+    }
   }
 }
 
@@ -211,11 +282,42 @@ function renderState(data) {
   const champ = data.active_champion || {};
   document.getElementById('hdr-gen').textContent = champ.generation_id || 'ALPHA_Gen_1';
   document.getElementById('hdr-elo').textContent = `ELO ${champ.elo_rating || '1200.00'}`;
+  const cycEl = document.getElementById('hdr-cycles');
+  if (cycEl) cycEl.textContent = `Cycles: ${data.worker_cycles ?? 0}`;
+
   const dwEl = document.getElementById('hdr-darwin');
-  if (dwEl && data.darwin_alignment) {
-    const da = data.darwin_alignment;
+  const da = data.darwin_alignment;
+  if (dwEl && da) {
     dwEl.textContent = `Darwin ${da.execution_ring_count}/12 · ${da.enforcement_mode}`;
   }
+
+  // Darwin Alignment & Hydration Strip
+  if (da) {
+    const tideEl = document.getElementById('da-btc-tide');
+    const guardEl = document.getElementById('da-guard-zone');
+    const cellsEl = document.getElementById('da-cells-summary');
+    const ringEl = document.getElementById('da-ring-symbols');
+    if (tideEl) tideEl.textContent = `BTC 1m: ${da.btc_tide_1m_pct ?? '--'}`;
+    if (guardEl) {
+      guardEl.textContent = `Guard: ${da.stream_guard_zone || 'GREEN'} (${da.ws_connected ? 'WS ON' : 'WS OFF'})`;
+      guardEl.className = `pill ${da.stream_guard_zone === 'RED' ? 'pill-red' : 'pill-green'}`;
+    }
+    if (cellsEl && da.cell_counts) {
+      const cc = da.cell_counts;
+      cellsEl.textContent = `Arena ${da.active_arena_count ?? 0} · A:${cc.CELL_A_TREND ?? 0} B:${cc.CELL_B_RANGE ?? 0} D:${cc.CELL_D_VOL_IMPULSE ?? 0} C:${cc.CELL_C_TOXIC_CHOP ?? 0}`;
+    }
+    if (ringEl) {
+      const syms = Array.isArray(da.execution_ring_symbols) ? da.execution_ring_symbols : [];
+      ringEl.innerHTML = syms.slice(0, 8).map((s) => `<span class="da-ring-chip">${escHtml(s)}</span>`).join('');
+    }
+  }
+  const hydEl = document.getElementById('da-hydration-summary');
+  if (hydEl) {
+    const hs = data.hydration_stats || {};
+    const parts = Object.entries(hs).map(([k, v]) => `${k}: ${v}`);
+    hydEl.textContent = parts.length ? parts.join(' · ') : `Cycles: ${data.worker_cycles ?? 0}`;
+  }
+
   const stEl = document.getElementById('hdr-status');
   stEl.textContent = data.training_paused ? 'TRAINING PAUSED' : 'TRAINING ACTIVE';
   stEl.className = `pill ${data.training_paused ? 'pill-red' : 'pill-green'}`;
@@ -225,20 +327,25 @@ function renderState(data) {
   document.getElementById('q1-elo-val').textContent = champ.elo_rating || '1200.00';
   document.getElementById('q1-peak-elo').textContent = data.peak_elo || '1200.00';
   document.getElementById('q1-sortino').textContent = champ.oos_sortino || '0';
-  document.getElementById('q1-exp-delta').textContent = `Δ Expectancy: ${(parseFloat(data.expectancy_delta_pct || '0') * 100).toFixed(2)}%`;
+  document.getElementById('q1-exp-delta').textContent = `Δ Expectancy: ${data.expectancy_delta_pct ?? '0'}%`;
   drawEloChart(data.elo_history);
 
   const nm = data.neural_mastery || {};
   const ent = parseFloat(nm.policy_entropy || '1');
   const rmse = parseFloat(nm.value_calibration_rmse || '0');
   const par = parseFloat(nm.live_paper_parity_pct || '100');
-  document.getElementById('q2-entropy').textContent = ent.toFixed(4);
+  const bias = parseFloat(nm.optimism_bias_pct || '0');
+  document.getElementById('q2-entropy').textContent = nm.policy_entropy ?? ent.toFixed(4);
   document.getElementById('bar-entropy').style.width = `${Math.min(100, Math.max(0, ent * 100))}%`;
-  document.getElementById('q2-rmse').textContent = rmse.toFixed(4);
+  document.getElementById('q2-rmse').textContent = nm.value_calibration_rmse ?? rmse.toFixed(4);
   document.getElementById('bar-rmse').style.width = `${Math.min(100, Math.max(5, rmse * 1000))}%`;
-  document.getElementById('q2-parity').textContent = `${par.toFixed(2)}%`;
-  document.getElementById('q2-parity-badge').textContent = nm.parity_drift_flagged ? `DRIFT ALERT (${par.toFixed(1)}%)` : `Parity: ${par.toFixed(2)}%`;
+  document.getElementById('q2-parity').textContent = `${nm.live_paper_parity_pct ?? par.toFixed(2)}%`;
+  document.getElementById('q2-parity-badge').textContent = nm.parity_drift_flagged ? `DRIFT ALERT (${par.toFixed(1)}%)` : `Parity: ${nm.live_paper_parity_pct ?? par.toFixed(2)}%`;
   document.getElementById('bar-parity').style.width = `${Math.min(100, Math.max(0, par))}%`;
+  const biasEl = document.getElementById('q2-bias');
+  const barBias = document.getElementById('bar-bias');
+  if (biasEl) biasEl.textContent = `${nm.optimism_bias_pct ?? '0.00'}%`;
+  if (barBias) barBias.style.width = `${Math.min(100, Math.max(4, Math.abs(bias)))}%`;
 
   const prov = nm.provenance || {};
   const cnts = prov.counts || {};
@@ -438,7 +545,40 @@ function initAlphaFrame() {
     canvas.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
   }
 
-  // Generations filter, sort & CSV export
+  // Generations filter, multi-column sort, column visibility & CSV export
+  const savedLayout = loadAlphaLayout();
+  if (Array.isArray(savedLayout.hiddenCols)) {
+    genHiddenCols = new Set(savedLayout.hiddenCols);
+  }
+  const colBtn = document.getElementById('gen-col-btn');
+  const colPop = document.getElementById('gen-col-pop');
+  if (colBtn && colPop) {
+    const colNames = ['Generation', 'ELO', 'Sortino', 'Expectancy', 'Status', 'Parent', 'Action'];
+    colPop.innerHTML = colNames.map((n, idx) => `
+      <label><input type="checkbox" data-col-idx="${idx}" ${genHiddenCols.has(idx) ? '' : 'checked'}> ${escHtml(n)}</label>
+    `).join('');
+    colBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = colPop.classList.toggle('open');
+      colBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+      if (!colPop.contains(e.target) && e.target !== colBtn) {
+        colPop.classList.remove('open');
+        colBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    colPop.addEventListener('change', (e) => {
+      const cb = e.target;
+      if (!cb || cb.type !== 'checkbox') return;
+      const idx = Number(cb.dataset.colIdx);
+      if (cb.checked) genHiddenCols.delete(idx);
+      else genHiddenCols.add(idx);
+      saveAlphaLayout({ hiddenCols: Array.from(genHiddenCols) });
+      applyGenColumnVisibility();
+    });
+  }
+
   const filterInp = document.getElementById('gen-filter-input');
   if (filterInp) {
     filterInp.addEventListener('input', () => {
@@ -447,10 +587,20 @@ function initAlphaFrame() {
     });
   }
   document.querySelectorAll('[data-gen-sort]').forEach((th) => {
-    th.addEventListener('click', () => {
+    th.title = 'Click to sort · Shift+Click for multi-column sort';
+    th.addEventListener('click', (e) => {
       const key = th.getAttribute('data-gen-sort');
-      if (genSortState.key === key) genSortState.dir = genSortState.dir === 'desc' ? 'asc' : 'desc';
-      else { genSortState.key = key; genSortState.dir = 'desc'; }
+      const idx = genSorts.findIndex((s) => s.key === key);
+      if (!e.shiftKey) {
+        if (idx === 0 && genSorts.length === 1) {
+          genSorts[0].dir = genSorts[0].dir === 'desc' ? 'asc' : 'desc';
+        } else {
+          genSorts = [{ key, dir: 'desc' }];
+        }
+      } else {
+        if (idx >= 0) genSorts[idx].dir = genSorts[idx].dir === 'desc' ? 'asc' : 'desc';
+        else genSorts.push({ key, dir: 'desc' });
+      }
       if (latestAlphaData) renderGenerationsTable(latestAlphaData.generations || []);
     });
   });
@@ -471,7 +621,154 @@ function initAlphaFrame() {
       URL.revokeObjectURL(url);
     });
   }
+
+  const cmdBtn = document.getElementById('alpha-cmd-btn');
+  if (cmdBtn) cmdBtn.addEventListener('click', openAlphaCommandPalette);
 }
+
+// ------------------------------------------------------------------------
+// SLIDE-OVER GENERATION MANIFEST INSPECTOR DRAWER
+// ------------------------------------------------------------------------
+let genBackdrop = null;
+let genDrawer = null;
+
+function ensureGenDrawer() {
+  if (genDrawer) return;
+  genBackdrop = document.createElement('div');
+  genBackdrop.className = 'slide-backdrop';
+  genDrawer = document.createElement('aside');
+  genDrawer.className = 'slide-drawer';
+  genDrawer.setAttribute('role', 'dialog');
+  genDrawer.setAttribute('aria-modal', 'true');
+  genDrawer.setAttribute('aria-label', 'Generation Manifest Inspector');
+  genDrawer.innerHTML = `
+    <div class="slide-hdr">
+      <div>
+        <strong id="gen-insp-title" style="color:var(--cyan);">Generation Manifest</strong>
+        <div id="gen-insp-sub" style="font-size:0.7rem;color:var(--muted);">Policy+Value Arena</div>
+      </div>
+      <button type="button" class="btn-xs" id="gen-insp-close">ESC · Close</button>
+    </div>
+    <div class="slide-body" id="gen-insp-body"></div>
+    <div class="slide-foot" id="gen-insp-foot"></div>
+  `;
+  document.body.appendChild(genBackdrop);
+  document.body.appendChild(genDrawer);
+  genBackdrop.addEventListener('click', closeGenInspector);
+  genDrawer.querySelector('#gen-insp-close').addEventListener('click', closeGenInspector);
+}
+
+function openGenInspector(gen) {
+  ensureGenDrawer();
+  document.getElementById('gen-insp-title').textContent = gen.generation_id || 'Generation';
+  document.getElementById('gen-insp-sub').textContent = `Status: ${gen.status || 'CANDIDATE'} · Parent: ${gen.parent_id || 'ROOT'}`;
+  const fields = Object.entries(gen).filter(([, v]) => typeof v !== 'object' || v === null);
+  document.getElementById('gen-insp-body').innerHTML = `
+    <div class="slide-kv-grid">
+      ${fields.map(([k, v]) => `
+        <div class="slide-kv">
+          <label>${escHtml(k)}</label>
+          <strong>${escHtml(v ?? '--')}</strong>
+        </div>
+      `).join('')}
+    </div>
+    <div class="prov-box">
+      <h3>Full Manifest Payload</h3>
+      <pre style="font-size:0.68rem;color:#a5f3fc;white-space:pre-wrap;word-break:break-word;">${escHtml(JSON.stringify(gen, null, 2))}</pre>
+    </div>
+  `;
+  document.getElementById('gen-insp-foot').innerHTML = `
+    <div style="display:flex;gap:8px;">
+      <button type="button" class="btn btn-cyan" onclick="closeGenInspector(); rollbackToGen('${escHtml(gen.generation_id)}')">Rollback Here</button>
+      <button type="button" class="btn btn-red" onclick="closeGenInspector(); quarantineGen('${escHtml(gen.generation_id)}')">Quarantine</button>
+    </div>
+    <button type="button" class="btn-xs" onclick="closeGenInspector()">Close</button>
+  `;
+  genBackdrop.classList.add('open');
+  genDrawer.classList.add('open');
+}
+
+function closeGenInspector() {
+  if (genBackdrop) genBackdrop.classList.remove('open');
+  if (genDrawer) genDrawer.classList.remove('open');
+}
+window.closeGenInspector = closeGenInspector;
+
+// ------------------------------------------------------------------------
+// NATIVE <dialog> COMMAND PALETTE & KEYBOARD SHORTCUTS
+// ------------------------------------------------------------------------
+let alphaCmdDlg = null;
+
+function openAlphaCommandPalette() {
+  if (!alphaCmdDlg) {
+    alphaCmdDlg = document.createElement('dialog');
+    alphaCmdDlg.className = 'cmd-dlg';
+    alphaCmdDlg.innerHTML = `
+      <div class="cmd-head">
+        <span style="color:var(--cyan);font-weight:700;">⌘K</span>
+        <input type="text" class="cmd-inp" id="alpha-cmd-inp" placeholder="Search ALPHA commands or jump to quadrant..." autocomplete="off">
+        <span class="kbd">ESC</span>
+      </div>
+      <div class="cmd-list" id="alpha-cmd-list"></div>
+    `;
+    document.body.appendChild(alphaCmdDlg);
+    alphaCmdDlg.addEventListener('click', (e) => { if (e.target === alphaCmdDlg) alphaCmdDlg.close(); });
+    alphaCmdDlg.querySelector('#alpha-cmd-inp').addEventListener('input', (e) => renderAlphaCmds(e.target.value));
+  }
+  const inp = alphaCmdDlg.querySelector('#alpha-cmd-inp');
+  inp.value = '';
+  renderAlphaCmds('');
+  if (!alphaCmdDlg.open) alphaCmdDlg.showModal();
+  inp.focus();
+}
+
+function renderAlphaCmds(q) {
+  const cmds = [
+    { label: 'Run Self-Play Training Cycle', kbd: 'T', fn: () => document.getElementById('btn-train')?.click() },
+    { label: 'Toggle Training Pause / Resume', kbd: 'P', fn: () => document.getElementById('btn-pause')?.click() },
+    { label: 'Cycle Display Density (Std / Compact / Wide)', kbd: 'D', fn: () => document.getElementById('alpha-density-btn')?.click() },
+    { label: 'Focus Q1: Learning Curve & ELO Arena', kbd: '1', fn: () => document.getElementById('q1-elo')?.scrollIntoView({ behavior: 'smooth' }) },
+    { label: 'Focus Q2: Neural Mastery Parametrics', kbd: '2', fn: () => document.getElementById('q2-mastery')?.scrollIntoView({ behavior: 'smooth' }) },
+    { label: 'Focus Q3: ALPHA Direct Messenger', kbd: '3', fn: () => document.getElementById('ask-input')?.focus() },
+    { label: 'Focus Q5: Arena Generations Ledger', kbd: '5', fn: () => document.getElementById('q5-generations')?.scrollIntoView({ behavior: 'smooth' }) },
+    { label: 'Focus Q6: Live Gold Mine & Gym Forensics', kbd: '6', fn: () => document.getElementById('q6-forensics')?.scrollIntoView({ behavior: 'smooth' }) },
+    { label: 'Open Darwin Natural Selection Arena', kbd: '', fn: () => { window.location.href = '/darwin-arena'; } },
+    { label: 'Return to Main Kronos Terminal', kbd: '', fn: () => { window.location.href = '/'; } },
+  ];
+  const query = String(q || '').trim().toLowerCase();
+  const list = query ? cmds.filter((c) => c.label.toLowerCase().includes(query)) : cmds;
+  const host = document.getElementById('alpha-cmd-list');
+  host.innerHTML = list.map((c, i) => `
+    <button type="button" class="cmd-item" data-cmd-i="${i}">
+      <span>${escHtml(c.label)}</span>
+      ${c.kbd ? `<span class="kbd">${escHtml(c.kbd)}</span>` : ''}
+    </button>
+  `).join('');
+  host.querySelectorAll('.cmd-item').forEach((btn, i) => {
+    btn.addEventListener('click', () => { alphaCmdDlg.close(); list[i].fn(); });
+  });
+}
+
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openAlphaCommandPalette();
+    return;
+  }
+  if (e.key === 'Escape') { closeGenInspector(); return; }
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  if (alphaCmdDlg && alphaCmdDlg.open) return;
+
+  if (e.key === '?') { e.preventDefault(); openAlphaCommandPalette(); }
+  else if (e.key.toLowerCase() === 't') { e.preventDefault(); document.getElementById('btn-train')?.click(); }
+  else if (e.key.toLowerCase() === 'p') { e.preventDefault(); document.getElementById('btn-pause')?.click(); }
+  else if (e.key.toLowerCase() === 'd') { e.preventDefault(); document.getElementById('alpha-density-btn')?.click(); }
+  else if (['1', '2', '3', '4', '5', '6'].includes(e.key)) {
+    const map = { '1': 'q1-elo', '2': 'q2-mastery', '3': 'q3-messenger', '4': 'q4-controls', '5': 'q5-generations', '6': 'q6-forensics' };
+    document.getElementById(map[e.key])?.scrollIntoView({ behavior: 'smooth' });
+  }
+});
 
 document.getElementById('ask-form').addEventListener('submit', async (e) => {
   e.preventDefault();

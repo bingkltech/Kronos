@@ -572,6 +572,33 @@
     state.catalogMeta = catMap;
     state.liveQuota = (results.live && results.live.trade_quota) || null;
     state.recycler = results.recycler || null;
+    state.ownership = [];
+
+    const addOwner = (botId, list) => {
+      if (!Array.isArray(list)) return;
+      list.forEach((p) => {
+        const sym = p && (p.symbol || p.sym);
+        if (sym) {
+          state.ownership.push({
+            botId,
+            symbol: String(sym).toUpperCase(),
+            side: String(p.side || p.direction || 'ACTIVE').toUpperCase(),
+          });
+        }
+      });
+    };
+    addOwner('MACRO', results.paper && results.paper.active_positions);
+    addOwner('MACRO', results.live && results.live.live_account && results.live.live_account.positions);
+    addOwner('STALKING_TIGER', results.tiger && results.tiger.state && results.tiger.state.active_positions);
+    addOwner('NEON_5', results.bot5 && results.bot5.state && results.bot5.state.active_positions);
+    addOwner('NEON_6', results.bot6 && results.bot6.state && results.bot6.state.active_positions);
+    if (results.kronos && results.kronos.state && results.kronos.state.active_position) {
+      addOwner('KRONOS_AI', [results.kronos.state.active_position]);
+    }
+    if (results.hvn && results.hvn.telemetry && results.hvn.telemetry.in_position && results.hvn.telemetry.symbol) {
+      addOwner('HVN_ABSORPTION', [{ symbol: results.hvn.telemetry.symbol, side: 'ACTIVE' }]);
+    }
+
     state.bots = buildBotSchemas(results);
     state.loading = false;
     state.dirtyPatch = {};
@@ -608,6 +635,21 @@
     const capInput = document.getElementById('ubs-quota-cap-input');
     if (capInput && !capInput.dataset.userEdited) {
       capInput.value = String(qCap);
+    }
+
+    const ownHost = document.getElementById('ubs-ownership-pills');
+    if (ownHost) {
+      if (!state.ownership || state.ownership.length === 0) {
+        ownHost.innerHTML = '<span style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">0 active held contracts across fleet (Zero contention)</span>';
+      } else {
+        ownHost.innerHTML = state.ownership
+          .map((o) => {
+            const cat = state.catalogMeta[o.botId] || {};
+            const col = cat.color || '#38bdf8';
+            return `<button type="button" class="ubs-chip" style="border-color:${esc(col)};color:${esc(col)};" onclick="window.loadUniversalBotSettings('${esc(o.botId)}')" title="Click to inspect ${esc(o.botId)} schema">${esc(o.symbol)} · ${esc(o.side)} → ${esc(cat.slot || o.botId)}</button>`;
+          })
+          .join('');
+      }
     }
   }
 

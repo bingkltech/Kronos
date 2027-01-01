@@ -142,6 +142,68 @@ tbody tr.dw-slot-row.is-selected { background: rgba(34, 211, 238, 0.14); }
 .btn-outline { background: transparent; color: var(--text); border-color: var(--border); }
 .toast { font-size: 0.74rem; color: var(--green); min-height: 16px; }
 .subhead { font-size: 0.78rem; color: var(--muted); }
-.champ-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-height: 160px; overflow-y: auto; }
+.champ-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-height: 185px; overflow-y: auto; }
 .champ-item { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 0.7rem; }
+
+.dw-error-banner {
+  display: none; background: rgba(248,113,113,0.12); border: 1px solid rgba(248,113,113,0.45);
+  color: #fecaca; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 0.74rem;
+}
+
+.col-pop-wrap { position: relative; display: inline-block; }
+.col-pop {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 60;
+  min-width: 175px; background: #0c1220; border: 1px solid var(--cyan);
+  border-radius: 7px; padding: 8px; display: none; flex-direction: column; gap: 4px;
+  box-shadow: 0 14px 36px rgba(0,0,0,0.7);
+}
+.col-pop.open { display: flex; }
+.col-pop label { display: flex; align-items: center; gap: 7px; font-size: 0.72rem; cursor: pointer; padding: 3px 4px; border-radius: 4px; }
+.col-pop label:hover { background: rgba(34,211,238,0.1); }
+.col-hidden { display: none !important; }
+
+th[aria-sort="ascending"]::after { content: " ▲"; color: var(--cyan); font-size: 0.65rem; }
+th[aria-sort="descending"]::after { content: " ▼"; color: var(--cyan); font-size: 0.65rem; }
+
+.slide-backdrop {
+  position: fixed; inset: 0; z-index: 900; background: rgba(5, 8, 15, 0.68);
+  backdrop-filter: blur(3px); opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+}
+.slide-backdrop.open { opacity: 1; pointer-events: auto; }
+.slide-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 94vw); z-index: 910;
+  background: #0c1220; border-left: 1px solid rgba(34,211,238,0.45);
+  box-shadow: -16px 0 48px rgba(0,0,0,0.72); display: flex; flex-direction: column;
+  transform: translateX(102%); transition: transform 0.22s ease;
+}
+.slide-drawer.open { transform: translateX(0); }
+.slide-hdr { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.slide-body { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.slide-kv-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.slide-kv { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+.slide-kv label { display: block; font-size: 0.64rem; color: var(--muted); }
+.slide-kv strong { font-size: 0.82rem; word-break: break-word; }
+.slide-foot { display: flex; justify-content: space-between; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--panel); }
+
+dialog.cmd-dlg {
+  margin: auto; padding: 0; border: 1px solid rgba(34,211,238,0.45); border-radius: 10px;
+  background: #0c1220; color: var(--text); width: min(560px, calc(100vw - 24px));
+  box-shadow: 0 24px 70px rgba(0,0,0,0.75); overflow: hidden;
+}
+dialog.cmd-dlg::backdrop { background: rgba(4, 7, 14, 0.76); backdrop-filter: blur(4px); }
+.cmd-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.cmd-inp { flex: 1; background: transparent; border: none; color: var(--text); font-family: inherit; font-size: 0.85rem; outline: none; }
+.cmd-list { max-height: 360px; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.cmd-item {
+  display: flex; justify-content: space-between; align-items: center; width: 100%;
+  padding: 7px 10px; border-radius: 6px; border: 1px solid transparent; background: transparent;
+  color: var(--text); font-family: inherit; font-size: 0.78rem; cursor: pointer; text-align: left;
+}
+.cmd-item:hover, .cmd-item.active { background: rgba(34,211,238,0.12); border-color: rgba(34,211,238,0.38); }
+.kbd { padding: 1px 6px; border-radius: 4px; background: var(--panel-alt); border: 1px solid var(--border); font-size: 0.68rem; color: var(--cyan); }
+
+@media (prefers-reduced-motion: reduce) {
+  .slide-drawer, .slide-backdrop { transition: none !important; }
+}
+
 
