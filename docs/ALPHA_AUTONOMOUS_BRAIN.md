@@ -72,6 +72,7 @@ src/quant/alpha/
 | **2026-12-23** | **Dynamic Self-Rewriting Genome Engine:** Formulated and shipped `DynamicAlphaEvolver` (4-primitive composable genome, 2-fold Purged OOS at `1.25x` stressed friction, gradual `25% -> 50% -> 100%` Canary promotion, `-3.0%` rollback + SHA-256 quarantine) wired into `Sleeve1PaperTrader`, `/api/alpha/control/evolve`, and Quadrant 6 UI. | `genome_evolver.py`, `alpha_runtime_worker.py`, `alpha_blueprint.py`, `test_alpha_shadow_audit.py` |
 | **2026-12-24** | **5-Pillar `/reassess-alphabrain`, Brain B V3, Blind-Haircut & 18D Meta-Labeler:** Upgraded Brain B to `V3` Hierarchical Archetype × Regime Isolation (`by_archetype_side`, `by_archetype_regime_side`), added Blind Constant Haircut & `Epoch v2` filtering to Shadow Audit, instrumented `PURE_KRONOS_AI*` / `BOT-11` / `BOT-12` / `Sleeve 1` for `Epoch v2`, fixed Sleeve 1 MTM entry-fee / open-cost / `opened_at_utc` accounting & Arena manifest eviction, ran 2y Sleeve 1 stress study (`BASELINE +81.40%, Calmar 3.50` confirmed over naive beta caps/trims), and shipped `AlphaFleetMetaLabeler` + `/reassess-alphabrain` skill. | `sovereign_learner.py`, `shadow_audit.py`, `fleet_meta_labeler.py`, `sleeve1_paper_engine.py`, `alpha_arena.py`, `bot_runner.py`, `reassess_alphabrain.py`, `stress_test_sleeve1_risk.py`, `SKILL.md` |
 | **2026-12-25** | **Automated Clinical Diagnoses & V3 Memory Backfill:** Added `_build_diagnoses(...)` (`Symptom → Root Cause → Risk Impact → Prescription`) to `/reassess-alphabrain` and backfilled `data/alpha_sovereign_memory.json` V3 archetype buckets from the 404 settled trades (`TREND|SHORT 0.9243x`, `MEAN_REVERSION|SHORT 0.2717x`). | `reassess_alphabrain.py`, `SKILL.md`, `test_alpha_reassessment_upgrade.py` |
+| **2027-01-01** | **4-Phase BOT-13 Profit Polish (`M1`–`M5`):** Stratified Matched-Bot Parity + Intrinsic Friction Floor (`50.17% → 98.40%`, unlocking Governor `PROMOTE`), Brain B 90%-UCB & Chronic-Bleeder Hard Veto (`0.0000`), Genome Evolver persisted 6h cooldown + deflated Calmar hurdle + portfolio-equity Canary accounting, Sleeve 1 post-loss whipsaw cooldown + blow-off guard + WAL lifetime DD continuity, and Side-Aligned 23D Meta-Labeler with fail-closed `QUARANTINED_NO_OOS_EDGE`. | `realistic_paper_broker.py`, `sovereign_learner.py`, `genome_evolver.py`, `sleeve1_paper_engine.py`, `fleet_meta_labeler.py`, `reassess_alphabrain.py`, `test_alpha_profit_polish.py` |
 
 ---
 
@@ -91,7 +92,7 @@ ALPHA is audited strictly on **two decoupled scorecards** so fast-converging Gov
 ## 6. Verification Commands
 
 ```bash
-python -m pytest tests/test_smoke.py tests/test_alpha_reassessment_upgrade.py tests/test_alpha_shadow_audit.py tests/test_alpha_agent.py -q
+python -m pytest tests/test_smoke.py tests/test_alpha_profit_polish.py tests/test_alpha_reassessment_upgrade.py tests/test_alpha_shadow_audit.py tests/test_alpha_agent.py -q
 python scripts/reassess_alphabrain.py --epoch v2
 python scripts/alpha_shadow_audit.py
 python scripts/stress_test_sleeve1_risk.py

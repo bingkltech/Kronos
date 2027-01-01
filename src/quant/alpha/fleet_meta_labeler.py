@@ -28,11 +28,43 @@ import torch.nn.functional as F
 
 from src.quant.alpha.schemas import FleetTradeRecord, STATE_DIM, TradeProvenance
 from src.quant.alpha.shadow_audit import evaluate_counterfactual_series
+from src.quant.alpha.sovereign_learner import normalize_archetype_family
 from src.quant.darwin.evolution_engine import build_purged_walk_forward_folds
 
 ZERO = Decimal("0")
 ONE = Decimal("1")
 Q4 = Decimal("0.0001")
+META_FEATURE_DIM = STATE_DIM + 5  # 18D side-aligned state + side_sign + 4 archetype one-hots
+DIRECTIONAL_INDICES = (0, 1, 2, 7, 17)  # obi, cvd_z_tanh, stoikov_skew_tanh, x_t, btc_tide_1m_tanh
+
+
+def build_side_aligned_features(
+    state_vector: Sequence[float],
+    side: str = "BUY",
+    strategy_archetype: str = "OTHER",
+    bot_id: str = "",
+) -> Tuple[float, ...]:
+    """
+    M5 Side-Aligned & Archetype-Conditioned 23D feature map:
+    Multiplies directional microstructure features by trade side (+1 LONG, -1 SHORT)
+    so LONG and SHORT winners reinforce instead of cancelling linear weights, and appends
+    side_sign + 4 archetype family indicators.
+    """
+    s = 1.0 if str(side or "BUY").upper() in ("BUY", "LONG") else -1.0
+    vec = [float(v) for v in state_vector[:STATE_DIM]]
+    if len(vec) < STATE_DIM:
+        vec.extend([0.0] * (STATE_DIM - len(vec)))
+    for idx in DIRECTIONAL_INDICES:
+        vec[idx] = vec[idx] * s
+    arch = normalize_archetype_family(bot_id, strategy_archetype)
+    vec.extend([
+        s,
+        1.0 if arch == "TREND" else 0.0,
+        1.0 if arch == "AI_FORECAST" else 0.0,
+        1.0 if arch == "ORDERFLOW" else 0.0,
+        1.0 if arch == "MEAN_REVERSION" else 0.0,
+    ])
+    return tuple(vec)
 
 
 def _compute_roc_auc(y_true: Sequence[int], y_prob: Sequence[float]) -> float:
@@ -131,7 +163,7 @@ class AlphaFleetMetaLabeler:
         self,
         state_path: str = "candidates/alpha_gens/fleet_meta_labeler_state.json",
         min_real_samples: int = 150,
-        l2_reg: float = 0.05,
+        l2_reg: float = 0.10,
         lr: float = 0.08,
         epochs: int = 120,
     ):
@@ -141,10 +173,10 @@ class AlphaFleetMetaLabeler:
         self.lr = float(lr)
         self.epochs = max(10, int(epochs))
 
-        self.weights: List[float] = [0.0] * STATE_DIM
+        self.weights: List[float] = [0.0] * META_FEATURE_DIM
         self.bias: float = 0.0
-        self.feat_mean: List[float] = [0.0] * STATE_DIM
-        self.feat_std: List[float] = [1.0] * STATE_DIM
+        self.feat_mean: List[float] = [0.0] * META_FEATURE_DIM
+        self.feat_std: List[float] = [1.0] * META_FEATURE_DIM
         self.last_report: Optional[FleetMetaLabelerReport] = None
         self._load()
 
@@ -172,10 +204,9 @@ class AlphaFleetMetaLabeler:
         wt = torch.tensor(w_tr, dtype=torch.float32)
         wt = wt / wt.sum().clamp(min=1e-8)
 
+        # M5 Base-rate-calibrated provenance weights (no artificial 0.5/pos_rate distortion that ruins Brier Score)
         pos_rate = max(0.05, min(0.95, float(yt.mean().item())))
-        cb = torch.where(yt > 0.5, 0.5 / pos_rate, 0.5 / (1.0 - pos_rate))
-        sw = wt * cb
-        sw = sw / sw.sum().clamp(min=1e-8)
+        sw = wt
 
         w_param = torch.zeros(d, dtype=torch.float32, requires_grad=True)
         b_param = torch.tensor(math.log(pos_rate / (1.0 - pos_rate)), dtype=torch.float32, requires_grad=True)
@@ -213,14 +244,27 @@ class AlphaFleetMetaLabeler:
             out.append(1.0 / (1.0 + math.exp(-z)))
         return out
 
-    def predict_probability(self, state_vector: Sequence[float]) -> float:
+    def predict_probability(
+        self,
+        state_vector: Sequence[float],
+        side: str = "BUY",
+        strategy_archetype: str = "OTHER",
+        bot_id: str = "",
+    ) -> float:
         if len(state_vector) != STATE_DIM:
             return 0.5
-        return round(self._predict_probs([state_vector], self.weights, self.bias, self.feat_mean, self.feat_std)[0], 4)
+        feat = build_side_aligned_features(state_vector, side=side, strategy_archetype=strategy_archetype, bot_id=bot_id)
+        return round(self._predict_probs([feat], self.weights, self.bias, self.feat_mean, self.feat_std)[0], 4)
 
-    def recommend_multiplier(self, state_vector: Sequence[float]) -> Dict[str, Any]:
-        """Returns neutral 1.0000 while uncertified; calibrated multiplier once certified."""
-        prob = self.predict_probability(state_vector)
+    def recommend_multiplier(
+        self,
+        state_vector: Sequence[float],
+        side: str = "BUY",
+        strategy_archetype: str = "OTHER",
+        bot_id: str = "",
+    ) -> Dict[str, Any]:
+        """Returns neutral 1.0000 while uncertified or quarantined; calibrated multiplier once certified."""
+        prob = self.predict_probability(state_vector, side=side, strategy_archetype=strategy_archetype, bot_id=bot_id)
         certified = bool(self.last_report and self.last_report.certified)
         if not certified:
             return {
@@ -306,10 +350,17 @@ class AlphaFleetMetaLabeler:
             y_tr = [1 if r.net_return_pct > ZERO else 0 for r in tr_recs]
             if sum(y_tr) == 0 or sum(y_tr) == len(y_tr):
                 continue
-            x_tr = [r.state_vector for r in tr_recs]
+            x_tr = [
+                build_side_aligned_features(r.state_vector, side=r.side, strategy_archetype=r.strategy_archetype, bot_id=r.bot_id)
+                for r in tr_recs
+            ]
             w_tr = [2.5 if r.provenance == TradeProvenance.LIVE else 1.0 for r in tr_recs]
             fw, fb, fm, fs = self._fit_logistic_fold(x_tr, y_tr, w_tr, self.l2_reg, self.lr, self.epochs)
-            va_probs = self._predict_probs([r.state_vector for r in va_recs], fw, fb, fm, fs)
+            va_feats = [
+                build_side_aligned_features(r.state_vector, side=r.side, strategy_archetype=r.strategy_archetype, bot_id=r.bot_id)
+                for r in va_recs
+            ]
+            va_probs = self._predict_probs(va_feats, fw, fb, fm, fs)
             for r, p in zip(va_recs, va_probs):
                 oos_y.append(1 if r.net_return_pct > ZERO else 0)
                 oos_p.append(p)
@@ -321,7 +372,10 @@ class AlphaFleetMetaLabeler:
         y_all = [1 if r.net_return_pct > ZERO else 0 for r in real_recs]
         if 0 < sum(y_all) < len(y_all):
             self.weights, self.bias, self.feat_mean, self.feat_std = self._fit_logistic_fold(
-                [r.state_vector for r in real_recs],
+                [
+                    build_side_aligned_features(r.state_vector, side=r.side, strategy_archetype=r.strategy_archetype, bot_id=r.bot_id)
+                    for r in real_recs
+                ],
                 y_all,
                 [2.5 if r.provenance == TradeProvenance.LIVE else 1.0 for r in real_recs],
                 self.l2_reg,
@@ -381,7 +435,7 @@ class AlphaFleetMetaLabeler:
         elif not sample_ok:
             status = "SHADOW_COLLECTING_18D"
         else:
-            status = "SHADOW_NEEDS_EDGE"
+            status = "QUARANTINED_NO_OOS_EDGE"
 
         rep = FleetMetaLabelerReport(
             status=status,
@@ -453,11 +507,11 @@ class AlphaFleetMetaLabeler:
             with open(self.state_path, "r", encoding="utf-8") as f:
                 d = json.load(f)
             w = d.get("weights")
-            if isinstance(w, list) and len(w) == STATE_DIM:
+            if isinstance(w, list) and len(w) == META_FEATURE_DIM:
                 self.weights = [float(v) for v in w]
                 self.bias = float(d.get("bias", 0.0))
-                self.feat_mean = [float(v) for v in (d.get("feat_mean") or [0.0] * STATE_DIM)]
-                self.feat_std = [float(v) for v in (d.get("feat_std") or [1.0] * STATE_DIM)]
+                self.feat_mean = [float(v) for v in (d.get("feat_mean") or [0.0] * META_FEATURE_DIM)]
+                self.feat_std = [float(v) for v in (d.get("feat_std") or [1.0] * META_FEATURE_DIM)]
             lr_d = d.get("last_report")
             if isinstance(lr_d, dict):
                 self.last_report = FleetMetaLabelerReport(

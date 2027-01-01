@@ -26,8 +26,9 @@ import hashlib
 import json
 import logging
 import os
+import sqlite3
 import threading
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ledger.writer import UnifiedLedgerWriter
 from src.quant.darwin.models import RegimeCell
@@ -94,9 +95,50 @@ class Sleeve1PaperTrader:
         self.positions: Dict[str, Dict[str, Any]] = {}
         self.closed_trades: List[Dict[str, Any]] = []
         self.last_bar_ts_by_sym: Dict[str, int] = {}
+        self.cooldown_until_ts_by_sym: Dict[str, int] = {}
         self.updated_at_utc: str = ""
 
         self._load()
+
+    def _compute_ledger_continuity_locked(self) -> Tuple[int, Decimal]:
+        """
+        Read-only SQLite WAL reconciliation of lifetime ALPHA_SLEEVE_1 closed trades and
+        peak-to-trough drawdown so state resets never erase prior drawdown history.
+        """
+        if not self.ledger_db_path or not os.path.exists(self.ledger_db_path):
+            return 0, ZERO
+        conn = None
+        try:
+            conn = sqlite3.connect(f"file:{self.ledger_db_path}?mode=ro", uri=True)
+            rows = conn.execute(
+                "SELECT net_pnl FROM unified_trade_ledger "
+                "WHERE bot_id = 'ALPHA_SLEEVE_1' "
+                "ORDER BY COALESCE(timestamp_close, timestamp_open) ASC, trade_id ASC"
+            ).fetchall()
+        except Exception:
+            return 0, ZERO
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+        if not rows:
+            return 0, ZERO
+        eq = self.initial_equity
+        peak = self.initial_equity
+        max_dd_pct = ZERO
+        for (pnl_raw,) in rows:
+            pnl_d = _dec(pnl_raw, "0")
+            eq = max(Decimal("1.00"), eq + pnl_d)
+            if eq > peak:
+                peak = eq
+            if peak > ZERO:
+                dd = ((peak - eq) / peak * Decimal("100")).quantize(Q2, rounding=ROUND_HALF_UP)
+                if dd > max_dd_pct:
+                    max_dd_pct = dd
+        return len(rows), max_dd_pct
 
     def _compute_mtm_equity_locked(self, latest_prices: Dict[str, Decimal]) -> Decimal:
         unr_total = ZERO
@@ -338,11 +380,21 @@ class Sleeve1PaperTrader:
                         if len(self.closed_trades) > 200:
                             self.closed_trades = self.closed_trades[-200:]
                         del self.positions[sym]
+                        # M4 Post-Loss Same-Bar Whipsaw Cooldown: defer opposite entry by 1 confirmed 1h bar after a loss
+                        if net_pnl < ZERO:
+                            self.cooldown_until_ts_by_sym[sym] = last_bar.timestamp_ms + 3_600_000
                         self._record_to_unified_ledger(closed_rec)
                         closed_now += 1
 
-                # 2. Open new position if flat and Sleeve 1 has directional conviction
-                if sym not in self.positions and target_dir in ("LONG", "SHORT"):
+                # 2. Open new position if flat, not in post-loss cooldown, not a blow-off bar, and Sleeve 1 has directional conviction
+                in_cooldown = last_bar.timestamp_ms < self.cooldown_until_ts_by_sym.get(sym, 0)
+                bar_range_pct = (
+                    (last_bar.high - last_bar.low) / max(last_bar.close, Decimal("0.000001"))
+                    if last_bar.high >= last_bar.low
+                    else ZERO
+                )
+                is_blowoff_bar = bar_range_pct > (daily_vol_dec * Decimal("0.85"))
+                if sym not in self.positions and target_dir in ("LONG", "SHORT") and not in_cooldown and not is_blowoff_bar:
                     cur_eq = self._compute_mtm_equity_locked(latest_prices)
                     cur_dd = (
                         (self.peak_equity - cur_eq) / self.peak_equity
@@ -477,6 +529,9 @@ class Sleeve1PaperTrader:
             incl_fees = (self.total_fees_usd + open_fees_total).quantize(Q4, rounding=ROUND_HALF_UP)
             incl_slip = (self.total_slippage_usd + open_slip_total).quantize(Q4, rounding=ROUND_HALF_UP)
             incl_fund = (self.total_funding_usd + open_fund_total).quantize(Q4, rounding=ROUND_HALF_UP)
+            ledger_closed_cnt, ledger_dd_pct = self._compute_ledger_continuity_locked()
+            lifetime_closed = max(tot, ledger_closed_cnt)
+            lifetime_dd_pct = max(self.max_drawdown_pct, ledger_dd_pct).quantize(Q2, rounding=ROUND_HALF_UP)
             return {
                 "engine": "SLEEVE_1_DONCHIAN_VOL_PARITY_PAPER",
                 "mode": "PAPER_24_7_REALISTIC",
@@ -486,6 +541,8 @@ class Sleeve1PaperTrader:
                 "mtm_equity_usd": str(mtm_eq),
                 "net_return_pct": str(net_ret_pct),
                 "max_drawdown_pct": str(self.max_drawdown_pct),
+                "lifetime_closed_trades": lifetime_closed,
+                "lifetime_max_drawdown_pct": str(lifetime_dd_pct),
                 "total_closed_trades": tot,
                 "wins": self.wins,
                 "losses": self.losses,
@@ -524,6 +581,7 @@ class Sleeve1PaperTrader:
                 "positions": self.positions,
                 "closed_trades": self.closed_trades,
                 "last_bar_ts_by_sym": self.last_bar_ts_by_sym,
+                "cooldown_until_ts_by_sym": self.cooldown_until_ts_by_sym,
             }
             tmp = f"{self.state_path}.{os.getpid()}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -550,6 +608,7 @@ class Sleeve1PaperTrader:
             self.positions = dict(d.get("positions") or {})
             self.closed_trades = list(d.get("closed_trades") or [])
             self.last_bar_ts_by_sym = {k: int(v) for k, v in (d.get("last_bar_ts_by_sym") or {}).items()}
+            self.cooldown_until_ts_by_sym = {k: int(v) for k, v in (d.get("cooldown_until_ts_by_sym") or {}).items()}
             self.updated_at_utc = str(d.get("updated_at_utc") or "")
         except Exception as exc:
             logger.warning("Sleeve1PaperTrader load warning: %s", exc)

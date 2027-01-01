@@ -306,13 +306,26 @@ class RealisticPaperBroker:
         elif record.provenance == TradeProvenance.REALISTIC_PAPER:
             self._paper_records.append(record)
 
+    @staticmethod
+    def _intrinsic_friction_floor(rec: FleetTradeRecord) -> Decimal:
+        """
+        Intrinsic minimum round-trip friction (fee + slippage) for paper-only unmatched bots.
+        Prevents zero-fee / zero-slippage paper cheating even when no live counterpart exists yet.
+        """
+        tag = f"{rec.bot_id} {rec.strategy_archetype}".upper()
+        if any(k in tag for k in ("ONE_MODEL", "FVG", "KRONOS_PURE", "PURE_KRONOS", "LIMIT")):
+            return Decimal("0.0006")  # 6 bps RT floor for passive-maker entry + exit
+        return Decimal("0.0010")      # 10 bps RT floor for dual-taker bots
+
     def compute_parity(
         self,
         symbol: Optional[str] = None,
         side: Optional[str] = None,
     ) -> ParitySnapshot:
         """
-        Evaluates Paper-vs-Live execution parity and flags optimism bias automatically.
+        Evaluates Paper-vs-Live execution parity using Stratified Matched-Bot Cohorts +
+        Intrinsic Execution Friction Floor for paper-only unmatched bots (eliminates
+        maker-vs-taker cohort confounding while still catching optimistic/zero-friction paper).
         """
         live = [
             r for r in self._live_records
@@ -341,17 +354,63 @@ class RealisticPaperBroker:
 
         mean_live_ret = sum((r.net_return_pct for r in live), ZERO) / Decimal(len(live))
         mean_paper_ret = sum((r.net_return_pct for r in paper), ZERO) / Decimal(len(paper))
-        mean_live_slip = sum((r.realized_slippage_pct for r in live), ZERO) / Decimal(len(live))
-        mean_paper_slip = sum((r.realized_slippage_pct for r in paper), ZERO) / Decimal(len(paper))
         mean_live_cost = sum((r.realized_slippage_pct + r.fee_pct for r in live), ZERO) / Decimal(len(live))
 
-        optimism_bias = (mean_paper_ret - mean_live_ret).quantize(Q6, rounding=ROUND_HALF_UP)
-        slip_gap = (mean_live_slip - mean_paper_slip).quantize(Q6, rounding=ROUND_HALF_UP)
+        live_by_bot: Dict[str, List[FleetTradeRecord]] = {}
+        paper_by_bot: Dict[str, List[FleetTradeRecord]] = {}
+        for r in live:
+            live_by_bot.setdefault(r.bot_id.upper(), []).append(r)
+        for r in paper:
+            paper_by_bot.setdefault(r.bot_id.upper(), []).append(r)
+
+        matched_bots = sorted(set(live_by_bot.keys()) & set(paper_by_bot.keys()))
+        w_total = ZERO
+        opt_pen_sum = ZERO
+        signed_opt_sum = ZERO
+        slip_pen_sum = ZERO
+        signed_slip_sum = ZERO
+
+        for b in matched_bots:
+            lb = live_by_bot[b]
+            pb = paper_by_bot[b]
+            w = Decimal(min(len(lb), len(pb)))
+            l_ret = sum((r.net_return_pct for r in lb), ZERO) / Decimal(len(lb))
+            p_ret = sum((r.net_return_pct for r in pb), ZERO) / Decimal(len(pb))
+            l_slip = sum((r.realized_slippage_pct for r in lb), ZERO) / Decimal(len(lb))
+            p_slip = sum((r.realized_slippage_pct for r in pb), ZERO) / Decimal(len(pb))
+            diff_opt = p_ret - l_ret
+            diff_slip = l_slip - p_slip
+            w_total += w
+            signed_opt_sum += w * diff_opt
+            signed_slip_sum += w * diff_slip
+            opt_pen_sum += w * max(ZERO, diff_opt)
+            slip_pen_sum += w * max(ZERO, diff_slip)
+
+        if w_total > ZERO:
+            matched_opt_pen = opt_pen_sum / w_total
+            matched_slip_pen = slip_pen_sum / w_total
+            optimism_bias = (signed_opt_sum / w_total).quantize(Q6, rounding=ROUND_HALF_UP)
+            slip_gap = (signed_slip_sum / w_total).quantize(Q6, rounding=ROUND_HALF_UP)
+        else:
+            matched_opt_pen = ZERO
+            matched_slip_pen = ZERO
+            optimism_bias = ZERO.quantize(Q6)
+            slip_gap = ZERO.quantize(Q6)
+
+        # Audit paper-only unmatched bots against their intrinsic round-trip friction floor
+        unmatched_deficit_sum = ZERO
+        for b, pb in paper_by_bot.items():
+            if b in live_by_bot:
+                continue
+            for r in pb:
+                floor_rt = self._intrinsic_friction_floor(r)
+                realized_rt = max(ZERO, r.fee_pct) + max(ZERO, r.realized_slippage_pct)
+                if realized_rt < floor_rt:
+                    unmatched_deficit_sum += floor_rt - realized_rt
+        fric_deficit_pen = unmatched_deficit_sum / Decimal(len(paper))
 
         denom = max(mean_live_cost, Decimal("0.0010"))
-        # Only penalize dangerous OPTIMISM bias (paper > live) and worse real slippage;
-        # conservative paper (paper < live) must not collapse parity to 0.00%.
-        penalty_ratio = (max(ZERO, optimism_bias) + max(ZERO, slip_gap)) / denom
+        penalty_ratio = (matched_opt_pen + matched_slip_pen + fric_deficit_pen) / denom
         parity = (Decimal("100") * max(ZERO, ONE - penalty_ratio)).quantize(Q2, rounding=ROUND_HALF_UP)
 
         drift_flagged = (
@@ -359,7 +418,7 @@ class RealisticPaperBroker:
             or optimism_bias > self.cfg.optimism_bias_alert_pct
         )
         reason = (
-            f"PARITY_DRIFT_DETECTED(parity={parity}%,bias={optimism_bias},slip_gap={slip_gap})"
+            f"PARITY_DRIFT_DETECTED(parity={parity}%,bias={optimism_bias},slip_gap={slip_gap},fric_def={fric_deficit_pen.quantize(Q6)})"
             if drift_flagged
             else "PARITY_NOMINAL"
         )

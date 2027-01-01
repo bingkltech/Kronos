@@ -592,6 +592,8 @@ def run_reassessment(
             "sleeve1_max_dd_pct": s1_snap.get("max_drawdown_pct"),
             "sleeve1_open_count": s1_snap.get("open_positions_count"),
             "sleeve1_closed_count": s1_closed,
+            "sleeve1_lifetime_closed_count": s1_snap.get("lifetime_closed_trades", s1_closed),
+            "sleeve1_lifetime_max_dd_pct": s1_snap.get("lifetime_max_drawdown_pct", s1_snap.get("max_drawdown_pct")),
             "sleeve1_total_fees_incl_open_usd": s1_snap.get("total_fees_usd"),
             "sleeve1_total_slip_incl_open_usd": s1_snap.get("total_slippage_usd"),
             "sleeve1_total_fund_incl_open_usd": s1_snap.get("total_funding_usd"),
@@ -683,7 +685,7 @@ def _print_report(rep: Dict[str, Any]) -> None:
 
     print(f"=== /reassessment of Alphabrain ({rep['generated_at_utc'][:19]}Z) ===")
     print(f"[Pillar I  - Vitality]     {p1['grade']:<5} | Genome={p1['genome_champion']} (Calmar {p1['genome_champion_calmar']}) Canary={p1['genome_canary']} ({p1['genome_canary_weight']}) | 18D ML={ml['real_18d_count']}/{ml['min_real_samples']} AUC={ml['oos_roc_auc']} BSS={ml['brier_skill_score']}")
-    print(f"[Pillar II - Strategy]     {p2['grade']:<5} | Sleeve1 MTM=${p2['sleeve1_mtm_equity_usd']} ({p2['sleeve1_net_return_pct']}%, DD {p2['sleeve1_max_dd_pct']}%) | Open={p2['sleeve1_open_count']} Closed={p2['sleeve1_closed_count']} | N_eff={p2['effective_bets']['n_eff']} (corr={p2['effective_bets']['avg_pairwise_corr']}, beta={p2['net_directional_beta_pct']}%) | ClosestSL={p2['closest_sl']['symbol']} {p2['closest_sl']['distance_pct']}%")
+    print(f"[Pillar II - Strategy]     {p2['grade']:<5} | Sleeve1 MTM=${p2['sleeve1_mtm_equity_usd']} ({p2['sleeve1_net_return_pct']}%, DD {p2['sleeve1_max_dd_pct']}% / LifeDD {p2['sleeve1_lifetime_max_dd_pct']}%) | Open={p2['sleeve1_open_count']} Closed={p2['sleeve1_closed_count']} (Life {p2['sleeve1_lifetime_closed_count']}) | N_eff={p2['effective_bets']['n_eff']} (corr={p2['effective_bets']['avg_pairwise_corr']}, beta={p2['net_directional_beta_pct']}%) | ClosestSL={p2['closest_sl']['symbol']} {p2['closest_sl']['distance_pct']}%")
     print(f"[Pillar III- Governor]     {p3['grade']:<5} | Learned={p3['total_trades_learned']} ({p3['live_trades_learned']}L/{p3['paper_trades_learned']}P) | Macro={p3['macro_regime']} | Global L/S={p3['global_long_mult']}x/{p3['global_short_mult']}x | OpenDrift={p3['open_book_mean_multiplier_drift']}x")
     print(f"[Pillar IV - Proof]        {p4['grade']:<5} | TrackA={ta['trades']}/40 ({ta['distinct_bots']} bots) Raw=${ta['raw_net_pnl_usd']} Blind=${ta['blind_haircut_net_pnl_usd']} Alpha=${ta['alpha_net_pnl_usd']} SelDelta=${ta['selectivity_delta_vs_haircut_usd']} Corr={ta['multiplier_return_corr']}")
     print(f"                           TrackB={tb['trades']} Raw=${tb['raw_net_pnl_usd']} Blind=${tb['blind_haircut_net_pnl_usd']} Alpha=${tb['alpha_net_pnl_usd']} SelDelta=${tb['selectivity_delta_vs_haircut_usd']} PF={tb['raw_pf']}->{tb['alpha_pf']} | Parity={p4['parity']['parity_pct']}% (optBias={p4['parity']['optimism_bias_pct']})")

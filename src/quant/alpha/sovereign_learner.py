@@ -117,10 +117,20 @@ class _BayesianBucket:
         """
         Smooth, bounded Earn-Your-Capital multiplier in [0.00, 1.35] (or [0.25, 1.35] when
         allow_zero_veto=False so directional/hour buckets never lose regime-reversal exploration).
+        Enforces M2 Profit-First Hard Veto (severe bleed, chronic bleeder, or 90% UCB < 0).
         """
         ev_bps = self.shrunk_ev * 10000.0
-        if self.allow_zero_veto and self.total_n >= 25 and ev_bps <= -25.0:
-            return 0.0
+        if self.allow_zero_veto:
+            if self.total_n >= 18 and ev_bps <= -18.0:
+                return 0.0
+            if self.total_n >= 30 and ev_bps <= -8.0 and self.win_rate_pct < 38.0:
+                return 0.0
+            if self.total_n >= 22 and self.eff_n >= 12.0:
+                rm = self.raw_mean
+                var = max(1e-8, (self.sum_r2 / max(self.eff_n, 1e-6)) - (rm * rm))
+                se = math.sqrt(var / max(self.eff_n, 1e-6))
+                if (rm + 1.2816 * se) < 0.0:
+                    return 0.0
         if self.total_n >= 15 and ev_bps <= -12.0:
             return 0.25
         # Smooth sigmoid centered at 0 bps, scaled to [0.25, 1.35]

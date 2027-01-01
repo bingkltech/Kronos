@@ -595,13 +595,14 @@ class DynamicAlphaEvolver:
         self,
         state_path: str = "data/alpha_dynamic_genome.json",
         data_dir: str = "data",
-        min_evolve_interval_sec: float = 900.0,
+        min_evolve_interval_sec: float = 21600.0,
     ):
         self.state_path = state_path
         self.data_dir = data_dir
         self.min_evolve_interval_sec = min_evolve_interval_sec
         self._lock = threading.Lock()
         self._last_evolve_mono: float = 0.0
+        self.last_evolve_ts_ms: int = 0
 
         self.champion: AlphaStrategyGenome = default_baseline_genome()
         self.champion_metrics: Dict[str, Any] = {}
@@ -711,9 +712,14 @@ class DynamicAlphaEvolver:
             return {"ran": False, "reason": "PC_ONLY_ENFORCEMENT"}
 
         now_m = time.monotonic()
-        if not force and self._last_evolve_mono > 0.0 and (now_m - self._last_evolve_mono) < self.min_evolve_interval_sec:
-            return {"ran": False, "reason": "COOLDOWN", "active_champion": self.champion.genome_id}
+        now_wall_ms = int(time.time() * 1000)
+        if not force:
+            if self._last_evolve_mono > 0.0 and (now_m - self._last_evolve_mono) < self.min_evolve_interval_sec:
+                return {"ran": False, "reason": "COOLDOWN", "active_champion": self.champion.genome_id}
+            if self.last_evolve_ts_ms > 0 and (now_wall_ms - self.last_evolve_ts_ms) < int(self.min_evolve_interval_sec * 1000):
+                return {"ran": False, "reason": "COOLDOWN", "active_champion": self.champion.genome_id}
         self._last_evolve_mono = now_m
+        self.last_evolve_ts_ms = now_wall_ms
 
         series_map = self._build_series_map()
         if not series_map:
@@ -749,7 +755,10 @@ class DynamicAlphaEvolver:
                 seen_fp.add(fp)
                 tested += 1
                 ev = self._evaluate_purged_two_fold_oos(series_map, cand)
-                if ev["valid"] and ev["mean_calmar_dec"] >= (benchmark_calmar + Decimal("0.10")):
+                # M3 Deflated Multiple-Testing Calmar Hurdle
+                hurdle_f = min(0.35, max(0.10, 0.10 + 0.02 * math.log(1.0 + (self.generation_counter / 100.0))))
+                calmar_hurdle = Decimal(str(round(hurdle_f, 4))).quantize(Q4, rounding=ROUND_HALF_UP)
+                if ev["valid"] and ev["mean_calmar_dec"] >= (benchmark_calmar + calmar_hurdle):
                     if best_eval is None or ev["mean_calmar_dec"] > best_eval["mean_calmar_dec"]:
                         best_cand = cand
                         best_eval = ev
@@ -790,15 +799,21 @@ class DynamicAlphaEvolver:
             self._save_locked()
             return dict(self.last_arena_audit)
 
-    def update_canary_from_forward_trades(self, closed_trades: Sequence[Dict[str, Any]]) -> Optional[str]:
+    def update_canary_from_forward_trades(
+        self,
+        closed_trades: Sequence[Dict[str, Any]],
+        account_equity_usd: Decimal = Decimal("200.00"),
+    ) -> Optional[str]:
         """
         Gradually steps Canary allocation `0.25 -> 0.50 -> 1.00 (CROWNED)` on verified forward
-        paper wins, OR immediately rolls back & quarantines if forward PnL breaches -3.0%.
+        paper wins, OR immediately rolls back & quarantines if portfolio-equity forward PnL
+        breaches -3.00%.
         """
         with self._lock:
             if self.canary is None or self.canary_weight <= ZERO:
                 return None
             transition: Optional[str] = None
+            eq_denom = max(Decimal(str(account_equity_usd)), Decimal("50.00"))
             for ct in closed_trades:
                 tid = str(ct.get("trade_id") or "")
                 if not tid or tid in self.canary_seen_trade_ids:
@@ -816,9 +831,16 @@ class DynamicAlphaEvolver:
                 self.canary_seen_trade_ids.append(tid)
                 if len(self.canary_seen_trade_ids) > 500:
                     self.canary_seen_trade_ids = self.canary_seen_trade_ids[-500:]
-                ret_d = Decimal(str(ct.get("net_return_pct") or "0")) * Decimal("100")
+                if "net_pnl_usd" in ct and ct.get("net_pnl_usd") not in (None, ""):
+                    ret_d = (
+                        (Decimal(str(ct["net_pnl_usd"])) / eq_denom) * Decimal("100")
+                    ).quantize(Q2, rounding=ROUND_HALF_UP)
+                else:
+                    ret_d = (Decimal(str(ct.get("net_return_pct") or "0")) * Decimal("100")).quantize(
+                        Q2, rounding=ROUND_HALF_UP
+                    )
                 self.canary_forward_trades += 1
-                self.canary_forward_pnl_pct = (self.canary_forward_pnl_pct + ret_d).quantize(Q2)
+                self.canary_forward_pnl_pct = (self.canary_forward_pnl_pct + ret_d).quantize(Q2, rounding=ROUND_HALF_UP)
 
             # 1. Self-healing rollback check
             if self.canary_forward_pnl_pct <= Decimal("-3.00"):
@@ -983,6 +1005,7 @@ class DynamicAlphaEvolver:
             payload = {
                 "version": 1,
                 "updated_at_utc": self.updated_at_utc,
+                "last_evolve_ts_ms": self.last_evolve_ts_ms,
                 "generation_counter": self.generation_counter,
                 "champion": asdict(self.champion),
                 "champion_metrics": self.champion_metrics,
@@ -1023,6 +1046,7 @@ class DynamicAlphaEvolver:
             self.canary_seen_trade_ids = list(d.get("canary_seen_trade_ids") or [])
             self.quarantined_hashes = set(d.get("quarantined_hashes") or [])
             self.generation_counter = max(1, int(d.get("generation_counter", 1)))
+            self.last_evolve_ts_ms = int(d.get("last_evolve_ts_ms", 0))
             self.last_arena_audit = dict(d.get("last_arena_audit") or {})
             self.rewrite_history = list(d.get("rewrite_history") or [])
             self.updated_at_utc = str(d.get("updated_at_utc") or "")

@@ -1332,7 +1332,10 @@ class AlphaAutonomousLoop:
             self.last_sleeve1_signals = out
             if step_paper and ds:
                 self.sleeve1_paper.step(ds, signals_by_sym=out)
-                self.evolver.update_canary_from_forward_trades(self.sleeve1_paper.closed_trades)
+                self.evolver.update_canary_from_forward_trades(
+                    self.sleeve1_paper.closed_trades,
+                    account_equity_usd=self.sleeve1_paper.initial_equity,
+                )
         except Exception as exc:
             logger.debug("Sleeve 1 snapshot notice: %s", exc)
         return out

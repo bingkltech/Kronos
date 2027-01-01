@@ -4186,3 +4186,94 @@ code {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+
+/* =====================================================================
+ * GLOBAL RESPONSIVE FIT & ZERO-OVERLAP LAYOUT (Whole Kronos App)
+ * ===================================================================== */
+html, body {
+    max-width: 100%;
+    overflow-x: clip;
+}
+
+.app-view {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: clip;
+}
+
+.app-topbar {
+    height: auto !important;
+    min-height: var(--topbar-height);
+    flex-wrap: wrap;
+    padding: 6px 14px;
+    row-gap: 6px;
+    column-gap: 12px;
+    box-sizing: border-box;
+    max-width: 100%;
+}
+
+.topbar-left {
+    flex-wrap: wrap;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.topbar-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: 0 1 auto;
+    max-width: 100%;
+}
+
+.nav-tabs {
+    flex-wrap: wrap;
+    gap: 4px;
+    max-width: 100%;
+}
+
+.nav-tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.nav-dropdown-menu {
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+.nav-dropdown-wide {
+    min-width: min(460px, calc(100vw - 24px));
+}
+
+@media (max-width: 1380px) {
+    .app-topbar {
+        padding: 5px 10px;
+        column-gap: 8px;
+    }
+    .brand {
+        padding-right: 10px;
+        gap: 7px;
+    }
+    .brand-sub {
+        display: none;
+    }
+    .nav-tab {
+        padding: 5px 9px;
+        font-size: 11.5px;
+    }
+}
+
+@media (max-width: 720px) {
+    .nav-dropdown.open > .nav-dropdown-wide {
+        grid-template-columns: 1fr;
+    }
+    .nav-dropdown-wide {
+        min-width: min(280px, calc(100vw - 24px));
+    }
+}
