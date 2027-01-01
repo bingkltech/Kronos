@@ -622,6 +622,8 @@ html[data-density="ultra"] .panel {
     right: 0;
     bottom: 0;
     width: min(470px, 95vw);
+    min-width: 340px;
+    max-width: 92vw;
     background: #0b111c;
     border-left: 1px solid rgba(56, 189, 248, 0.35);
     box-shadow: -16px 0 48px rgba(0, 0, 0, 0.68);
@@ -634,6 +636,41 @@ html[data-density="ultra"] .panel {
 
 .kronos-inspect-drawer.is-open {
     transform: translateX(0);
+}
+
+.kronos-inspect-drawer.is-resizing {
+    transition: none;
+}
+
+.kronos-drawer-resizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -5px;
+    width: 10px;
+    cursor: col-resize;
+    z-index: 10;
+    touch-action: none;
+}
+
+.kronos-drawer-resizer::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 4px;
+    width: 2px;
+    height: 44px;
+    transform: translateY(-50%);
+    background: rgba(56, 189, 248, 0.45);
+    border-radius: 2px;
+    transition: height 0.15s ease, background-color 0.15s ease;
+}
+
+.kronos-drawer-resizer:hover::after,
+.kronos-inspect-drawer.is-resizing .kronos-drawer-resizer::after {
+    height: 84px;
+    background: var(--accent-cyan);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
 }
 
 .kronos-drawer-hdr {

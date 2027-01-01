@@ -113,6 +113,8 @@ function switchAppView(viewName) {
         setTimeout(() => {
             if (typeof window.resizeTwinArbitrageCharts === 'function') window.resizeTwinArbitrageCharts();
         }, 80);
+    } else if (viewName === 'fleet-matrix') {
+        if (typeof window.loadFleetMatrix === 'function') window.loadFleetMatrix();
     }
 }
 

@@ -32,6 +32,9 @@
     { id: 'int-darwin-slots-tbody', title: 'Darwin 50 -> 12 Arena Slots', placeholder: 'Filter symbol, stage, cell, bot...' },
     { id: 'int-alpha-gens-tbody', title: 'ALPHA Arena Generations', placeholder: 'Filter generation, status, parent...' },
     { id: 'scalper-forensics-tbody', title: 'Lightning Scalper Forensics', placeholder: 'Filter symbol, side, root cause...' },
+    { id: 'fleet-allocation-tbody', title: '8-Bot Fleet Allocation & Risk Matrix', placeholder: 'Filter bot, slot, mode, risk...' },
+    { id: 'fleet-symbol-matrix-tbody', title: 'Symbol Contention & Ownership Matrix', placeholder: 'Filter symbol, owner, quarantine...' },
+    { id: 'fleet-forensics-tbody', title: 'Fleet Micro-Friction & Scalp Forensics', placeholder: 'Filter symbol, side, root cause...' },
   ];
 
   const registry = new Map();

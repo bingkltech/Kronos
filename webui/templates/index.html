@@ -26,6 +26,7 @@
     <link rel="stylesheet" href="/static/css/intelligence_hub.css">
     <link rel="stylesheet" href="/static/css/model_lab.css">
     <link rel="stylesheet" href="/static/css/twin_arbitrage_lab.css">
+    <link rel="stylesheet" href="/static/css/fleet_matrix.css">
 </head>
 <body>
 
@@ -77,6 +78,9 @@
                 </button>
                 <button type="button" class="nav-tab" id="tab-swarm" onclick="switchAppView('swarm')">
                     <span class="nav-dot nav-dot-gold"></span> Swarm Deck
+                </button>
+                <button type="button" class="nav-tab" id="tab-fleet-matrix" onclick="switchAppView('fleet-matrix')" title="8-Bot Fleet Risk Matrix, Cross-Bot Attribution &amp; BOT-07 HVN-ABS Orderflow Cockpit">
+                    <span class="nav-dot nav-dot-orange"></span> Fleet &amp; HVN-ABS
                 </button>
                 <button type="button" class="nav-tab" id="tab-bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base: Unified Fleet Config Matrix, Live Quota &amp; Backtest Runner">
                     <span class="nav-dot nav-dot-cyan"></span> Bot Config Base
@@ -169,6 +173,7 @@
 
             <div class="kronos-rail-collapsed-icons">
                 <button type="button" class="kronos-rail-icon-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')" title="Macro Dashboard">🌐</button>
+                <button type="button" class="kronos-rail-icon-btn" data-rail-view="fleet-matrix" onclick="switchAppView('fleet-matrix')" title="8-Bot Fleet Matrix &amp; BOT-07 HVN-ABS">🧱</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base">⚙️</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="intelligence" onclick="switchAppView('intelligence')" title="Darwin &amp; ALPHA Intelligence Core">🧠</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="model-lab" onclick="switchAppView('model-lab')" title="Model &amp; Predict Lab">🧪</button>
@@ -237,6 +242,7 @@
                     </div>
                     <div class="rail-jump-list">
                         <button type="button" class="rail-jump-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')"><span>🌐 Macro &amp; Ledger</span><span class="rail-jump-slot">MAIN</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="fleet-matrix" onclick="switchAppView('fleet-matrix')"><span>🧱 Fleet &amp; HVN-ABS</span><span class="rail-jump-slot">BOT-07</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')"><span>⚙️ Bot Config Base</span><span class="rail-jump-slot">ALL</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="intelligence" onclick="switchAppView('intelligence')"><span>🧠 Darwin &amp; ALPHA</span><span class="rail-jump-slot">CORE</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="model-lab" onclick="switchAppView('model-lab')"><span>🧪 Model &amp; Predict</span><span class="rail-jump-slot">LAB</span></button>
@@ -4940,12 +4946,223 @@
         </div>
     </div>
 
+    <!-- ======================================================================= -->
+    <!-- VIEW 14: 8-BOT FLEET RISK MATRIX & BOT-07 (HVN-ABS) ORDERFLOW COCKPIT   -->
+    <!-- ======================================================================= -->
+    <div id="view-fleet-matrix" class="app-view" style="display: none;">
+        <div class="fm-root view-stack" data-drag-group="fleet-matrix-panels">
+            <div class="fm-cmd-bar" data-drag-item="fm-cmd-bar">
+                <div class="fm-cmd-left">
+                    <span class="fm-hero-badge">🧱 8-BOT FLEET MATRIX &amp; BOT-07 HVN-ABS</span>
+                    <span class="twin-chip">Cross-Bot Allocation · D3 PnL Attribution · DOM Wall Readiness</span>
+                </div>
+                <div class="fm-cmd-right">
+                    <select id="fm-mode-filter" class="field-select field-select-sm" onchange="onFleetMatrixModeChange()" aria-label="Filter ledger mode">
+                        <option value="ALL" selected>ALL (LIVE + PAPER)</option>
+                        <option value="LIVE">LIVE Only</option>
+                        <option value="PAPER">PAPER Only</option>
+                    </select>
+                    <button type="button" class="btn-primary btn-sm" onclick="loadFleetMatrix()">Refresh Fleet Matrix</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot-settings')">Bot Config Base</button>
+                </div>
+            </div>
+
+            <!-- 5-Card Fleet KPI Strip -->
+            <div class="fm-kpi-strip" data-drag-item="fm-kpis">
+                <div class="fm-kpi-card">
+                    <span class="fm-kpi-lbl">Consolidated Trades</span>
+                    <span class="fm-kpi-val" id="fm-kpi-total-trades">--</span>
+                    <span class="fm-kpi-sub" id="fm-kpi-trades-sub">0 LIVE · 0 PAPER</span>
+                </div>
+                <div class="fm-kpi-card">
+                    <span class="fm-kpi-lbl">Fleet Net PnL</span>
+                    <span class="fm-kpi-val text-cyan" id="fm-kpi-net-pnl">$--</span>
+                    <span class="fm-kpi-sub">Unified Trade Ledger</span>
+                </div>
+                <div class="fm-kpi-card">
+                    <span class="fm-kpi-lbl">Fleet Win Rate</span>
+                    <span class="fm-kpi-val text-pos" id="fm-kpi-win-rate">--%</span>
+                    <span class="fm-kpi-sub">Across Active Bots</span>
+                </div>
+                <div class="fm-kpi-card">
+                    <span class="fm-kpi-lbl">Fleet Profit Factor</span>
+                    <span class="fm-kpi-val text-amber" id="fm-kpi-pf">--x</span>
+                    <span class="fm-kpi-sub">Gross Win / Gross Loss</span>
+                </div>
+                <div class="fm-kpi-card">
+                    <span class="fm-kpi-lbl">Recycler Quarantine</span>
+                    <span class="fm-kpi-val text-neg" id="fm-kpi-quar">--</span>
+                    <span class="fm-kpi-sub" id="fm-kpi-autopsies">0 autopsies logged</span>
+                </div>
+            </div>
+
+            <!-- Resizable Split Pane: Left = BOT-07 HVN-ABS Orderflow Cockpit | Right = D3 Cross-Bot Attribution -->
+            <div class="split-grid-60-40" data-split-pane="fleet-top-split" data-split-default="44" data-drag-item="fm-top-split">
+                <!-- BOT-07 HVN-ABS Cockpit -->
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">BOT-07 · HVN-ABS Order Flow &amp; DOM Wall Cockpit</span>
+                                <span class="panel-subtitle">Live /api/hvn-absorption/status readiness gauges &amp; paper broker</span>
+                            </div>
+                        </div>
+                        <div class="panel-header-actions">
+                            <span id="fm-hvn-state-chip" class="fm-status-chip">STANDBY</span>
+                            <span id="fm-hvn-gate-chip" class="fm-status-chip warn">GATE: STANDBY</span>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible">
+                        <div class="hvn-gauge-stack">
+                            <div class="hvn-gauge-row">
+                                <div class="hvn-gauge-hdr"><span>HVN Proximity Score</span><strong id="fm-hvn-prox-val">0%</strong></div>
+                                <div class="hvn-gauge-track"><div id="fm-hvn-prox-bar" class="hvn-gauge-fill" style="width:0%;background:#22d3ee;"></div></div>
+                            </div>
+                            <div class="hvn-gauge-row">
+                                <div class="hvn-gauge-hdr"><span>DOM Wall Liquidity Score</span><strong id="fm-hvn-dom-val">0%</strong></div>
+                                <div class="hvn-gauge-track"><div id="fm-hvn-dom-bar" class="hvn-gauge-fill" style="width:0%;background:#fb923c;"></div></div>
+                            </div>
+                            <div class="hvn-gauge-row">
+                                <div class="hvn-gauge-hdr"><span>Footprint Absorption Score</span><strong id="fm-hvn-foot-val">0%</strong></div>
+                                <div class="hvn-gauge-track"><div id="fm-hvn-foot-bar" class="hvn-gauge-fill" style="width:0%;background:#34d399;"></div></div>
+                            </div>
+                        </div>
+                        <div class="hvn-kv-grid" style="margin-top:12px;">
+                            <div class="hvn-kv-box"><span>Target Symbol</span><strong id="fm-hvn-symbol">BTCUSDT</strong></div>
+                            <div class="hvn-kv-box"><span>Preset / Z-Score</span><strong><span id="fm-hvn-preset">BALANCED</span> · <span id="fm-hvn-zscore">1.5</span></strong></div>
+                            <div class="hvn-kv-box"><span>Min R:R / Risk</span><strong><span id="fm-hvn-rr">1.5:1</span> · <span id="fm-hvn-risk">0.01</span></strong></div>
+                            <div class="hvn-kv-box"><span>Active DOM Wall</span><strong id="fm-hvn-dom-wall">Monitoring</strong></div>
+                            <div class="hvn-kv-box"><span>Paper Trades / PnL</span><strong><span id="fm-hvn-broker-trades">0</span> · <span id="fm-hvn-broker-pnl">$0.00</span></strong></div>
+                            <div class="hvn-kv-box"><span>Paper WR / PF</span><strong id="fm-hvn-broker-wr">0.0% / 0.00x</strong></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- D3 Cross-Bot PnL Attribution -->
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Cross-Bot Net PnL Attribution (D3)</span>
+                                <span class="panel-subtitle">Click any bot bar to open its schema in Bot Config Base</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible">
+                        <div id="fm-d3-attribution" class="fm-d3-shell"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 8-Bot Fleet Allocation & Risk Matrix -->
+            <div class="panel" data-collapsible="true" data-drag-item="fm-allocation-panel">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <div class="panel-title-group">
+                            <span class="panel-title">8-Bot Fleet Allocation, Slot Capacity &amp; Risk Matrix</span>
+                            <span class="panel-subtitle">Live status, slot caps, risk budgets, consolidated PnL &amp; cooldown gates across BOT-01..BOT-08</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="panel-body-collapsible">
+                    <div class="table-scroll-wrap" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Slot &amp; Bot</th>
+                                    <th>Archetype</th>
+                                    <th>Mode</th>
+                                    <th>Status</th>
+                                    <th>Slots (Open/Cap)</th>
+                                    <th>Risk Budget</th>
+                                    <th>Equity / Ledger</th>
+                                    <th>Consolidated PnL</th>
+                                    <th>Win Rate</th>
+                                    <th>Cooldown / Gate</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="fleet-allocation-tbody">
+                                <tr><td colspan="11" class="empty-cell">Loading 8-bot fleet matrix...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Symbol Ownership & Contention Matrix + Scalper Forensics -->
+            <div class="split-grid-2" data-split-pane="fleet-bottom-split" data-split-default="50" data-drag-item="fm-bottom-split">
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Symbol Ownership &amp; Contention Matrix</span>
+                                <span class="panel-subtitle">Live position owners, active scanners &amp; quarantined pairs</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Symbol</th>
+                                        <th>Contention</th>
+                                        <th>Position Owner(s)</th>
+                                        <th>Active Scanners</th>
+                                        <th>Quarantine</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="fleet-symbol-matrix-tbody">
+                                    <tr><td colspan="6" class="empty-cell">Loading symbol matrix...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Micro-Friction &amp; Scalp Forensics (/api/scalper/forensics)</span>
+                                <span class="panel-subtitle">Root-cause breakdown of fee drag vs clean capture</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Time (UTC)</th>
+                                        <th>Symbol</th>
+                                        <th>Side</th>
+                                        <th>Entry &rarr; Exit</th>
+                                        <th>Fee</th>
+                                        <th>Net PnL</th>
+                                        <th>Root Cause</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="fleet-forensics-tbody">
+                                    <tr><td colspan="7" class="empty-cell">Loading scalper forensics...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
         </main>
     </div>
 
     <!-- SLIDE-OVER QUICK-INSPECT DRAWER -->
     <div id="kronos-drawer-backdrop" class="kronos-drawer-backdrop" onclick="closeKronosInspector()"></div>
     <aside id="kronos-inspect-drawer" class="kronos-inspect-drawer" role="dialog" aria-modal="false" aria-labelledby="kronos-drawer-title">
+        <div id="kronos-drawer-resizer" class="kronos-drawer-resizer" title="Drag left/right to resize Inspector · Double-click to reset"></div>
         <div class="kronos-drawer-hdr">
             <div class="kronos-drawer-title-wrap">
                 <span class="kronos-drawer-eyebrow" id="kronos-drawer-eyebrow">TELEMETRY INSPECTOR</span>
@@ -4992,5 +5209,6 @@
     <script src="/static/js/intelligence_hub.js"></script>
     <script src="/static/js/model_lab.js"></script>
     <script src="/static/js/twin_arbitrage_lab.js"></script>
+    <script src="/static/js/fleet_matrix.js"></script>
 </body>
 </html>

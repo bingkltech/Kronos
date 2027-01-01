@@ -771,6 +771,7 @@
     function getCommandCatalog() {
         return [
             { title: 'Macro Dashboard', sub: 'VIEW · Overview, Live Ledger & VWAP Radar', run: () => window.switchAppView && window.switchAppView('dashboard') },
+            { title: '8-Bot Fleet Matrix & BOT-07 HVN-ABS', sub: 'FLEET · Cross-Bot Risk, D3 Attribution, Symbol Contention & DOM Wall', run: () => window.switchAppView && window.switchAppView('fleet-matrix') },
             { title: 'Universal Bot Settings Base', sub: 'CONFIG · Unified Fleet Settings, Quota Reset & Backtests', run: () => window.switchAppView && window.switchAppView('bot-settings') },
             { title: 'Darwin & ALPHA Intelligence Core', sub: 'INTEL · 50->12 Natural Selection, ELO Arena & Reality Gap', run: () => window.switchAppView && window.switchAppView('intelligence') },
             { title: 'Model & Predict Lab + Manual Ticket', sub: 'LAB · Neural Model Loader, Binance/CSV Predict & Ledger Report', run: () => window.switchAppView && window.switchAppView('model-lab') },
@@ -896,7 +897,74 @@
                 window.closeCommandPalette();
                 window.closeKronosInspector();
                 document.querySelectorAll('.qte-col-popover.is-open').forEach((p) => p.classList.remove('is-open'));
+                return;
             }
+            const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+            const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
+            if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/') {
+                const visibleSearch = Array.from(document.querySelectorAll('.qte-search-input')).find((inp) => inp.offsetParent !== null);
+                if (visibleSearch) {
+                    e.preventDefault();
+                    visibleSearch.focus();
+                    visibleSearch.select();
+                }
+            }
+        });
+    }
+
+    function initInspectorResizer() {
+        const drawer = document.getElementById('kronos-inspect-drawer');
+        const resizer = document.getElementById('kronos-drawer-resizer');
+        if (!drawer || !resizer) return;
+
+        const saved = loadSavedLayout();
+        if (typeof saved.drawerWidth === 'number' && saved.drawerWidth >= 340 && saved.drawerWidth <= 860) {
+            drawer.style.width = `${saved.drawerWidth}px`;
+        }
+
+        let resizing = false;
+        let currentW = saved.drawerWidth || 470;
+
+        const startResize = (e) => {
+            if (e.button !== undefined && e.button !== 0) return;
+            resizing = true;
+            drawer.classList.add('is-resizing');
+            document.body.classList.add('is-panning');
+            e.preventDefault();
+        };
+
+        const moveResize = (clientX) => {
+            if (!resizing) return;
+            const maxW = Math.min(860, window.innerWidth - 36);
+            const w = Math.max(340, Math.min(maxW, Math.round(window.innerWidth - clientX)));
+            currentW = w;
+            drawer.style.width = `${w}px`;
+        };
+
+        const stopResize = () => {
+            if (!resizing) return;
+            resizing = false;
+            drawer.classList.remove('is-resizing');
+            document.body.classList.remove('is-panning');
+            updateSavedLayout((st) => { st.drawerWidth = currentW; });
+        };
+
+        resizer.addEventListener('mousedown', startResize);
+        resizer.addEventListener('touchstart', (e) => {
+            if (e.touches && e.touches[0]) startResize(e);
+        }, { passive: false });
+        window.addEventListener('mousemove', (e) => moveResize(e.clientX));
+        window.addEventListener('touchmove', (e) => {
+            if (resizing && e.touches && e.touches[0]) moveResize(e.touches[0].clientX);
+        }, { passive: true });
+        window.addEventListener('mouseup', stopResize);
+        window.addEventListener('touchend', stopResize);
+
+        resizer.addEventListener('dblclick', () => {
+            currentW = 470;
+            drawer.style.width = '';
+            updateSavedLayout((st) => { delete st.drawerWidth; });
+            showKronosToast('Inspector drawer width reset to default.', 'info', 1800);
         });
     }
 
@@ -938,10 +1006,12 @@
             applySplitRatio(container, def, false);
         });
 
-        // Reset rail, rail width & density
+        // Reset rail, rail width, inspector width & density
         const rail = document.getElementById('kronos-command-rail');
         if (rail) rail.classList.remove('is-collapsed');
         document.documentElement.style.removeProperty('--kronos-rail-width');
+        const drawer = document.getElementById('kronos-inspect-drawer');
+        if (drawer) drawer.style.width = '';
         applyDensityMode('institutional');
 
         // Reset Tiger splitter proportions
@@ -970,6 +1040,7 @@
         initCollapsiblePanels();
         initPannableSurfaces();
         initTigerSplitter();
+        initInspectorResizer();
         initCommandPaletteAndShortcuts();
     }
 
