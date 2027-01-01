@@ -762,6 +762,7 @@ document.addEventListener('keydown', (e) => {
 
   if (e.key === '?') { e.preventDefault(); openAlphaCommandPalette(); }
   else if (e.key.toLowerCase() === 't') { e.preventDefault(); document.getElementById('btn-train')?.click(); }
+  else if (e.key.toLowerCase() === 'e') { e.preventDefault(); document.getElementById('btn-evolve')?.click(); }
   else if (e.key.toLowerCase() === 'p') { e.preventDefault(); document.getElementById('btn-pause')?.click(); }
   else if (e.key.toLowerCase() === 'd') { e.preventDefault(); document.getElementById('alpha-density-btn')?.click(); }
   else if (['1', '2', '3', '4', '5', '6'].includes(e.key)) {
@@ -803,6 +804,7 @@ document.getElementById('ask-form').addEventListener('submit', async (e) => {
 });
 
 document.getElementById('btn-train').addEventListener('click', () => postControl('/api/alpha/control/train', {}));
+document.getElementById('btn-evolve')?.addEventListener('click', () => postControl('/api/alpha/control/evolve', { n_candidates: 12 }));
 document.getElementById('btn-pause').addEventListener('click', () => postControl('/api/alpha/control/pause', {}));
 document.getElementById('btn-quarantine').addEventListener('click', () => postControl('/api/alpha/control/quarantine', {}));
 document.getElementById('btn-rollback').addEventListener('click', () => postControl('/api/alpha/control/rollback', {}));

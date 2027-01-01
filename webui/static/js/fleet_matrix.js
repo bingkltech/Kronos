@@ -505,6 +505,83 @@
         }).join('');
     }
 
+    function formatDaemonUptime(sec) {
+        const s = Math.max(0, Math.floor(Number(sec || 0)));
+        if (s < 60) return `${s}s`;
+        const m = Math.floor(s / 60);
+        if (m < 60) return `${m}m ${s % 60}s`;
+        const h = Math.floor(m / 60);
+        return `${h}h ${m % 60}m`;
+    }
+
+    function renderFleetSupervisorTable(fleetStatus) {
+        const tbody = document.getElementById('fleet-supervisor-tbody');
+        const chip = document.getElementById('fm-supervisor-chip');
+        if (!tbody) return;
+
+        if (!fleetStatus || fleetStatus.ok !== true) {
+            if (chip) {
+                chip.textContent = 'DAEMON STANDBY (503)';
+                chip.className = 'fm-status-chip warn';
+            }
+            const errMsg = (fleetStatus && fleetStatus.error) || 'PaperFleetManager not initialized in standalone WebUI mode.';
+            tbody.innerHTML = `<tr><td colspan="9" class="empty-cell">${esc(errMsg)}</td></tr>`;
+            return;
+        }
+
+        const bots = Array.isArray(fleetStatus.bots) ? fleetStatus.bots : [];
+        if (chip) {
+            chip.textContent = `${fleetStatus.running_count ?? 0}/${fleetStatus.total_managed_bots ?? bots.length} RUNNING · ${fleetStatus.paused_count ?? 0} PAUSED`;
+            chip.className = `fm-status-chip ${(fleetStatus.running_count || 0) > 0 ? 'on' : 'warn'}`;
+        }
+
+        if (!bots.length) {
+            tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">PaperFleetManager active with 0 managed daemons.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = bots.map((b) => {
+            const stateCls = b.running ? 'on' : (b.paused ? 'warn' : 'danger');
+            const stateTxt = b.running ? 'RUNNING' : (b.paused ? 'PAUSED' : 'STOPPED');
+            const ctrlBtn = b.paused
+                ? `<button type="button" class="btn-success btn-sm" onclick="window.fleetDaemonAction('${esc(b.bot_id)}','resume')">Resume</button>`
+                : `<button type="button" class="btn-secondary btn-sm" onclick="window.fleetDaemonAction('${esc(b.bot_id)}','pause')">Pause</button>`;
+            return `
+                <tr>
+                    <td><strong class="text-cyan" style="font-family:var(--font-mono);">${esc(b.bot_id)}</strong></td>
+                    <td>${esc(b.display_name || b.bot_id)}</td>
+                    <td><span class="fm-status-chip ${stateCls}">${stateTxt}</span></td>
+                    <td style="font-family:var(--font-mono);">${esc(b.pid ?? '--')}</td>
+                    <td style="font-family:var(--font-mono);">${esc(b.running ? formatDaemonUptime(b.uptime_sec) : '--')}</td>
+                    <td style="font-family:var(--font-mono);">${esc(b.restarts ?? 0)}</td>
+                    <td style="font-family:var(--font-mono);">${esc(b.last_exit_code ?? '--')}</td>
+                    <td style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);">${esc(b.log_file || '--')}</td>
+                    <td style="display:flex;gap:5px;flex-wrap:wrap;">
+                        ${ctrlBtn}
+                        <button type="button" class="btn-primary btn-sm" onclick="window.fleetDaemonAction('${esc(b.bot_id)}','restart')">Restart</button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    async function fleetDaemonAction(botId, action) {
+        try {
+            const res = await fetch(`/api/fleet/bots/${encodeURIComponent(botId)}/${encodeURIComponent(action)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.ok === false) {
+                throw new Error(data.error || `HTTP ${res.status}`);
+            }
+            notify(`Fleet daemon ${botId}: ${action} applied.`, 'success');
+            await loadFleetMatrix();
+        } catch (err) {
+            notify(`Fleet daemon ${botId} ${action} failed: ${err.message}`, 'error');
+        }
+    }
+
     async function loadFleetMatrix() {
         if (fmState.loading) return;
         fmState.loading = true;
@@ -514,7 +591,7 @@
 
             const [
                 consolidated, hvn, forensics, recycler, paper, live,
-                lightning, lightningRadar, tiger, tigerRadar, neon, bot5, bot6, kronos, scalper,
+                lightning, lightningRadar, tiger, tigerRadar, neon, bot5, bot6, kronos, scalper, fleetStatus,
             ] = await Promise.all([
                 fetchJsonSafe(`/api/trades/consolidated?mode=${encodeURIComponent(fmState.modeFilter)}&limit=150`),
                 fetchJsonSafe('/api/hvn-absorption/status'),
@@ -531,11 +608,12 @@
                 fetchJsonSafe('/api/bot6/state'),
                 fetchJsonSafe('/api/kronos-bot/state'),
                 fetchJsonSafe('/api/scalper/status'),
+                fetch('/api/fleet/status', { cache: 'no-store' }).then((r) => r.json().catch(() => ({ ok: false }))).catch(() => ({ ok: false })),
             ]);
 
             const payload = {
                 consolidated, hvn, forensics, recycler, paper, live,
-                lightning, lightningRadar, tiger, tigerRadar, neon, bot5, bot6, kronos, scalper,
+                lightning, lightningRadar, tiger, tigerRadar, neon, bot5, bot6, kronos, scalper, fleetStatus,
             };
             fmState.lastPayload = payload;
 
@@ -552,6 +630,7 @@
             setText('fm-kpi-quar', strVal(recycler?.quarantined_count, '0'));
             setText('fm-kpi-autopsies', `${strVal(recycler?.total_autopsies_logged, '0')} autopsies logged`);
 
+            renderFleetSupervisorTable(fleetStatus);
             renderHvnAbsorptionPanel(hvn);
             renderAttributionChart(sum.available_bots || []);
             renderFleetAllocationTable(payload);
@@ -562,6 +641,7 @@
         }
     }
 
+    global.fleetDaemonAction = fleetDaemonAction;
     global.loadFleetMatrix = loadFleetMatrix;
     global.onFleetMatrixModeChange = () => loadFleetMatrix();
 

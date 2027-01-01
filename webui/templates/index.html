@@ -5173,6 +5173,44 @@
                 </div>
             </div>
 
+            <!-- Paper Fleet 24/7 Daemon Supervisor (/api/fleet/*) -->
+            <div class="panel" data-collapsible="true" data-drag-item="fm-fleet-supervisor">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <div class="panel-title-group">
+                            <span class="panel-title">Paper Fleet 24/7 Subprocess Supervisor (<code>/api/fleet/*</code>)</span>
+                            <span class="panel-subtitle">Live daemon PID, uptime, restarts, and instant Pause / Resume / Restart controls</span>
+                        </div>
+                    </div>
+                    <div class="panel-header-actions">
+                        <span id="fm-supervisor-chip" class="fm-status-chip warn">CHECKING FLEET...</span>
+                        <button type="button" class="btn-secondary btn-sm" onclick="loadFleetMatrix()">Sync Daemons</button>
+                    </div>
+                </div>
+                <div class="panel-body-collapsible">
+                    <div class="table-scroll-wrap" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Bot Daemon</th>
+                                    <th>Display Name</th>
+                                    <th>State</th>
+                                    <th>PID</th>
+                                    <th>Uptime</th>
+                                    <th>Restarts</th>
+                                    <th>Last Exit</th>
+                                    <th>Log Path</th>
+                                    <th>Controls</th>
+                                </tr>
+                            </thead>
+                            <tbody id="fleet-supervisor-tbody">
+                                <tr><td colspan="9" class="empty-cell">Syncing /api/fleet/status...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
             <!-- 8-Bot Fleet Allocation & Risk Matrix -->
             <div class="panel" data-collapsible="true" data-drag-item="fm-allocation-panel">
                 <div class="panel-header">
@@ -5436,6 +5474,82 @@
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- APHA Hybrid Knowledge State & Unified SQLite Trade Ledger (/api/apha/knowledge-state & /api/unified-ledger/trades) -->
+            <div class="panel" data-collapsible="true" data-drag-item="lf-apha-unified">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <div class="panel-title-group">
+                            <span class="panel-title">APHA Hybrid Knowledge State &amp; Unified SQLite Ledger (<code>/api/apha/*</code> · <code>/api/unified-ledger/trades</code>)</span>
+                            <span class="panel-subtitle">kronos_fm policy multipliers, vetoed regimes, Ollama clusters &amp; exact-string SQLite trade rows (Click row to Quick-Inspect)</span>
+                        </div>
+                    </div>
+                    <div class="panel-header-actions">
+                        <span id="lf-apha-badge" class="badge-regime badge-info">0 Policies · 0 Rows</span>
+                    </div>
+                </div>
+                <div class="panel-body-collapsible">
+                    <div class="lf-apha-strip">
+                        <div class="lf-apha-box">
+                            <span class="lf-calib-lbl">kronos_fm Policy Multipliers</span>
+                            <div id="lf-apha-policies" class="lf-chip-strip"></div>
+                        </div>
+                        <div class="lf-apha-box">
+                            <span class="lf-calib-lbl">Vetoed Regimes</span>
+                            <div id="lf-apha-vetoed" class="lf-chip-strip"></div>
+                        </div>
+                        <div class="lf-apha-box">
+                            <span class="lf-calib-lbl">Recent Ollama Clusters (Click to Filter Ledger)</span>
+                            <div id="lf-apha-clusters" class="lf-chip-strip"></div>
+                        </div>
+                    </div>
+
+                    <div class="lf-ul-filters">
+                        <input type="text" id="lf-ul-bot" class="field-input field-input-sm" placeholder="bot_id (e.g. NEON_5, kronos_fm)" aria-label="Filter SQLite ledger by bot_id">
+                        <select id="lf-ul-mode" class="field-select field-select-sm" aria-label="Filter SQLite ledger by mode">
+                            <option value="">Mode: ALL</option>
+                            <option value="PAPER">PAPER</option>
+                            <option value="LIVE">LIVE</option>
+                        </select>
+                        <select id="lf-ul-outcome" class="field-select field-select-sm" aria-label="Filter SQLite ledger by outcome">
+                            <option value="">Outcome: ALL</option>
+                            <option value="WIN">WIN</option>
+                            <option value="LOSS">LOSS</option>
+                        </select>
+                        <input type="text" id="lf-ul-strategy" class="field-input field-input-sm" placeholder="strategy_tag" aria-label="Filter SQLite ledger by strategy_tag">
+                        <input type="text" id="lf-ul-cluster" class="field-input field-input-sm" placeholder="ollama_cluster_id" aria-label="Filter SQLite ledger by ollama_cluster_id">
+                        <button type="button" class="btn-primary btn-sm" id="lf-ul-query-btn">Query SQLite</button>
+                        <button type="button" class="btn-secondary btn-sm" id="lf-ul-clear-btn">Clear</button>
+                    </div>
+
+                    <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Trade ID</th>
+                                    <th>Bot</th>
+                                    <th>Mode</th>
+                                    <th>Symbol</th>
+                                    <th>Side</th>
+                                    <th>Entry</th>
+                                    <th>Exit</th>
+                                    <th>Size</th>
+                                    <th>Net PnL</th>
+                                    <th>Net %</th>
+                                    <th>Fees</th>
+                                    <th>Slip (bps)</th>
+                                    <th>Outcome</th>
+                                    <th>Strategy / Cluster</th>
+                                    <th>Closed (UTC)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lf-unified-ledger-tbody">
+                                <tr><td colspan="15" class="empty-cell">Querying /api/unified-ledger/trades...</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>

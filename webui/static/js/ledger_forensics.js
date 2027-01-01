@@ -30,6 +30,9 @@
         summary: {},
         tigerRules: {},
         scalperRules: {},
+        aphaKnowledge: null,
+        unifiedTrades: [],
+        ulFilters: { bot_id: '', mode: '', outcome: '', strategy_tag: '', ollama_cluster_id: '' },
         series: [],
         loading: false,
         resizeObsBound: false,
@@ -119,6 +122,24 @@
         }
     }
 
+    function buildUnifiedLedgerUrl() {
+        const qs = new URLSearchParams();
+        const f = lfState.ulFilters;
+        if (f.bot_id) qs.set('bot_id', f.bot_id);
+        if (f.mode) qs.set('mode', f.mode);
+        if (f.outcome) qs.set('outcome', f.outcome);
+        if (f.strategy_tag) qs.set('strategy_tag', f.strategy_tag);
+        if (f.ollama_cluster_id) qs.set('ollama_cluster_id', f.ollama_cluster_id);
+        qs.set('limit', '150');
+        return `/api/unified-ledger/trades?${qs.toString()}`;
+    }
+
+    async function queryUnifiedLedgerOnly() {
+        const ulRes = await fetchJsonSafe(buildUnifiedLedgerUrl());
+        lfState.unifiedTrades = Array.isArray(ulRes?.trades) ? ulRes.trades : [];
+        renderAphaAndUnifiedLedger();
+    }
+
     async function loadLedgerForensics(force) {
         if (lfState.loading && !force) return;
         lfState.loading = true;
@@ -127,16 +148,20 @@
 
         try {
             const url = `/api/trades/consolidated?mode=${encodeURIComponent(lfState.mode)}&bot_id=${encodeURIComponent(lfState.botId)}&limit=500`;
-            const [ledgerRes, tigerRes, scalperRes] = await Promise.all([
+            const [ledgerRes, tigerRes, scalperRes, aphaRes, ulRes] = await Promise.all([
                 fetchJsonSafe(url),
                 fetchJsonSafe('/api/tiger/status'),
                 fetchJsonSafe('/api/scalper/distilled-rules'),
+                fetchJsonSafe('/api/apha/knowledge-state'),
+                fetchJsonSafe(buildUnifiedLedgerUrl()),
             ]);
 
             lfState.trades = Array.isArray(ledgerRes?.trades) ? ledgerRes.trades : [];
             lfState.summary = ledgerRes?.summary || {};
             lfState.tigerRules = tigerRes?.distilled_rules || {};
             lfState.scalperRules = scalperRes?.distilled_rules || {};
+            lfState.aphaKnowledge = aphaRes?.success ? aphaRes : null;
+            lfState.unifiedTrades = Array.isArray(ulRes?.trades) ? ulRes.trades : [];
 
             populateBotFilter();
             renderKpis();
@@ -144,6 +169,7 @@
             renderAutopsyAndCalibrated();
             renderSymbolAttribution();
             renderQuarantineRegistry();
+            renderAphaAndUnifiedLedger();
 
             if (badge) {
                 badge.textContent = `Synced ${lfState.trades.length} trades · ${new Date().toISOString().slice(11, 19)} UTC`;
@@ -538,13 +564,106 @@
             .join('');
     }
 
+    function renderAphaAndUnifiedLedger() {
+        const apha = lfState.aphaKnowledge || {};
+        const ks = apha.knowledge_state || {};
+        const policies = apha.kronos_fm_policies || {};
+        const vetoed = Array.isArray(ks.vetoed_regimes) ? ks.vetoed_regimes : [];
+        const clusters = Array.isArray(apha.recent_ollama_clusters) ? apha.recent_ollama_clusters : [];
+        const rows = Array.isArray(lfState.unifiedTrades) ? lfState.unifiedTrades : [];
+
+        const badge = document.getElementById('lf-apha-badge');
+        if (badge) {
+            badge.textContent = `${Object.keys(policies).length} Policies · ${rows.length} SQLite Rows`;
+        }
+
+        const polHost = document.getElementById('lf-apha-policies');
+        if (polHost) {
+            const entries = Object.entries(policies);
+            polHost.innerHTML = entries.length
+                ? entries.slice(0, 12).map(([k, v]) => {
+                    const mult = v && v.weight_multiplier !== undefined ? String(v.weight_multiplier) : '--';
+                    return `<span class="lf-policy-chip">${esc(k.replace(/^kronos_fm\|/, ''))}: <strong>${esc(mult)}x</strong></span>`;
+                }).join('')
+                : '<span class="empty-cell" style="padding:2px 0;">No active kronos_fm policy overrides.</span>';
+        }
+
+        const vetoHost = document.getElementById('lf-apha-vetoed');
+        if (vetoHost) {
+            vetoHost.innerHTML = vetoed.length
+                ? vetoed.map((v) => `<span class="lf-veto-chip">${esc(v)}</span>`).join('')
+                : '<span class="empty-cell" style="padding:2px 0;">No vetoed regimes logged.</span>';
+        }
+
+        const clusterHost = document.getElementById('lf-apha-clusters');
+        if (clusterHost) {
+            const activeCid = lfState.ulFilters.ollama_cluster_id || '';
+            const btns = clusters.slice(0, 10).map((c) => {
+                const cid = String(c.cluster_id || c.ollama_cluster_id || c.id || '').trim();
+                if (!cid) return '';
+                const isAct = activeCid === cid ? 'active' : '';
+                return `<button type="button" class="lf-cluster-btn ${isAct}" onclick="window.filterUnifiedLedgerCluster('${esc(cid)}')">${esc(cid)}</button>`;
+            }).filter(Boolean);
+            clusterHost.innerHTML = btns.length
+                ? btns.join('')
+                : '<span class="empty-cell" style="padding:2px 0;">No Ollama clusters recorded yet.</span>';
+        }
+
+        const tbody = document.getElementById('lf-unified-ledger-tbody');
+        if (!tbody) return;
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="15" class="empty-cell">No rows returned by /api/unified-ledger/trades for current filters.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = rows.map((r) => {
+            const pnlStr = String(r.net_pnl ?? '0');
+            const isNeg = pnlStr.startsWith('-');
+            const isZero = /^-?0(\.0+)?$/.test(pnlStr);
+            const pnlCol = isZero ? '#94a3b8' : (isNeg ? '#fb7185' : '#34d399');
+            const sideRaw = String(r.side || '--').toUpperCase();
+            const sideCol = (sideRaw === 'LONG' || sideRaw === 'BUY') ? '#34d399' : '#fb7185';
+            const outRaw = String(r.outcome || '--').toUpperCase();
+            const outCls = outRaw === 'WIN' ? 'regime-bull' : (outRaw === 'LOSS' ? 'regime-bear' : 'badge-info');
+            const stratParts = [r.strategy_tag, r.ollama_cluster_id].filter(Boolean).join(' · ') || '--';
+
+            return `<tr>
+                <td style="font-family:var(--font-mono);font-size:10.5px;">${esc(r.trade_id || '--')}</td>
+                <td><strong class="text-cyan">${esc(r.bot_id || '--')}</strong></td>
+                <td style="font-family:var(--font-mono);">${esc(r.mode || '--')}</td>
+                <td><strong>${esc(r.symbol || '--')}</strong></td>
+                <td style="color:${sideCol};font-weight:700;">${esc(sideRaw)}</td>
+                <td style="font-family:var(--font-mono);">${esc(r.entry_price ?? '--')}</td>
+                <td style="font-family:var(--font-mono);">${esc(r.exit_price ?? '--')}</td>
+                <td style="font-family:var(--font-mono);">${esc(r.position_size ?? '--')}</td>
+                <td style="font-family:var(--font-mono);color:${pnlCol};font-weight:700;">${esc(pnlStr)}</td>
+                <td style="font-family:var(--font-mono);color:${pnlCol};">${esc(r.net_pnl_pct ?? '--')}</td>
+                <td style="font-family:var(--font-mono);">${esc(r.fees_paid ?? '--')}</td>
+                <td style="font-family:var(--font-mono);">${esc(r.slippage_bps ?? '--')}</td>
+                <td><span class="badge-regime ${outCls}">${esc(outRaw)}</span></td>
+                <td style="font-family:var(--font-mono);font-size:10.5px;">${esc(stratParts)}</td>
+                <td style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);">${esc(String(r.timestamp_close || '--').replace('T', ' ').slice(0, 19))}</td>
+            </tr>`;
+        }).join('');
+    }
+
+    function filterUnifiedLedgerCluster(cid) {
+        const next = lfState.ulFilters.ollama_cluster_id === cid ? '' : cid;
+        lfState.ulFilters.ollama_cluster_id = next;
+        const inp = document.getElementById('lf-ul-cluster');
+        if (inp) inp.value = next;
+        queryUnifiedLedgerOnly();
+    }
+
     function exportForensicsJson() {
         const payload = {
             exported_at_utc: new Date().toISOString(),
-            filter: { mode: lfState.mode, bot_id: lfState.botId },
+            filter: { mode: lfState.mode, bot_id: lfState.botId, unified_filters: lfState.ulFilters },
             summary: lfState.summary,
             tiger_distilled_rules: lfState.tigerRules,
             scalper_distilled_rules: lfState.scalperRules,
+            apha_knowledge: lfState.aphaKnowledge,
+            unified_sqlite_trades: lfState.unifiedTrades,
             trades_count: lfState.trades.length,
             trades: lfState.trades,
         };
@@ -589,9 +708,32 @@
         document.getElementById('lf-reset-quarantine-btn')?.addEventListener('click', () =>
             postAction('/api/tiger/reset-quarantine', {}, 'Quarantine registry cleared.')
         );
+
+        const readUlFilters = () => {
+            lfState.ulFilters.bot_id = (document.getElementById('lf-ul-bot')?.value || '').trim();
+            lfState.ulFilters.mode = document.getElementById('lf-ul-mode')?.value || '';
+            lfState.ulFilters.outcome = document.getElementById('lf-ul-outcome')?.value || '';
+            lfState.ulFilters.strategy_tag = (document.getElementById('lf-ul-strategy')?.value || '').trim();
+            lfState.ulFilters.ollama_cluster_id = (document.getElementById('lf-ul-cluster')?.value || '').trim();
+        };
+        document.getElementById('lf-ul-query-btn')?.addEventListener('click', () => {
+            readUlFilters();
+            queryUnifiedLedgerOnly();
+        });
+        document.getElementById('lf-ul-clear-btn')?.addEventListener('click', () => {
+            lfState.ulFilters = { bot_id: '', mode: '', outcome: '', strategy_tag: '', ollama_cluster_id: '' };
+            ['lf-ul-bot', 'lf-ul-mode', 'lf-ul-outcome', 'lf-ul-strategy', 'lf-ul-cluster'].forEach((id) => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            queryUnifiedLedgerOnly();
+        });
+        document.getElementById('lf-ul-mode')?.addEventListener('change', () => { readUlFilters(); queryUnifiedLedgerOnly(); });
+        document.getElementById('lf-ul-outcome')?.addEventListener('change', () => { readUlFilters(); queryUnifiedLedgerOnly(); });
     }
 
     document.addEventListener('DOMContentLoaded', bindControls);
 
+    global.filterUnifiedLedgerCluster = filterUnifiedLedgerCluster;
     global.loadLedgerForensics = loadLedgerForensics;
 })(window);
