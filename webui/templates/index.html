@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="/static/css/model_lab.css">
     <link rel="stylesheet" href="/static/css/twin_arbitrage_lab.css">
     <link rel="stylesheet" href="/static/css/fleet_matrix.css">
+    <link rel="stylesheet" href="/static/css/live_market_tape.css">
 </head>
 <body>
 
@@ -104,7 +105,10 @@
             <button type="button" class="btn-topbar-chip" onclick="openCommandPalette()" title="Open Global Command Palette (Ctrl+K / Cmd+K)">
                 <span>Command</span> <kbd>⌘K</kbd>
             </button>
-            <button type="button" class="btn-topbar-chip" id="topbar-density-btn" onclick="cycleDensityMode()" title="Cycle UI Table &amp; Panel Density (Standard / Compact / Ultra)">
+            <button type="button" class="btn-topbar-chip" id="topbar-shortcuts-btn" onclick="openShortcutsAndPresetsModal()" title="Workspace Layout Presets &amp; Keyboard Shortcuts (?)">
+                <span>Presets</span> <kbd>?</kbd>
+            </button>
+            <button type="button" class="btn-topbar-chip" id="topbar-density-btn" onclick="cycleDensityMode()" title="Cycle UI Table &amp; Panel Density (Standard / Compact / Ultra · Alt+D)">
                 DENSITY: STD
             </button>
             <button type="button" class="status-pill btn-contra-round" id="topbar-contra-btn" onclick="toggleContraMode()" title="CONTRA TRADING MODE: Invert all signals (Long <-> Short) with mirrored TP &amp; SL">
@@ -260,6 +264,31 @@
         <div id="kronos-rail-splitter" class="kronos-rail-splitter" role="separator" aria-orientation="vertical" title="Drag left or right to resize Command Rail · Double-click to reset"></div>
 
         <main class="kronos-main-stage">
+            <!-- LIVE SUB-SECOND FUTURES MARKET TAPE & WATCHLIST -->
+            <section id="kronos-market-tape" class="k-market-tape" aria-label="Live Futures Market Tape">
+                <div class="k-tape-header">
+                    <div class="k-tape-left">
+                        <span class="k-tape-title">
+                            <span class="pulse-dot" style="background: #22c55e;"></span>
+                            LIVE FUTURES TAPE
+                        </span>
+                        <span class="k-tape-meta" id="k-tape-meta">Hydrating live Binance !miniTicker@arr stream...</span>
+                    </div>
+                    <div class="k-tape-controls">
+                        <div class="k-tape-seg" role="group" aria-label="Sort market tape">
+                            <button type="button" class="k-tape-seg-btn active" data-tape-sort="PINNED">Pinned</button>
+                            <button type="button" class="k-tape-seg-btn" data-tape-sort="GAINERS">Gainers</button>
+                            <button type="button" class="k-tape-seg-btn" data-tape-sort="LOSERS">Losers</button>
+                            <button type="button" class="k-tape-seg-btn" data-tape-sort="VOLUME">Vol</button>
+                        </div>
+                        <select id="k-tape-pin-select" class="k-tape-pin-select" aria-label="Pin futures symbol to tape">
+                            <option value="">+ Pin Symbol</option>
+                        </select>
+                        <button type="button" id="k-tape-collapse-btn" class="k-tape-btn" title="Collapse or expand Live Market Tape (Alt+M)">Collapse</button>
+                    </div>
+                </div>
+                <div id="k-tape-strip" class="k-tape-strip" data-pannable="x"></div>
+            </section>
     <!-- ======================================================================= -->
     <!-- VIEW 1: MACRO & PORTFOLIO DASHBOARD                                     -->
     <!-- ======================================================================= -->
@@ -1737,7 +1766,7 @@
             </div>
 
             <!-- Real-Time Active Tiger Scalp & Pending Orders Grid -->
-            <div class="split-grid-aside" data-drag-item="st-active-pending">
+            <div class="split-grid-aside" data-drag-item="st-active-pending" data-split-pane="scalper-tiger-active-split" data-split-default="36">
 
                 <!-- Active Tiger Position Card -->
                 <div class="panel panel-accent-green">
@@ -2323,7 +2352,7 @@
             </div>
 
             <!-- Real-Time Radar & Active Scalp Telemetry -->
-            <div class="split-grid-aside" data-drag-item="sl-active-radar">
+            <div class="split-grid-aside" data-drag-item="sl-active-radar" data-split-pane="scalper-lightning-active-split" data-split-default="36">
 
                 <!-- Active Scalp Telemetry Card -->
                 <div class="panel panel-accent-cyan">
@@ -5186,6 +5215,36 @@
         </div>
     </div>
 
+    <!-- WORKSPACE LAYOUT PRESETS & KEYBOARD SHORTCUTS STUDIO -->
+    <dialog id="kronos-shortcuts-dialog" class="kronos-shortcuts-dialog" aria-label="Workspace Presets and Keyboard Shortcuts">
+        <div class="ksd-header">
+            <span class="ksd-title">Workspace Layout Presets &amp; Keyboard Shortcuts</span>
+            <button type="button" class="kronos-drawer-close" onclick="document.getElementById('kronos-shortcuts-dialog')?.close()" aria-label="Close Studio">✕</button>
+        </div>
+        <div class="ksd-body">
+            <div class="ksd-card">
+                <div class="ksd-card-title">Saved Layout Presets</div>
+                <div class="ksd-preset-form">
+                    <input type="text" id="ksd-preset-name" class="ksd-preset-input" placeholder="New preset name (e.g. Scalper Focus)..." maxlength="36">
+                    <button type="button" class="btn-primary btn-sm" onclick="saveCurrentWorkspacePreset()">Save Current</button>
+                </div>
+                <div id="ksd-preset-list" class="ksd-preset-list"></div>
+            </div>
+
+            <div class="ksd-card">
+                <div class="ksd-card-title">Global Institutional Hotkeys</div>
+                <div class="ksd-row"><span>Global Command Palette</span><kbd>Ctrl+K / ⌘K</kbd></div>
+                <div class="ksd-row"><span>Shortcuts &amp; Presets Studio</span><kbd>?</kbd></div>
+                <div class="ksd-row"><span>Focus Table Search Filter</span><kbd>/</kbd></div>
+                <div class="ksd-row"><span>Multi-Column Table Sort</span><kbd>Shift + Click Header</kbd></div>
+                <div class="ksd-row"><span>Switch Views (Macro → Swarm)</span><kbd>1 – 9, 0</kbd></div>
+                <div class="ksd-row"><span>Universal Bot Config Base</span><kbd>Alt+B</kbd></div>
+                <div class="ksd-row"><span>8-Bot Fleet &amp; HVN-ABS Matrix</span><kbd>Alt+F</kbd></div>
+                <div class="ksd-row"><span>Cycle Density / Toggle Rail / Tape</span><kbd>Alt+D / Alt+R / Alt+M</kbd></div>
+            </div>
+        </div>
+    </dialog>
+
     <div id="status-container"></div>
 
     <script src="/static/js/ui_utils.js"></script>
@@ -5210,5 +5269,6 @@
     <script src="/static/js/model_lab.js"></script>
     <script src="/static/js/twin_arbitrage_lab.js"></script>
     <script src="/static/js/fleet_matrix.js"></script>
+    <script src="/static/js/live_market_tape.js"></script>
 </body>
 </html>

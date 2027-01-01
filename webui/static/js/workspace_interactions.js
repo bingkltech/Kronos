@@ -790,8 +790,10 @@
             { title: 'Configure BOT-06 NEON-6 Schema', sub: 'SETTINGS · Open BOT-06 in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('NEON_6'); } },
             { title: 'Configure BOT-02 LIGHTNING Schema', sub: 'SETTINGS · Open LIGHTNING in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('LIGHTNING'); } },
             { title: 'Configure BOT-03 TIGER Schema', sub: 'SETTINGS · Open TIGER in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('STALKING_TIGER'); } },
-            { title: 'Toggle Docked Command Rail', sub: 'LAYOUT · Collapse or expand left telemetry rail', run: () => window.toggleCommandRail() },
-            { title: 'Cycle UI Density Mode', sub: 'LAYOUT · Switch Standard / Compact / Ultra density', run: () => window.cycleDensityMode() },
+            { title: 'Toggle Docked Command Rail', sub: 'LAYOUT · Collapse or expand left telemetry rail (Alt+R)', run: () => window.toggleCommandRail() },
+            { title: 'Toggle Live Futures Market Tape', sub: 'MARKET · Collapse or expand sub-second ticker tape (Alt+M)', run: () => window.KronosMarketTape && window.KronosMarketTape.toggle() },
+            { title: 'Cycle UI Density Mode', sub: 'LAYOUT · Switch Standard / Compact / Ultra density (Alt+D)', run: () => window.cycleDensityMode() },
+            { title: 'Workspace Presets & Keyboard Shortcuts', sub: 'STUDIO · Save/load layout presets & view hotkeys (?)', run: () => window.openShortcutsAndPresetsModal && window.openShortcutsAndPresetsModal() },
             { title: 'Run System Hygiene Dry-Run Audit', sub: 'SYSTEM · GET /api/system/hygiene?dry_run=true', run: () => window.runSystemHygiene(true) },
             { title: 'Execute System Hygiene Cleanse', sub: 'SYSTEM · POST /api/system/hygiene', run: () => window.runSystemHygiene(false) },
             { title: 'Reset Workspace Layout', sub: 'LAYOUT · Restore default split ratios, panels & order', run: () => window.resetWorkspaceLayout() },
@@ -885,6 +887,19 @@
             });
         }
 
+        const VIEW_KEY_MAP = {
+            '1': 'dashboard',
+            '2': 'forecaster',
+            '3': 'bot',
+            '4': 'live',
+            '5': 'scalper',
+            '6': 'tiger',
+            '7': 'bot5',
+            '8': 'bot6',
+            '9': 'neon',
+            '0': 'swarm',
+        };
+
         document.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
                 e.preventDefault();
@@ -896,21 +911,175 @@
             if (e.key === 'Escape') {
                 window.closeCommandPalette();
                 window.closeKronosInspector();
+                const scDlg = document.getElementById('kronos-shortcuts-dialog');
+                if (scDlg && scDlg.open) scDlg.close();
                 document.querySelectorAll('.qte-col-popover.is-open').forEach((p) => p.classList.remove('is-open'));
                 return;
             }
+
+            if (e.altKey && !e.ctrlKey && !e.metaKey) {
+                const k = e.key.toLowerCase();
+                if (k === 'b') { e.preventDefault(); window.switchAppView && window.switchAppView('bot-settings'); return; }
+                if (k === 'f') { e.preventDefault(); window.switchAppView && window.switchAppView('fleet-matrix'); return; }
+                if (k === 'd') { e.preventDefault(); window.cycleDensityMode && window.cycleDensityMode(); return; }
+                if (k === 'r') { e.preventDefault(); window.toggleCommandRail && window.toggleCommandRail(); return; }
+                if (k === 'm') { e.preventDefault(); window.KronosMarketTape && window.KronosMarketTape.toggle(); return; }
+            }
+
             const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
             const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
-            if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/') {
-                const visibleSearch = Array.from(document.querySelectorAll('.qte-search-input')).find((inp) => inp.offsetParent !== null);
-                if (visibleSearch) {
+            if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                if (e.key === '/') {
+                    const visibleSearch = Array.from(document.querySelectorAll('.qte-search-input')).find((inp) => inp.offsetParent !== null);
+                    if (visibleSearch) {
+                        e.preventDefault();
+                        visibleSearch.focus();
+                        visibleSearch.select();
+                    }
+                    return;
+                }
+                if (e.key === '?') {
                     e.preventDefault();
-                    visibleSearch.focus();
-                    visibleSearch.select();
+                    window.openShortcutsAndPresetsModal();
+                    return;
+                }
+                if (VIEW_KEY_MAP[e.key] && typeof window.switchAppView === 'function') {
+                    window.switchAppView(VIEW_KEY_MAP[e.key]);
                 }
             }
         });
     }
+
+    // ------------------------------------------------------------------------
+    // 11b. WORKSPACE LAYOUT PRESETS & KEYBOARD SHORTCUTS STUDIO
+    // ------------------------------------------------------------------------
+    const PRESETS_KEY = 'kronos_workspace_presets_v1';
+
+    function loadUserPresets() {
+        try {
+            const raw = localStorage.getItem(PRESETS_KEY);
+            const arr = raw ? JSON.parse(raw) : [];
+            return Array.isArray(arr) ? arr : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function saveUserPresets(list) {
+        try {
+            localStorage.setItem(PRESETS_KEY, JSON.stringify(list));
+        } catch (_) {}
+    }
+
+    function applyPresetState(preset) {
+        if (!preset) return;
+        applyDensityMode(preset.density || 'institutional');
+        updateSavedLayout((st) => {
+            st.density = preset.density || 'institutional';
+            st.railCollapsed = Boolean(preset.railCollapsed);
+            if (preset.splits && typeof preset.splits === 'object') {
+                st.splits = { ...(st.splits || {}), ...preset.splits };
+            }
+        });
+        const rail = document.getElementById('kronos-command-rail');
+        if (rail) rail.classList.toggle('is-collapsed', Boolean(preset.railCollapsed));
+
+        if (preset.splits && typeof preset.splits === 'object') {
+            document.querySelectorAll('[data-split-pane]').forEach((container) => {
+                const pid = container.getAttribute('data-split-pane');
+                if (pid && typeof preset.splits[pid] === 'number') {
+                    applySplitRatio(container, preset.splits[pid], false);
+                }
+            });
+        }
+        if (preset.activeView && typeof window.switchAppView === 'function') {
+            window.switchAppView(preset.activeView);
+        }
+        setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
+        showKronosToast(`Applied workspace preset: ${preset.name}`, 'success');
+    }
+
+    function renderShortcutsModalPresets() {
+        const listEl = document.getElementById('ksd-preset-list');
+        if (!listEl) return;
+
+        const builtins = [
+            { id: '_std', name: 'Institutional Default', builtin: true, density: 'institutional', railCollapsed: false },
+            { id: '_compact', name: 'High-Density Quant Desk', builtin: true, density: 'compact', railCollapsed: false },
+            { id: '_scalper', name: 'Ultra-Dense Scalper Focus', builtin: true, density: 'ultra', railCollapsed: true, activeView: 'scalper' },
+        ];
+        const custom = loadUserPresets();
+        const all = [...builtins, ...custom];
+
+        listEl.innerHTML = all
+            .map(
+                (p) => `
+            <div class="ksd-preset-item">
+                <div>
+                    <div style="font-weight:700;font-size:12px;">${esc(p.name)}</div>
+                    <div class="ksd-preset-meta">${esc(String(p.density || 'institutional').toUpperCase())} · ${p.railCollapsed ? 'Rail Collapsed' : 'Rail Open'}${p.activeView ? ' · ' + esc(p.activeView) : ''}</div>
+                </div>
+                <div style="display:flex;gap:5px;">
+                    <button type="button" class="btn-primary btn-sm" data-preset-apply="${esc(p.id)}">Apply</button>
+                    ${p.builtin ? '' : `<button type="button" class="btn-danger btn-sm" data-preset-del="${esc(p.id)}">Del</button>`}
+                </div>
+            </div>`
+            )
+            .join('');
+
+        listEl.querySelectorAll('[data-preset-apply]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const found = all.find((x) => x.id === btn.getAttribute('data-preset-apply'));
+                applyPresetState(found);
+            });
+        });
+
+        listEl.querySelectorAll('[data-preset-del]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const id = btn.getAttribute('data-preset-del');
+                const next = loadUserPresets().filter((x) => x.id !== id);
+                saveUserPresets(next);
+                renderShortcutsModalPresets();
+                showKronosToast('Preset removed.', 'info');
+            });
+        });
+    }
+
+    window.saveCurrentWorkspacePreset = function () {
+        const inp = document.getElementById('ksd-preset-name');
+        const name = (inp ? inp.value : '').trim();
+        if (!name) {
+            showKronosToast('Enter a preset name first.', 'error');
+            return;
+        }
+        const saved = loadSavedLayout();
+        const activeTab = document.querySelector('.nav-tab.active');
+        const activeView = activeTab && activeTab.id ? activeTab.id.replace(/^tab-/, '') : 'dashboard';
+        const list = loadUserPresets();
+        list.unshift({
+            id: `preset-${Date.now()}`,
+            name,
+            density: document.documentElement.getAttribute('data-density') || 'institutional',
+            railCollapsed: Boolean(saved.railCollapsed),
+            splits: saved.splits || {},
+            activeView,
+        });
+        saveUserPresets(list.slice(0, 12));
+        if (inp) inp.value = '';
+        renderShortcutsModalPresets();
+        showKronosToast(`Saved preset "${name}".`, 'success');
+    };
+
+    window.openShortcutsAndPresetsModal = function () {
+        const dlg = document.getElementById('kronos-shortcuts-dialog');
+        if (!dlg) return;
+        renderShortcutsModalPresets();
+        if (typeof dlg.showModal === 'function') {
+            if (!dlg.open) dlg.showModal();
+        } else {
+            dlg.setAttribute('open', '');
+        }
+    };
 
     function initInspectorResizer() {
         const drawer = document.getElementById('kronos-inspect-drawer');

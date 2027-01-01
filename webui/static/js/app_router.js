@@ -274,6 +274,7 @@ function handleBinanceMiniTickers(tickers) {
             }
         });
     });
+    window.dispatchEvent(new CustomEvent('kronos:tickers', { detail: tickers }));
 }
 
 document.addEventListener('DOMContentLoaded', function () {

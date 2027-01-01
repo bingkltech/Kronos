@@ -1,0 +1,319 @@
+/* ============================================================================
+   KRONOS LIVE SUB-SECOND FUTURES MARKET TAPE & WORKSPACE PRESETS STUDIO
+   ============================================================================ */
+
+.k-market-tape {
+    background: linear-gradient(180deg, rgba(11, 17, 29, 0.96), rgba(8, 12, 21, 0.98));
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    margin: 12px 16px 0;
+    overflow: hidden;
+    transition: border-color 0.2s ease;
+}
+:root[data-density="compact"] .k-market-tape,
+:root[data-density="ultra"] .k-market-tape {
+    margin: 8px 12px 0;
+}
+
+.k-tape-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 12px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+    background: rgba(13, 19, 31, 0.85);
+    flex-wrap: wrap;
+}
+.k-market-tape.is-collapsed .k-tape-header {
+    border-bottom: none;
+}
+.k-market-tape.is-collapsed .k-tape-strip {
+    display: none;
+}
+
+.k-tape-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.k-tape-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: var(--accent-cyan);
+    text-transform: uppercase;
+}
+.k-tape-meta {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.k-tape-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.k-tape-seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 6px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    gap: 2px;
+}
+.k-tape-seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.k-tape-seg-btn:hover {
+    color: var(--text-primary);
+}
+.k-tape-seg-btn.active {
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--accent-cyan);
+}
+.k-tape-pin-select {
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 5px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-input);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    cursor: pointer;
+}
+.k-tape-btn {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.k-tape-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--border-medium);
+}
+
+.k-tape-strip {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 12px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+
+.k-ticker-chip {
+    flex: 0 0 auto;
+    min-width: 146px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+.k-ticker-chip:hover {
+    border-color: rgba(56, 189, 248, 0.5);
+    background: rgba(24, 35, 54, 0.9);
+    transform: translateY(-1px);
+}
+.k-ticker-chip.tick-up {
+    border-color: rgba(34, 197, 94, 0.55);
+    box-shadow: inset 0 0 12px rgba(34, 197, 94, 0.14);
+}
+.k-ticker-chip.tick-down {
+    border-color: rgba(248, 81, 73, 0.55);
+    box-shadow: inset 0 0 12px rgba(248, 81, 73, 0.14);
+}
+
+.k-ticker-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.k-ticker-sym {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+.k-ticker-chg {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.k-ticker-chg.pos { color: #3fb950; }
+.k-ticker-chg.neg { color: #f85149; }
+
+.k-ticker-mid {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+.k-ticker-price {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #f8fafc;
+    font-variant-numeric: tabular-nums;
+}
+.k-ticker-vol {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.k-ticker-owner {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(56, 189, 248, 0.14);
+    color: var(--accent-cyan);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    align-self: flex-start;
+}
+
+/* Native <dialog> Keyboard Shortcuts & Workspace Presets Studio */
+dialog.kronos-shortcuts-dialog {
+    margin: 7vh auto auto;
+    width: min(720px, calc(100vw - 28px));
+    padding: 0;
+    border-radius: 12px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    background: #0a101b;
+    color: var(--text-primary);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8);
+    overflow: hidden;
+}
+dialog.kronos-shortcuts-dialog::backdrop {
+    background: rgba(2, 6, 23, 0.72);
+    backdrop-filter: blur(5px);
+}
+.ksd-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: rgba(13, 19, 31, 0.96);
+    border-bottom: 1px solid var(--border-subtle);
+}
+.ksd-title {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: var(--accent-cyan);
+    text-transform: uppercase;
+}
+.ksd-body {
+    padding: 14px 16px 18px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    max-height: 75vh;
+    overflow-y: auto;
+}
+@media (max-width: 720px) {
+    .ksd-body { grid-template-columns: 1fr; }
+}
+.ksd-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 9px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.ksd-card-title {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+}
+.ksd-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--bg-input);
+    font-size: 11.5px;
+}
+.ksd-row kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-medium);
+    color: var(--accent-cyan);
+}
+.ksd-preset-form {
+    display: flex;
+    gap: 6px;
+}
+.ksd-preset-input {
+    flex: 1;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border-medium);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-size: 12px;
+}
+.ksd-preset-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.ksd-preset-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    background: var(--bg-input);
+    border: 1px solid rgba(148, 163, 184, 0.12);
+}
+.ksd-preset-meta {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+}
