@@ -299,19 +299,33 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     const fastPoll = () => {
-        if (currentActiveView === 'live') {
+        const activeViews = typeof window.getVisibleAppViews === 'function'
+            ? window.getVisibleAppViews()
+            : [currentActiveView];
+        const viewSet = new Set(activeViews);
+
+        if (viewSet.has('live')) {
             if (typeof loadLiveDashboard === 'function') loadLiveDashboard();
-        } else if (currentActiveView === 'bot') {
+        }
+        if (viewSet.has('bot')) {
             if (typeof loadBotDashboard === 'function') loadBotDashboard();
-        } else if (currentActiveView === 'bot5') {
+        }
+        if (viewSet.has('bot5')) {
             if (typeof window.loadBot5Dashboard === 'function') window.loadBot5Dashboard();
-        } else if (currentActiveView === 'bot6') {
+        }
+        if (viewSet.has('bot6')) {
             if (typeof window.loadBot6Dashboard === 'function') window.loadBot6Dashboard();
-        } else if (currentActiveView === 'scalper') {
+        }
+        if (viewSet.has('scalper')) {
             if (typeof loadScalperTelemetry === 'function') loadScalperTelemetry();
-        } else if (currentActiveView === 'tiger') {
+        }
+        if (viewSet.has('tiger')) {
             if (typeof fetchTigerRadarData === 'function') fetchTigerRadarData();
-        } else if (liveAutopilotActive) {
+        }
+        if (viewSet.has('signal-desk')) {
+            if (typeof window.loadSignalDesk === 'function') window.loadSignalDesk();
+        }
+        if (!viewSet.has('live') && liveAutopilotActive) {
             if (typeof loadLiveDashboard === 'function') loadLiveDashboard();
         }
     };

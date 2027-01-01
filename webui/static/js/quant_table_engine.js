@@ -44,6 +44,7 @@
     { id: 'bot6-scanner-tbody', title: 'BOT-06 Maker Scanner', placeholder: 'Filter symbol, bias, verdict...' },
     { id: 'bot6-positions-tbody', title: 'BOT-06 Resting GTX Queue', placeholder: 'Filter symbol, status...' },
     { id: 'ubs-matrix-tbody', title: 'Universal Bot Settings Matrix', placeholder: 'Filter bot, slot, mode, role...' },
+    { id: 'ubs-compare-tbody', title: 'Side-by-Side Bot Config Comparator', placeholder: 'Filter parameter, diff...' },
     { id: 'ml-comparison-tbody', title: 'Trajectory Forecast Comparison', placeholder: 'Filter timestamp, actual, predicted...' },
     { id: 'ta-scanner-tbody', title: 'Twin Arbitrage Comparison Scanner', placeholder: 'Filter symbol, verdict, bias...' },
     { id: 'int-darwin-slots-tbody', title: 'Darwin 50 -> 12 Arena Slots', placeholder: 'Filter symbol, stage, cell, bot...' },

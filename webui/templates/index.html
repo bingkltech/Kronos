@@ -30,6 +30,7 @@
     <link rel="stylesheet" href="/static/css/live_market_tape.css">
     <link rel="stylesheet" href="/static/css/ledger_forensics.css">
     <link rel="stylesheet" href="/static/css/signal_desk.css">
+    <link rel="stylesheet" href="/static/css/dual_cockpit_frame.css">
 </head>
 <body>
 
@@ -47,6 +48,13 @@
                     <span class="brand-sub">QUANT TERMINAL</span>
                 </div>
             </a>
+
+            <div class="kdc-tab-filter" role="group" aria-label="Filter Cockpit Tabs">
+                <button type="button" class="kdc-tab-filter-btn active" data-tab-group="ALL" onclick="setTopbarTabGroup('ALL')">All</button>
+                <button type="button" class="kdc-tab-filter-btn" data-tab-group="EXEC" onclick="setTopbarTabGroup('EXEC')">Exec</button>
+                <button type="button" class="kdc-tab-filter-btn" data-tab-group="NEON" onclick="setTopbarTabGroup('NEON')">NEON</button>
+                <button type="button" class="kdc-tab-filter-btn" data-tab-group="LABS" onclick="setTopbarTabGroup('LABS')">Labs</button>
+            </div>
 
             <div class="nav-tabs" data-pannable="x">
                 <button type="button" class="nav-tab active" id="tab-dashboard" onclick="switchAppView('dashboard')">
@@ -112,6 +120,9 @@
         <div class="topbar-right">
             <button type="button" class="btn-topbar-chip" onclick="openCommandPalette()" title="Open Global Command Palette (Ctrl+K / Cmd+K)">
                 <span>Command</span> <kbd>⌘K</kbd>
+            </button>
+            <button type="button" class="btn-topbar-chip" id="topbar-split-btn" onclick="toggleDualCockpitMode()" title="Dual-Cockpit Resizable Split Workspace (Alt+V)">
+                <span>Split View</span> <kbd>Alt+V</kbd>
             </button>
             <button type="button" class="btn-topbar-chip" id="topbar-signal-rail-btn" onclick="toggleSignalRail()" title="Toggle Right-Side Live Signal &amp; Audit Rail (Alt+S)">
                 <span>Signals</span> <kbd>Alt+S</kbd>
@@ -303,6 +314,29 @@
                 </div>
                 <div id="k-tape-strip" class="k-tape-strip" data-pannable="x"></div>
             </section>
+
+            <!-- DUAL-COCKPIT RESIZABLE SPLIT CONTROL BAR -->
+            <div id="kdc-bar" class="kdc-bar" role="region" aria-label="Dual-Cockpit Split Controls">
+                <div class="kdc-bar-group">
+                    <span class="kdc-pane-pill is-focused" id="kdc-pill-a" onclick="focusDualPane('A')">PANE A (FOCUS)</span>
+                    <span class="kdc-pane-pill" id="kdc-pill-b" onclick="focusDualPane('B')">PANE B</span>
+                    <span style="font-size:11px;color:var(--text-muted);">Drag center divider to resize · Alt+V to exit</span>
+                </div>
+                <div class="kdc-bar-group">
+                    <button type="button" class="btn-secondary btn-sm" onclick="swapDualPanes()" title="Swap Pane A and Pane B">⇄ Swap Panes</button>
+                    <button type="button" class="btn-danger btn-sm" onclick="toggleDualCockpitMode(false)">Exit Split</button>
+                </div>
+            </div>
+
+            <div id="kdc-stage" class="kdc-stage">
+                <div id="kdc-pane-a" class="kdc-pane-slot">
+                    <div class="kdc-pane-header">
+                        <span class="kdc-pane-badge">PANE A</span>
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            <select id="kdc-select-a" class="kdc-pane-select" onchange="setDualPaneView('A', this.value)" aria-label="Select Pane A Cockpit"></select>
+                            <button type="button" class="btn-secondary btn-sm" onclick="maximizeDualPane('A')" title="Maximize Pane A">⤢</button>
+                        </div>
+                    </div>
     <!-- ======================================================================= -->
     <!-- VIEW 1: MACRO & PORTFOLIO DASHBOARD                                     -->
     <!-- ======================================================================= -->
@@ -4356,6 +4390,7 @@
                         <input type="text" inputmode="numeric" id="ubs-quota-cap-input" class="field-input" value="8" style="width: 56px; padding: 3px 6px; font-family: var(--font-mono); font-size: 11.5px;" aria-label="Live Trade Cap">
                         <button type="button" class="btn-danger btn-sm" id="ubs-reset-quota-btn" title="POST /api/live/reset-quota">Reset Live Quota</button>
                     </div>
+                    <button type="button" class="btn-secondary btn-sm" id="ubs-export-bundle-btn" title="Copy &amp; Download Unified Fleet Config Bundle JSON">Export JSON</button>
                     <button type="button" class="btn-primary btn-sm" id="ubs-refresh-btn">Sync All Schemas</button>
                 </div>
             </div>
@@ -4432,6 +4467,40 @@
                 <div class="panel">
                     <div id="ubs-editor-host" style="display: flex; flex-direction: column; gap: 12px;">
                         <div class="empty-cell">Select a bot from the matrix to inspect and edit its live schema.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Side-by-Side Multi-Bot Parameter Comparator -->
+            <div class="panel ubs-compare-panel" data-collapsible="true">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <div class="panel-title-group">
+                            <span class="panel-title">Side-by-Side Bot Parameter Diff Comparator</span>
+                            <span class="panel-subtitle">Compare any two bots across Risk, Leverage, Concurrency, Targets &amp; Fee Guards</span>
+                        </div>
+                    </div>
+                    <div class="panel-header-actions" style="gap:8px;">
+                        <select id="ubs-cmp-left" class="field-select field-select-sm" aria-label="Compare Bot A"></select>
+                        <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">vs</span>
+                        <select id="ubs-cmp-right" class="field-select field-select-sm" aria-label="Compare Bot B"></select>
+                    </div>
+                </div>
+                <div class="panel-body-collapsible">
+                    <div class="table-scroll-wrap" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Parameter Dimension</th>
+                                    <th>Engine A</th>
+                                    <th>Engine B</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ubs-compare-tbody">
+                                <tr><td colspan="4" class="empty-cell">Hydrating comparator...</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>
@@ -5523,6 +5592,19 @@
         </div>
     </div>
 
+                </div> <!-- /kdc-pane-a -->
+                <div id="kdc-splitter" class="kdc-splitter" role="separator" aria-orientation="vertical" aria-valuemin="28" aria-valuemax="72" tabindex="0" title="Drag left/right to resize Dual-Cockpit split · Double-click to reset"></div>
+                <div id="kdc-pane-b" class="kdc-pane-slot">
+                    <div class="kdc-pane-header">
+                        <span class="kdc-pane-badge">PANE B</span>
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            <select id="kdc-select-b" class="kdc-pane-select" onchange="setDualPaneView('B', this.value)" aria-label="Select Pane B Cockpit"></select>
+                            <button type="button" class="btn-secondary btn-sm" onclick="maximizeDualPane('B')" title="Maximize Pane B">⤢</button>
+                        </div>
+                    </div>
+                </div>
+            </div> <!-- /kdc-stage -->
+
         </main>
 
         <div id="kronos-signal-splitter" class="kronos-signal-splitter" role="separator" aria-orientation="vertical" title="Drag left or right to resize Signal Rail · Double-click to reset"></div>
@@ -5610,6 +5692,7 @@
                 <div class="ksd-row"><span>8-Bot Fleet &amp; HVN-ABS Matrix</span><kbd>Alt+F</kbd></div>
                 <div class="ksd-row"><span>Ledger Forensics &amp; Autopsy Studio</span><kbd>Alt+L</kbd></div>
                 <div class="ksd-row"><span>8-Bot Signal &amp; Exposure Desk</span><kbd>Alt+E</kbd></div>
+                <div class="ksd-row"><span>Dual-Cockpit Resizable Split Mode</span><kbd>Alt+V</kbd></div>
                 <div class="ksd-row"><span>Toggle Right Live Signal Rail</span><kbd>Alt+S</kbd></div>
                 <div class="ksd-row"><span>Cycle Density / Toggle Rail / Tape</span><kbd>Alt+D / Alt+R / Alt+M</kbd></div>
             </div>
@@ -5643,5 +5726,6 @@
     <script src="/static/js/live_market_tape.js"></script>
     <script src="/static/js/ledger_forensics.js"></script>
     <script src="/static/js/signal_desk.js"></script>
+    <script src="/static/js/dual_cockpit_frame.js"></script>
 </body>
 </html>

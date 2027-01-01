@@ -24,6 +24,9 @@
     loading: false,
     bots: [],
     selectedBotId: 'NEON_5',
+    compareLeftId: 'NEON_5',
+    compareRightId: 'NEON_6',
+    catalogMeta: {},
     categoryFilter: 'ALL',
     dirtyPatch: {},
     lastBacktestResult: null,
@@ -530,6 +533,7 @@
     state.loading = true;
     renderHeaderStatus('Syncing bot configs...');
     const endpoints = [
+      ['catalog', '/api/bots/catalog'],
       ['paper', '/api/bot/status'],
       ['live', '/api/live/status'],
       ['lightning', '/api/lightning/config'],
@@ -558,6 +562,14 @@
       })
     );
 
+    const catMap = {};
+    const catList = (results.catalog && Array.isArray(results.catalog.bots)) ? results.catalog.bots : [];
+    catList.forEach((entry) => {
+      if (entry && entry.canonicalId) {
+        catMap[String(entry.canonicalId).toUpperCase()] = entry;
+      }
+    });
+    state.catalogMeta = catMap;
     state.liveQuota = (results.live && results.live.trade_quota) || null;
     state.recycler = results.recycler || null;
     state.bots = buildBotSchemas(results);
@@ -770,17 +782,27 @@
         </div>`
         : '';
 
+    const catMeta = state.catalogMeta[String(bot.canonicalId).toUpperCase()] || {};
+    const aliasesHtml = Array.isArray(catMeta.aliases) && catMeta.aliases.length
+      ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;">${catMeta.aliases.map((a) => `<span class="ubs-alias-chip">${esc(a)}</span>`).join('')}</div>`
+      : '';
+
+    const diffHostHtml = `<div id="ubs-diff-host"></div>`;
+
     host.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border-subtle);">
         <div>
-          <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--accent-cyan);font-weight:800;">${esc(bot.slot)} · ${esc(bot.configSource)}</div>
-          <div style="font-size:16px;font-weight:800;color:var(--text-primary);">${esc(bot.name)}</div>
+          <div style="font-family:var(--font-mono);font-size:10.5px;color:${esc(catMeta.color || 'var(--accent-cyan)')};font-weight:800;">${esc(bot.slot)} · ${esc(bot.configSource)}${catMeta.role ? ` · ${esc(catMeta.role)}` : ''}</div>
+          <div style="font-size:16px;font-weight:800;color:var(--text-primary);">${catMeta.icon ? `${catMeta.icon} ` : ''}${esc(bot.name)}</div>
+          ${aliasesHtml}
         </div>
         <div class="btn-row">
           <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('${esc(bot.viewTab)}')">Open Cockpit</button>
+          ${canSave ? `<button type="button" class="btn-secondary btn-sm" id="ubs-discard-btn" style="display:${dirtyCount ? 'inline-flex' : 'none'};">Discard</button>` : ''}
           ${canSave ? `<button type="button" class="btn-success btn-sm" id="ubs-save-btn" ${dirtyCount === 0 ? 'disabled' : ''}>Save Changes${dirtyCount ? ` (${dirtyCount})` : ''}</button>` : ''}
         </div>
       </div>
+      ${diffHostHtml}
       ${sectionsHtml}
       ${backtestBlock}
       ${tigerOpsBlock}
@@ -789,6 +811,41 @@
         <pre class="drawer-json-pre" style="margin-top:8px;">${esc(JSON.stringify(bot.rawConfig, null, 2))}</pre>
       </details>
     `;
+
+    function renderDiffBox() {
+      const diffHost = document.getElementById('ubs-diff-host');
+      const discardBtn = document.getElementById('ubs-discard-btn');
+      const keys = Object.keys(state.dirtyPatch);
+      if (discardBtn) discardBtn.style.display = keys.length ? 'inline-flex' : 'none';
+      if (!diffHost) return;
+      if (!keys.length) {
+        diffHost.innerHTML = '';
+        return;
+      }
+      const rows = keys
+        .map((k) => {
+          const fieldDef = (bot.sections || []).flatMap((s) => s.fields || []).find((f) => f.key === k);
+          const beforeVal = fieldDef ? getFieldValue(bot.rawConfig, fieldDef.path) : undefined;
+          const afterVal = state.dirtyPatch[k];
+          return `<div class="ubs-diff-row">
+            <span style="color:var(--text-secondary);">${esc(k)}</span>
+            <span class="text-neg" style="text-decoration:line-through;">${esc(beforeVal === undefined ? '--' : String(beforeVal))}</span>
+            <span style="color:var(--text-muted);">→</span>
+            <span class="text-pos" style="font-weight:700;">${esc(String(afterVal))}</span>
+          </div>`;
+        })
+        .join('');
+      diffHost.innerHTML = `
+        <div class="ubs-diff-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-family:var(--font-mono);font-size:10.5px;font-weight:800;color:#fbbf24;">PENDING CONFIG DIFF (${keys.length} STAGED)</span>
+            <span style="font-size:10.5px;color:var(--text-muted);">Exact string precision preserved</span>
+          </div>
+          ${rows}
+        </div>`;
+    }
+
+    renderDiffBox();
 
     // Bind field change listeners (preserve exact string values for decimal_str!)
     host.querySelectorAll('[data-ubs-field]').forEach((el) => {
@@ -819,9 +876,19 @@
           saveBtn.disabled = cnt === 0;
           saveBtn.textContent = cnt ? `Save Changes (${cnt})` : 'Save Changes';
         }
+        renderDiffBox();
       };
       el.addEventListener(fType === 'boolean' || fType === 'select' ? 'change' : 'input', handler);
     });
+
+    const discardBtn = document.getElementById('ubs-discard-btn');
+    if (discardBtn) {
+      discardBtn.addEventListener('click', () => {
+        state.dirtyPatch = {};
+        renderInspector();
+        notify(`Discarded unsaved edits for ${bot.slot}.`, 'info');
+      });
+    }
 
     const saveBtn = document.getElementById('ubs-save-btn');
     if (saveBtn && (bot.saveEndpoint || bot.customSave)) {
@@ -891,10 +958,79 @@
     }
   }
 
+  function renderComparePanel() {
+    const tbody = document.getElementById('ubs-compare-tbody');
+    const selL = document.getElementById('ubs-cmp-left');
+    const selR = document.getElementById('ubs-cmp-right');
+    if (!tbody || !selL || !selR || !state.bots.length) return;
+
+    const opts = state.bots.map((b) => `<option value="${esc(b.canonicalId)}">${esc(b.slot)} · ${esc(b.name)}</option>`).join('');
+    if (selL.innerHTML !== opts) selL.innerHTML = opts;
+    if (selR.innerHTML !== opts) selR.innerHTML = opts;
+    selL.value = state.compareLeftId;
+    selR.value = state.compareRightId;
+
+    const left = state.bots.find((b) => b.canonicalId === state.compareLeftId) || state.bots[0];
+    const right = state.bots.find((b) => b.canonicalId === state.compareRightId) || state.bots[1] || state.bots[0];
+
+    const rows = [
+      ['Slot & Engine', `${left.slot} · ${left.name}`, `${right.slot} · ${right.name}`],
+      ['Config Source', left.configSource, right.configSource],
+      ['Operational State', left.enabled ? 'ENABLED' : 'PAUSED', right.enabled ? 'ENABLED' : 'PAUSED'],
+      ['Execution Mode', left.execMode, right.execMode],
+      ['Risk / Trade Size', left.riskPct, right.riskPct],
+      ['Max Leverage', `${left.maxLev}x`, `${right.maxLev}x`],
+      ['Concurrency Cap', left.maxConc, right.maxConc],
+      ['Target / Horizon', left.tpTarget, right.tpTarget],
+      ['Fee / Safety Guard', left.feeGuard, right.feeGuard],
+    ];
+
+    tbody.innerHTML = rows
+      .map(([dim, v1, v2]) => {
+        const diff = String(v1) !== String(v2);
+        return `<tr>
+          <td><strong>${esc(dim)}</strong></td>
+          <td style="font-family:var(--font-mono);color:${diff ? '#22d3ee' : 'var(--text-primary)'};">${esc(v1)}</td>
+          <td style="font-family:var(--font-mono);color:${diff ? '#2dd4bf' : 'var(--text-primary)'};">${esc(v2)}</td>
+          <td>${diff ? '<span class="badge-regime badge-amber" style="font-size:10px;">DIFF</span>' : '<span class="badge-regime badge-info" style="font-size:10px;">MATCH</span>'}</td>
+        </tr>`;
+      })
+      .join('');
+  }
+
+  global.exportUniversalBotConfigBundle = function () {
+    const bundle = {
+      exported_at_utc: new Date().toISOString(),
+      bots: state.bots.map((b) => ({
+        canonicalId: b.canonicalId,
+        slot: b.slot,
+        name: b.name,
+        configSource: b.configSource,
+        enabled: b.enabled,
+        execMode: b.execMode,
+        rawConfig: b.rawConfig,
+      })),
+    };
+    const json = JSON.stringify(bundle, null, 2);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(json).then(() => notify('Fleet config bundle JSON copied to clipboard.', 'success'));
+    }
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kronos-fleet-config-bundle-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   function renderAll() {
     renderKpis();
     renderMatrixTable();
     renderInspector();
+    renderComparePanel();
   }
 
   async function resetLiveQuotaFromUI() {
@@ -943,6 +1079,23 @@
 
     const refreshBtn = document.getElementById('ubs-refresh-btn');
     if (refreshBtn) refreshBtn.addEventListener('click', fetchAllBotConfigs);
+
+    const cmpLeft = document.getElementById('ubs-cmp-left');
+    const cmpRight = document.getElementById('ubs-cmp-right');
+    if (cmpLeft) {
+      cmpLeft.addEventListener('change', () => {
+        state.compareLeftId = cmpLeft.value;
+        renderComparePanel();
+      });
+    }
+    if (cmpRight) {
+      cmpRight.addEventListener('change', () => {
+        state.compareRightId = cmpRight.value;
+        renderComparePanel();
+      });
+    }
+    const expBtn = document.getElementById('ubs-export-bundle-btn');
+    if (expBtn) expBtn.addEventListener('click', global.exportUniversalBotConfigBundle);
   }
 
   global.loadUniversalBotSettings = function (focusBotId) {

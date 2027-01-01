@@ -793,6 +793,8 @@
             { title: 'Configure BOT-06 NEON-6 Schema', sub: 'SETTINGS · Open BOT-06 in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('NEON_6'); } },
             { title: 'Configure BOT-02 LIGHTNING Schema', sub: 'SETTINGS · Open LIGHTNING in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('LIGHTNING'); } },
             { title: 'Configure BOT-03 TIGER Schema', sub: 'SETTINGS · Open TIGER in Universal Settings Base', run: () => { window.switchAppView && window.switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('STALKING_TIGER'); } },
+            { title: 'Toggle Dual-Cockpit Split Mode', sub: 'LAYOUT · Dock any 2 cockpits side-by-side with resizable splitter (Alt+V)', run: () => window.toggleDualCockpitMode && window.toggleDualCockpitMode() },
+            { title: 'Swap Dual-Cockpit Panes', sub: 'LAYOUT · Swap Pane A and Pane B cockpits', run: () => window.swapDualPanes && window.swapDualPanes() },
             { title: 'Toggle Docked Command Rail', sub: 'LAYOUT · Collapse or expand left telemetry rail (Alt+R)', run: () => window.toggleCommandRail() },
             { title: 'Toggle Live Futures Market Tape', sub: 'MARKET · Collapse or expand sub-second ticker tape (Alt+M)', run: () => window.KronosMarketTape && window.KronosMarketTape.toggle() },
             { title: 'Cycle UI Density Mode', sub: 'LAYOUT · Switch Standard / Compact / Ultra density (Alt+D)', run: () => window.cycleDensityMode() },
@@ -1198,6 +1200,7 @@
         if (typeof window.resetSwarmView === 'function') window.resetSwarmView();
         if (typeof window.tigerResetView === 'function') window.tigerResetView();
         if (typeof window.resetSignalRail === 'function') window.resetSignalRail();
+        if (typeof window.resetDualCockpitFrame === 'function') window.resetDualCockpitFrame();
 
         setTimeout(() => {
             window.dispatchEvent(new Event('resize'));
