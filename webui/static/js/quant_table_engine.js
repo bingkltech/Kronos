@@ -52,6 +52,9 @@
     { id: 'fleet-allocation-tbody', title: '8-Bot Fleet Allocation & Risk Matrix', placeholder: 'Filter bot, slot, mode, risk...' },
     { id: 'fleet-symbol-matrix-tbody', title: 'Symbol Contention & Ownership Matrix', placeholder: 'Filter symbol, owner, quarantine...' },
     { id: 'fleet-forensics-tbody', title: 'Fleet Micro-Friction & Scalp Forensics', placeholder: 'Filter symbol, side, root cause...' },
+    { id: 'intel-darwin-slots-tbody', title: 'Darwin 50 -> 12 Habitat Slots', placeholder: 'Filter symbol, stage, habitat, x_t...' },
+    { id: 'lf-symbol-tbody', title: 'Ledger Symbol Attribution', placeholder: 'Filter symbol, reason, net pnl...' },
+    { id: 'lf-quarantine-tbody', title: 'Quarantine & Toxicity Registry', placeholder: 'Filter symbol, status, reason...' },
   ];
 
   const registry = new Map();

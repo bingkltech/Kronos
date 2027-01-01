@@ -772,6 +772,7 @@
         return [
             { title: 'Macro Dashboard', sub: 'VIEW · Overview, Live Ledger & VWAP Radar', run: () => window.switchAppView && window.switchAppView('dashboard') },
             { title: '8-Bot Fleet Matrix & BOT-07 HVN-ABS', sub: 'FLEET · Cross-Bot Risk, D3 Attribution, Symbol Contention & DOM Wall', run: () => window.switchAppView && window.switchAppView('fleet-matrix') },
+            { title: 'Ledger Forensics & Distilled Autopsy Studio', sub: 'FORENSICS · 500-Trade D3 Equity Curve, Tax Drag & Quarantine Registry (Alt+L)', run: () => window.switchAppView && window.switchAppView('ledger-forensics') },
             { title: 'Universal Bot Settings Base', sub: 'CONFIG · Unified Fleet Settings, Quota Reset & Backtests', run: () => window.switchAppView && window.switchAppView('bot-settings') },
             { title: 'Darwin & ALPHA Intelligence Core', sub: 'INTEL · 50->12 Natural Selection, ELO Arena & Reality Gap', run: () => window.switchAppView && window.switchAppView('intelligence') },
             { title: 'Model & Predict Lab + Manual Ticket', sub: 'LAB · Neural Model Loader, Binance/CSV Predict & Ledger Report', run: () => window.switchAppView && window.switchAppView('model-lab') },
@@ -921,6 +922,7 @@
                 const k = e.key.toLowerCase();
                 if (k === 'b') { e.preventDefault(); window.switchAppView && window.switchAppView('bot-settings'); return; }
                 if (k === 'f') { e.preventDefault(); window.switchAppView && window.switchAppView('fleet-matrix'); return; }
+                if (k === 'l') { e.preventDefault(); window.switchAppView && window.switchAppView('ledger-forensics'); return; }
                 if (k === 'd') { e.preventDefault(); window.cycleDensityMode && window.cycleDensityMode(); return; }
                 if (k === 'r') { e.preventDefault(); window.toggleCommandRail && window.toggleCommandRail(); return; }
                 if (k === 'm') { e.preventDefault(); window.KronosMarketTape && window.KronosMarketTape.toggle(); return; }

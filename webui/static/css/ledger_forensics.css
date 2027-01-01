@@ -1,0 +1,212 @@
+/* ============================================================================
+ * KRONOS LEDGER FORENSICS & DISTILLED AUTOPSY STUDIO (#view-ledger-forensics)
+ * ============================================================================ */
+
+.lf-root {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.lf-hero-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 13px 16px;
+    background: linear-gradient(135deg, rgba(13, 19, 31, 0.96), rgba(16, 26, 44, 0.92));
+    border: 1px solid rgba(56, 189, 248, 0.24);
+    border-radius: var(--radius-md);
+}
+
+.lf-hero-title {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--text-primary);
+    letter-spacing: 0.02em;
+}
+
+.lf-hero-sub {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+}
+
+.lf-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.lf-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
+}
+
+@media (max-width: 1240px) {
+    .lf-kpi-row {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 700px) {
+    .lf-kpi-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.lf-kpi-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.lf-kpi-lbl {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+}
+
+.lf-kpi-val {
+    font-family: var(--font-mono);
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.lf-kpi-sub {
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+}
+
+.lf-chart-host {
+    position: relative;
+    width: 100%;
+    height: 300px;
+    min-height: 240px;
+    background: #070c15;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+}
+
+.lf-tooltip {
+    position: absolute;
+    pointer-events: none;
+    z-index: 20;
+    background: rgba(9, 14, 24, 0.96);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 7px;
+    padding: 8px 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-primary);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+    display: none;
+    min-width: 195px;
+}
+
+.lf-autopsy-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.lf-autopsy-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.lf-autopsy-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.lf-autopsy-track {
+    height: 7px;
+    border-radius: 99px;
+    background: rgba(148, 163, 184, 0.12);
+    overflow: hidden;
+}
+
+.lf-autopsy-fill {
+    height: 100%;
+    border-radius: 99px;
+    transition: width 0.25s ease;
+}
+
+.lf-calib-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.lf-calib-box {
+    background: var(--bg-subtle);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-radius: 6px;
+    padding: 7px 9px;
+}
+
+.lf-calib-lbl {
+    display: block;
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+
+.lf-calib-val {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent-cyan);
+    margin-top: 2px;
+}
+
+.lf-remedy-box {
+    margin-top: 10px;
+    padding: 9px 11px;
+    background: rgba(56, 189, 248, 0.07);
+    border: 1px solid rgba(56, 189, 248, 0.24);
+    border-radius: 6px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.lf-chip-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.lf-best-chip {
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #4ade80;
+    background: rgba(34, 197, 94, 0.12);
+    border: 1px solid rgba(34, 197, 94, 0.35);
+}

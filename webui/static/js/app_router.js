@@ -115,6 +115,8 @@ function switchAppView(viewName) {
         }, 80);
     } else if (viewName === 'fleet-matrix') {
         if (typeof window.loadFleetMatrix === 'function') window.loadFleetMatrix();
+    } else if (viewName === 'ledger-forensics') {
+        if (typeof window.loadLedgerForensics === 'function') window.loadLedgerForensics(true);
     }
 }
 

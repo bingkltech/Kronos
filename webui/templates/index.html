@@ -28,6 +28,7 @@
     <link rel="stylesheet" href="/static/css/twin_arbitrage_lab.css">
     <link rel="stylesheet" href="/static/css/fleet_matrix.css">
     <link rel="stylesheet" href="/static/css/live_market_tape.css">
+    <link rel="stylesheet" href="/static/css/ledger_forensics.css">
 </head>
 <body>
 
@@ -82,6 +83,9 @@
                 </button>
                 <button type="button" class="nav-tab" id="tab-fleet-matrix" onclick="switchAppView('fleet-matrix')" title="8-Bot Fleet Risk Matrix, Cross-Bot Attribution &amp; BOT-07 HVN-ABS Orderflow Cockpit">
                     <span class="nav-dot nav-dot-orange"></span> Fleet &amp; HVN-ABS
+                </button>
+                <button type="button" class="nav-tab" id="tab-ledger-forensics" onclick="switchAppView('ledger-forensics')" title="Consolidated Ledger Forensics, D3 PnL vs Fee Drag Curve &amp; Distilled Autopsy Studio (Alt+L)">
+                    <span class="nav-dot nav-dot-gold"></span> Ledger Forensics
                 </button>
                 <button type="button" class="nav-tab" id="tab-bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base: Unified Fleet Config Matrix, Live Quota &amp; Backtest Runner">
                     <span class="nav-dot nav-dot-cyan"></span> Bot Config Base
@@ -178,6 +182,7 @@
             <div class="kronos-rail-collapsed-icons">
                 <button type="button" class="kronos-rail-icon-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')" title="Macro Dashboard">🌐</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="fleet-matrix" onclick="switchAppView('fleet-matrix')" title="8-Bot Fleet Matrix &amp; BOT-07 HVN-ABS">🧱</button>
+                <button type="button" class="kronos-rail-icon-btn" data-rail-view="ledger-forensics" onclick="switchAppView('ledger-forensics')" title="Ledger Forensics &amp; Distilled Autopsy Studio">📊</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base">⚙️</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="intelligence" onclick="switchAppView('intelligence')" title="Darwin &amp; ALPHA Intelligence Core">🧠</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="model-lab" onclick="switchAppView('model-lab')" title="Model &amp; Predict Lab">🧪</button>
@@ -247,6 +252,7 @@
                     <div class="rail-jump-list">
                         <button type="button" class="rail-jump-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')"><span>🌐 Macro &amp; Ledger</span><span class="rail-jump-slot">MAIN</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="fleet-matrix" onclick="switchAppView('fleet-matrix')"><span>🧱 Fleet &amp; HVN-ABS</span><span class="rail-jump-slot">BOT-07</span></button>
+                        <button type="button" class="rail-jump-btn" data-rail-view="ledger-forensics" onclick="switchAppView('ledger-forensics')"><span>📊 Ledger Forensics</span><span class="rail-jump-slot">500T</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')"><span>⚙️ Bot Config Base</span><span class="rail-jump-slot">ALL</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="intelligence" onclick="switchAppView('intelligence')"><span>🧠 Darwin &amp; ALPHA</span><span class="rail-jump-slot">CORE</span></button>
                         <button type="button" class="rail-jump-btn" data-rail-view="model-lab" onclick="switchAppView('model-lab')"><span>🧪 Model &amp; Predict</span><span class="rail-jump-slot">LAB</span></button>
@@ -5185,6 +5191,173 @@
         </div>
     </div>
 
+    <!-- ======================================================================= -->
+    <!-- VIEW 15: CONSOLIDATED LEDGER FORENSICS & DISTILLED AUTOPSY STUDIO       -->
+    <!-- ======================================================================= -->
+    <div id="view-ledger-forensics" class="app-view" style="display: none;">
+        <div class="lf-root">
+            <div class="lf-hero-bar">
+                <div>
+                    <div class="lf-hero-title">Consolidated Ledger Forensics &amp; Distilled Autopsy Studio</div>
+                    <div class="lf-hero-sub">Exact-Decimal 500-trade cumulative PnL vs fee drag curve, Tiger &amp; Lightning distilled rules, and Quarantine Registry</div>
+                </div>
+                <div class="lf-controls">
+                    <span class="badge-regime badge-info" id="lf-sync-badge">Ready</span>
+                    <select id="lf-mode-filter" class="field-select field-select-sm" aria-label="Ledger Forensics Mode Filter">
+                        <option value="ALL" selected>ALL (Live + Paper)</option>
+                        <option value="LIVE">LIVE Only</option>
+                        <option value="PAPER">PAPER Only</option>
+                    </select>
+                    <select id="lf-bot-filter" class="field-select field-select-sm" aria-label="Ledger Forensics Bot Filter">
+                        <option value="ALL" selected>All Bots (Fleet)</option>
+                    </select>
+                    <button type="button" class="btn-secondary btn-sm" id="lf-export-json-btn">Export JSON</button>
+                    <button type="button" class="btn-primary btn-sm" id="lf-refresh-btn">Sync Forensics</button>
+                </div>
+            </div>
+
+            <div class="lf-kpi-row">
+                <div class="lf-kpi-card">
+                    <span class="lf-kpi-lbl">Analyzed Trades</span>
+                    <span class="lf-kpi-val text-cyan" id="lf-kpi-trades">--</span>
+                    <span class="lf-kpi-sub" id="lf-kpi-trades-sub">-- LIVE · -- PAPER</span>
+                </div>
+                <div class="lf-kpi-card">
+                    <span class="lf-kpi-lbl">Exact Cum Net PnL</span>
+                    <span class="lf-kpi-val" id="lf-kpi-net">--</span>
+                    <span class="lf-kpi-sub" id="lf-kpi-gross-sub">Gross: --</span>
+                </div>
+                <div class="lf-kpi-card">
+                    <span class="lf-kpi-lbl">Total Fee Drag</span>
+                    <span class="lf-kpi-val text-amber" id="lf-kpi-fees">--</span>
+                    <span class="lf-kpi-sub" id="lf-kpi-tax-sub">Lightning tax drag: -- bps</span>
+                </div>
+                <div class="lf-kpi-card">
+                    <span class="lf-kpi-lbl">Win Rate / PF</span>
+                    <span class="lf-kpi-val text-pos" id="lf-kpi-wr">--</span>
+                    <span class="lf-kpi-sub" id="lf-kpi-pf-sub">PF: --x</span>
+                </div>
+                <div class="lf-kpi-card">
+                    <span class="lf-kpi-lbl">Active Quarantines</span>
+                    <span class="lf-kpi-val text-neg" id="lf-kpi-quarantine">--</span>
+                    <span class="lf-kpi-sub" id="lf-kpi-best-sub">Best: --</span>
+                </div>
+                <div class="lf-kpi-card">
+                    <span class="lf-kpi-lbl">Scalper AWS Relay</span>
+                    <span class="lf-kpi-val text-purple" id="lf-kpi-aws">--</span>
+                    <span class="lf-kpi-sub" id="lf-kpi-audit-sub">--</span>
+                </div>
+            </div>
+
+            <div class="split-grid-60-40" data-split-pane="lf-top-split" data-split-default="58" data-drag-item="lf-top-row">
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Cumulative Net PnL vs Fee Drag Curve (/api/trades/consolidated)</span>
+                                <span class="panel-subtitle">BigInt 1e8 scaled Decimal accumulation · Hover any trade index for exact breakdown</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible">
+                        <div id="lf-d3-equity-host" class="lf-chart-host">
+                            <div class="empty-cell">Open Ledger Forensics to render cumulative PnL curve...</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Distilled Autopsy Breakdown &amp; Remedies</span>
+                                <span class="panel-subtitle">Tiger + Lightning distilled rules, calibrated parameters &amp; best performers</span>
+                            </div>
+                        </div>
+                        <div class="panel-header-actions">
+                            <button type="button" class="btn-secondary btn-sm" id="lf-distill-tiger-btn">Distill Tiger</button>
+                            <button type="button" class="btn-secondary btn-sm" id="lf-distill-scalper-btn">Distill Scalp</button>
+                            <button type="button" class="btn-secondary btn-sm" id="lf-sync-aws-btn">Sync AWS</button>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible">
+                        <div id="lf-autopsy-bars" class="lf-autopsy-list"></div>
+                        <div id="lf-calibrated-grid" class="lf-calib-grid"></div>
+                        <div id="lf-best-symbols" class="lf-chip-strip"></div>
+                        <div id="lf-remedy-box" class="lf-remedy-box"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="split-grid-2" data-split-pane="lf-bottom-split" data-split-default="50" data-drag-item="lf-bottom-row">
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Per-Symbol Consolidated Attribution</span>
+                                <span class="panel-subtitle">Sortable, searchable exact-Decimal symbol PnL, fee drag &amp; dominant exit</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Symbol</th>
+                                        <th>Trades (L/P)</th>
+                                        <th>Win Rate</th>
+                                        <th>Gross PnL</th>
+                                        <th>Fee Drag</th>
+                                        <th>Net PnL</th>
+                                        <th>Top Exit</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="lf-symbol-tbody">
+                                    <tr><td colspan="7" class="empty-cell">Loading symbol attribution...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Quarantine &amp; Toxicity Registry (Tiger + Lightning)</span>
+                                <span class="panel-subtitle">Active &amp; graduated toxic streak strikes with expiry timestamps</span>
+                            </div>
+                        </div>
+                        <div class="panel-header-actions">
+                            <button type="button" class="btn-danger btn-sm" id="lf-reset-quarantine-btn">Reset Quarantine</button>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Symbol</th>
+                                        <th>Status</th>
+                                        <th>Strikes</th>
+                                        <th>Reason</th>
+                                        <th>Mode</th>
+                                        <th>Quarantined (UTC)</th>
+                                        <th>Expiry (UTC)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="lf-quarantine-tbody">
+                                    <tr><td colspan="7" class="empty-cell">Loading quarantine registry...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
         </main>
     </div>
 
@@ -5240,6 +5413,7 @@
                 <div class="ksd-row"><span>Switch Views (Macro → Swarm)</span><kbd>1 – 9, 0</kbd></div>
                 <div class="ksd-row"><span>Universal Bot Config Base</span><kbd>Alt+B</kbd></div>
                 <div class="ksd-row"><span>8-Bot Fleet &amp; HVN-ABS Matrix</span><kbd>Alt+F</kbd></div>
+                <div class="ksd-row"><span>Ledger Forensics &amp; Autopsy Studio</span><kbd>Alt+L</kbd></div>
                 <div class="ksd-row"><span>Cycle Density / Toggle Rail / Tape</span><kbd>Alt+D / Alt+R / Alt+M</kbd></div>
             </div>
         </div>
@@ -5270,5 +5444,6 @@
     <script src="/static/js/twin_arbitrage_lab.js"></script>
     <script src="/static/js/fleet_matrix.js"></script>
     <script src="/static/js/live_market_tape.js"></script>
+    <script src="/static/js/ledger_forensics.js"></script>
 </body>
 </html>
