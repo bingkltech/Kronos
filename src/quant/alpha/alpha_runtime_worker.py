@@ -34,10 +34,12 @@ from src.quant.darwin.models import RegimeCell, RegimePlane
 from src.quant.alpha.alpha_ai_router import AlphaAIRouter
 from src.quant.alpha.alpha_arena import AlphaSelfPlayArena, ArenaMatchResult
 from src.quant.alpha.alpha_replay_buffer import AlphaReplayBuffer
+from src.quant.alpha.candle_loader import load_real_binance_candles
+from src.quant.alpha.fleet_consensus import FleetConsensusSynthesizer
 from src.quant.alpha.fleet_meta_labeler import AlphaFleetMetaLabeler
 from src.quant.alpha.policy_value_net import AlphaPolicyValueNet
 from src.quant.alpha.realistic_paper_broker import RealisticPaperBroker
-from src.quant.alpha.self_play_gym import AlphaZeroSelfPlayGym, load_real_binance_candles
+from src.quant.alpha.self_play_gym import AlphaZeroSelfPlayGym
 from src.quant.alpha.genome_evolver import DynamicAlphaEvolver
 from src.quant.alpha.sleeve1_paper_engine import Sleeve1PaperTrader
 from src.quant.alpha.sovereign_learner import (
@@ -1278,10 +1280,16 @@ class AlphaAutonomousLoop:
             state_path=os.path.join(data_dir, "alpha_dynamic_genome.json"),
             data_dir=data_dir,
         )
+        self.fleet_consensus = FleetConsensusSynthesizer(
+            sovereign=self.sovereign,
+            replay_buffer=self.replay_buffer,
+        )
         self.sleeve1_paper = Sleeve1PaperTrader(
             state_path=os.path.join(data_dir, "sleeve1_paper_state.json"),
             ledger_db_path=os.path.join(data_dir, "unified_trade_ledger.db"),
             sovereign=self.sovereign,
+            fleet_consensus=self.fleet_consensus,
+            active_genome_getter=lambda: self.evolver.champion,
         )
         self.last_sleeve1_signals: Dict[str, Any] = {}
         self.last_sleeve1_refresh: Dict[str, Any] = {}
@@ -1319,15 +1327,18 @@ class AlphaAutonomousLoop:
             for sym, res in sorted(blended_sigs.items()):
                 if res.get("available"):
                     side_rec = res["direction"] if res["direction"] in ("LONG", "SHORT") else "LONG"
-                    alloc = self.sovereign.recommend_risk_multiplier(
-                        "ALPHA_SLEEVE_1",
-                        "DONCHIAN_VOL_PARITY_20_30_40",
-                        sym,
-                        side_rec,
+                    bars_sym = ds.get(sym) or []
+                    eval_ts = bars_sym[-1].timestamp_ms if bars_sym else int(time.time() * 1000)
+                    alloc = self.fleet_consensus.recommend_pro_allocation(
+                        symbol=sym,
+                        side=side_rec,
+                        eval_ts_ms=eval_ts,
                         macro_regime=cur_macro,
+                        genome=self.evolver.champion,
                     )
                     res["alpha_risk_multiplier"] = alloc["multiplier"]
                     res["alpha_verdict"] = alloc["verdict"]
+                    res["fleet_consensus"] = alloc.get("components", {})
                 out[sym] = res
             self.last_sleeve1_signals = out
             if step_paper and ds:
@@ -1407,6 +1418,10 @@ class AlphaAutonomousLoop:
                 macro_regime_lookup=build_btc_regime_lookup(self.data_dir),
             )
             res["sovereign_learner"] = self.sovereign.snapshot()
+            res["fleet_consensus"] = self.fleet_consensus.snapshot(
+                macro_regime=compute_btc_macro_regime(self.data_dir),
+                genome=self.evolver.champion,
+            )
             res["dynamic_genome"] = self.evolver.snapshot()
             res["meta_labeler_rd"] = self.last_meta_labeler_result
             res["sleeve_1_signals"] = s1_sigs

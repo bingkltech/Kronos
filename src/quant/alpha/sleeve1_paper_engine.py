@@ -28,14 +28,14 @@ import logging
 import os
 import sqlite3
 import threading
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from ledger.writer import UnifiedLedgerWriter
 from src.quant.darwin.models import RegimeCell
 from src.quant.execution_realism import compute_dynamic_slippage_pct, compute_funding_drag_usd
+from src.quant.alpha.candle_loader import RealCandleBar
 from src.quant.alpha.safety_wrapper import AlphaImmutableSafetyWrapper
 from src.quant.alpha.schemas import AlphaAction
-from src.quant.alpha.self_play_gym import RealCandleBar
 from src.quant.alpha.sovereign_learner import (
     AlphaSovereignLearner,
     compute_btc_macro_regime,
@@ -76,11 +76,15 @@ class Sleeve1PaperTrader:
         initial_equity_usd: Decimal = Decimal("200.00"),
         sovereign: Optional[AlphaSovereignLearner] = None,
         safety: Optional[AlphaImmutableSafetyWrapper] = None,
+        fleet_consensus: Optional[Any] = None,
+        active_genome_getter: Optional[Callable[[], Any]] = None,
     ):
         self.state_path = state_path
         self.ledger_db_path = ledger_db_path
         self.sovereign = sovereign
         self.safety = safety or AlphaImmutableSafetyWrapper()
+        self.fleet_consensus = fleet_consensus
+        self.active_genome_getter = active_genome_getter
         self._lock = threading.Lock()
 
         self.initial_equity: Decimal = initial_equity_usd
@@ -403,13 +407,24 @@ class Sleeve1PaperTrader:
                     )
                     alpha_mult = ONE
                     alpha_verdict = "NEUTRAL"
-                    if self.sovereign is not None:
+                    if self.fleet_consensus is not None:
+                        active_genome = self.active_genome_getter() if self.active_genome_getter is not None else None
+                        alloc = self.fleet_consensus.recommend_pro_allocation(
+                            symbol=sym,
+                            side=target_dir,
+                            eval_ts_ms=last_bar.timestamp_ms,
+                            macro_regime=compute_btc_macro_regime(data_dir_resolved),
+                            genome=active_genome,
+                        )
+                        alpha_mult = _dec(alloc["multiplier"], "1.0")
+                        alpha_verdict = str(alloc["verdict"])
+                    elif self.sovereign is not None:
                         alloc = self.sovereign.recommend_risk_multiplier(
                             "ALPHA_SLEEVE_1",
                             "DONCHIAN_VOL_PARITY_20_30_40",
                             sym,
                             target_dir,
-                            macro_regime=compute_btc_macro_regime(),
+                            macro_regime=compute_btc_macro_regime(data_dir_resolved),
                         )
                         alpha_mult = _dec(alloc["multiplier"], "1.0")
                         alpha_verdict = str(alloc["verdict"])

@@ -1,8 +1,157 @@
+function drawAlphaDynamicChart(fwd, wf, s1p) {
+  const canvas = document.getElementById('alpha-dynamic-canvas');
+  if (!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth || 640;
+  const cssH = canvas.clientHeight || 210;
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  // Plot Track A (Forward) & Track B (WF) comparative bars: Raw vs Blind Haircut vs Alpha
+  const src = (fwd && (fwd.trades || 0) >= 3) ? fwd : (wf || {});
+  const rawV = parseFloat(src.raw_net_pnl_usd || '0');
+  const blindV = parseFloat(src.blind_haircut_net_pnl_usd || '0');
+  const alphaV = parseFloat(src.alpha_net_pnl_usd || '0');
+  const s1Ret = parseFloat((s1p && s1p.net_return_pct) || '0');
+
+  const bars = [
+    { label: 'Raw Fleet ($)', val: rawV, color: '#f87171' },
+    { label: 'Blind Haircut ($)', val: blindV, color: '#fbbf24' },
+    { label: 'Alpha-Weighted ($)', val: alphaV, color: '#34d399' },
+  ];
+  const maxAbs = Math.max(10, ...bars.map((b) => Math.abs(b.val)));
+  const padL = 18, padR = 18, padT = 24, padB = 34;
+  const plotW = cssW - padL - padR;
+  const plotH = cssH - padT - padB;
+  const zeroY = padT + plotH * 0.52;
+
+  // Zero baseline
+  ctx.strokeStyle = 'rgba(148,163,184,0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padL, zeroY);
+  ctx.lineTo(cssW - padR, zeroY);
+  ctx.stroke();
+
+  const slotW = plotW / bars.length;
+  bars.forEach((b, i) => {
+    const bw = Math.min(92, slotW * 0.55);
+    const x = padL + i * slotW + (slotW - bw) / 2;
+    const h = (Math.abs(b.val) / maxAbs) * (plotH * 0.44);
+    const y = b.val >= 0 ? zeroY - h : zeroY;
+    ctx.fillStyle = b.color;
+    ctx.fillRect(x, y, bw, Math.max(2, h));
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 11px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    const valTxt = `${b.val >= 0 ? '+' : '-'}$${Math.abs(b.val).toFixed(2)}`;
+    ctx.fillText(valTxt, x + bw / 2, b.val >= 0 ? Math.max(14, y - 5) : Math.min(cssH - 18, y + h + 13));
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10.5px ui-monospace, monospace';
+    ctx.fillText(b.label, x + bw / 2, cssH - 6);
+  });
+
+  // Top-right Sleeve 1 MTM badge
+  ctx.fillStyle = s1Ret >= 0 ? '#34d399' : '#f87171';
+  ctx.font = 'bold 11px ui-monospace, monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(`Sleeve 1 MTM: $${(s1p && s1p.mtm_equity_usd) || '200.00'} (${s1Ret >= 0 ? '+' : ''}${s1Ret.toFixed(2)}%)`, cssW - 12, 15);
+  ctx.restore();
+}
+
+function renderBot13VetoGates(data, fwd) {
+  const listEl = document.getElementById('q0-veto-gates-list');
+  const scoreEl = document.getElementById('q0-gates-score');
+  const overallEl = document.getElementById('q0-overall-badge');
+  if (!listEl) return;
+
+  const nm = data.neural_mastery || {};
+  const par = parseFloat(nm.live_paper_parity_pct || '100');
+  const s1p = data.sleeve_1_paper || {};
+  const s1Dd = parseFloat(s1p.lifetime_max_drawdown_pct || s1p.max_drawdown_pct || '0');
+  const s1Closed = parseInt(s1p.total_closed_trades || '0', 10);
+  const s1Ret = parseFloat(s1p.net_return_pct || '0');
+  const fml = data.fleet_meta_labeler || {};
+  const ta = fwd || data.shadow_audit_forward || {};
+  const taTrades = parseInt(ta.trades || '0', 10);
+  const taBots = parseInt(ta.distinct_bots_count || '0', 10);
+  const selDelta = parseFloat(ta.selectivity_delta_vs_haircut_usd || '0');
+  const beatsBlind = Boolean(ta.beats_blind_haircut);
+
+  const gates = [
+    {
+      label: 'G1 · Live-vs-Paper Parity (>= 85%)',
+      go: par >= 85.0 && !nm.parity_drift_flagged,
+      detail: `${par.toFixed(2)}%`,
+    },
+    {
+      label: 'G2 · Track A Forward Breadth (>= 40t, >= 3 bots)',
+      go: taTrades >= 40 && taBots >= 3,
+      detail: `${taTrades}/40 · ${taBots} bots`,
+    },
+    {
+      label: 'G3 · Blind-Haircut Selectivity (> $0)',
+      go: beatsBlind && selDelta > 0,
+      detail: `${selDelta >= 0 ? '+' : '-'}$${Math.abs(selDelta).toFixed(2)}`,
+    },
+    {
+      label: 'G4 · Sleeve 1 Survival Wall (DD < 15%)',
+      go: s1Dd < 15.0,
+      detail: `DD ${s1Dd.toFixed(2)}%`,
+    },
+    {
+      label: 'G5 · Sleeve 1 Graduation (>= 25 closed, net > 0)',
+      go: s1Closed >= 25 && s1Ret > 0,
+      detail: `${s1Closed}/25 · ${s1Ret >= 0 ? '+' : ''}${s1Ret.toFixed(2)}%`,
+    },
+    {
+      label: 'G6 · Brain A 18D Meta-Labeler Certified',
+      go: Boolean(fml.certified),
+      detail: `${fml.status || 'COLLECTING'} (${fml.real_18d_count || 0}/${fml.min_real_samples || 150})`,
+    },
+  ];
+
+  const goCount = gates.filter((g) => g.go).length;
+  if (scoreEl) scoreEl.textContent = `${goCount} / ${gates.length} GO`;
+  if (overallEl) {
+    const govReady = gates[0].go && gates[1].go && gates[2].go;
+    overallEl.textContent = govReady ? 'GOVERNOR: GO (CANARY READY)' : 'STATUS: HOLD / NO-GO';
+    overallEl.className = `pill ${govReady ? 'pill-green' : 'pill-red'}`;
+  }
+
+  listEl.innerHTML = gates.map((g) => {
+    const col = g.go ? '#22c55e' : '#ef4444';
+    const bg = g.go ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)';
+    const bd = g.go ? 'rgba(34,197,94,0.35)' : 'rgba(239,68,68,0.35)';
+    const tag = g.go ? 'GO' : 'NO-GO';
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-radius:6px;background:#0f172a;border:1px solid ${bd};">
+      <span style="color:#e2e8f0;font-weight:600;">${escHtml(g.label)}</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;">
+        <span style="color:#94a3b8;font-family:monospace;font-size:11px;">${escHtml(g.detail)}</span>
+        <span style="color:${col};background:${bg};border:1px solid ${bd};border-radius:999px;padding:1px 7px;font-weight:800;font-size:10px;">${tag}</span>
+      </span>
+    </div>`;
+  }).join('');
+}
+
+let _lastAlphaStateData = null;
+
 async function fetchAlphaState() {
   const res = await fetch('/api/alpha/state');
   if (!res.ok) return;
   const data = await res.json();
+  _lastAlphaStateData = data;
   renderState(data);
+  renderBot13VetoGates(data, data.shadow_audit_forward);
+  drawAlphaDynamicChart(data.shadow_audit_forward, null, data.sleeve_1_paper);
 }
 
 function drawEloChart(history) {
@@ -322,7 +471,13 @@ async function fetchShadowAudit() {
     const res = await fetch(`/api/alpha/shadow-audit?include_legacy_blowups=${incLegacy}`);
     if (!res.ok) return;
     const data = await res.json();
-    if (data.recorded_forward) renderForwardShadowAudit(data.recorded_forward);
+    if (data.recorded_forward) {
+      renderForwardShadowAudit(data.recorded_forward);
+      if (_lastAlphaStateData) {
+        renderBot13VetoGates(_lastAlphaStateData, data.recorded_forward);
+        drawAlphaDynamicChart(data.recorded_forward, data.walk_forward_replay, _lastAlphaStateData.sleeve_1_paper);
+      }
+    }
 
     const wf = data.walk_forward_replay || {};
     const wGate = wf.promotion_gate || {};

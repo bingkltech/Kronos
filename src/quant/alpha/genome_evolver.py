@@ -37,7 +37,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from src.quant.alpha.self_play_gym import RealCandleBar, load_real_binance_candles
+from src.quant.alpha.candle_loader import RealCandleBar, load_real_binance_candles
 
 logger = logging.getLogger("kronos.alpha.genome_evolver")
 

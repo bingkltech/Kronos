@@ -41,6 +41,36 @@
   </section>
 
   <main class="quad-grid">
+    <!-- QUADRANT 0B: BOT-13 Dynamic Charts & Green/Red GO / NO-GO Veto Gates Frame -->
+    <section class="card" id="q0-go-nogo" style="grid-column: 1 / -1;">
+      <div class="card-head">
+        <h2>BOT-13 Dynamic Performance Chart &amp; GO / NO-GO Veto Gates</h2>
+        <span id="q0-overall-badge" class="pill pill-cyan">EVALUATING...</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:14px;align-items:stretch;">
+        <div style="background:#0a101d;border:1px solid #1e293b;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:#94a3b8;">
+            <span><strong>Dynamic Counterfactual &amp; Sleeve 1 Chart</strong> (Raw vs. Blind Haircut vs. Alpha)</span>
+            <span id="q0-chart-legend" style="font-family:monospace;">
+              <span style="color:#f87171;">&#9632; Raw</span> &nbsp;
+              <span style="color:#fbbf24;">&#9632; Blind</span> &nbsp;
+              <span style="color:#34d399;">&#9632; Alpha</span>
+            </span>
+          </div>
+          <canvas id="alpha-dynamic-canvas" width="640" height="210" style="width:100%;height:210px;display:block;"></canvas>
+        </div>
+        <div style="background:#0a101d;border:1px solid #1e293b;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:#94a3b8;">
+            <span><strong>Veto Gates Matrix (GO / NO-GO)</strong></span>
+            <span id="q0-gates-score" style="font-family:monospace;color:#38bdf8;">0 / 6 GO</span>
+          </div>
+          <div id="q0-veto-gates-list" style="display:flex;flex-direction:column;gap:6px;font-size:11.5px;">
+            <div style="color:#64748b;">Loading live veto gates...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- HERO: ALPHA Neural Octopus Radar (Adapted from Stalking Tiger Dynamic Tentacle Engine) -->
     <section class="card" id="q0-octopus-radar" style="grid-column: 1 / -1;">
       <div class="card-head">

@@ -33,6 +33,11 @@ import torch
 import torch.nn.functional as F
 
 from src.quant.darwin.models import RegimeCell, RegimePlane
+from src.quant.alpha.candle_loader import (
+    DEFAULT_GYM_CRYPTO_SYMBOLS,
+    RealCandleBar,
+    load_real_binance_candles,
+)
 from src.quant.alpha.policy_value_net import AlphaPolicyValueNet
 from src.quant.alpha.schemas import ACTION_DIM, AlphaAction, AlphaStateTensor, STATE_DIM
 
@@ -42,26 +47,12 @@ ONE = Decimal("1")
 Q4 = Decimal("0.0001")
 Q2 = Decimal("0.01")
 
-# Native crypto majors only (TradFi NVDAUSDT/TQQQUSDT excluded from crypto Gym per Lesson #56)
-DEFAULT_GYM_CRYPTO_SYMBOLS = frozenset({"BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "LINKUSDT", "PEPEUSDT"})
-
 
 def _dec(val: Any, default: str = "0") -> Decimal:
     try:
         return Decimal(str(val))
     except (InvalidOperation, ValueError, TypeError):
         return Decimal(default)
-
-
-@dataclass(frozen=True)
-class RealCandleBar:
-    """Single real Binance OHLCV candle in strict Decimal."""
-    timestamp_ms: int
-    open: Decimal
-    high: Decimal
-    low: Decimal
-    close: Decimal
-    volume: Decimal
 
 
 @dataclass(frozen=True)
@@ -103,63 +94,6 @@ class OosGymEvalResult:
             "win_rate_pct": str(self.win_rate_pct),
             "action_counts": dict(self.action_counts),
         }
-
-
-def load_real_binance_candles(
-    data_dir: str = "data",
-    allowed_symbols: Optional[Sequence[str]] = None,
-    max_bars: int = 4500,
-) -> Dict[str, List[RealCandleBar]]:
-    """
-    Loads real Binance 1h OHLCV CSVs, preferring the full 6-month `data/alpha_history/`
-    archive (4,320 bars/symbol) over short 100-bar root snapshots when available.
-    Strictly tail-slices to `[-max_bars:]` (does NOT apply Kronos-small's 512-token
-    transformer limit to the flat-vector RL gym). Excludes TradFi perps.
-    """
-    allow = set(s.upper() for s in allowed_symbols) if allowed_symbols else set(DEFAULT_GYM_CRYPTO_SYMBOLS)
-    datasets: Dict[str, List[RealCandleBar]] = {}
-    search_dirs = [os.path.join(data_dir, "alpha_history_2y"), os.path.join(data_dir, "alpha_history"), data_dir]
-    candidate_paths: Dict[str, str] = {}
-    for d in search_dirs:
-        if not os.path.isdir(d):
-            continue
-        for path in sorted(glob.glob(os.path.join(d, "binance_*_1h.csv"))):
-            base = os.path.basename(path)
-            parts = base.replace(".csv", "").split("_")
-            if len(parts) < 3:
-                continue
-            sym = parts[1].upper()
-            if sym not in allow or sym in candidate_paths:
-                continue
-            candidate_paths[sym] = path
-
-    for sym, path in sorted(candidate_paths.items()):
-        bars: List[RealCandleBar] = []
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    ts_raw = str(row.get("timestamps") or row.get("timestamp") or "").strip()
-                    try:
-                        dt = datetime.datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
-                        if dt.tzinfo is None:
-                            dt = dt.replace(tzinfo=datetime.timezone.utc)
-                        ts_ms = int(dt.timestamp() * 1000)
-                    except Exception:
-                        continue
-                    o = _dec(row.get("open"))
-                    h = _dec(row.get("high"))
-                    l = _dec(row.get("low"))
-                    c = _dec(row.get("close"))
-                    v = _dec(row.get("volume"))
-                    if o <= ZERO or h <= ZERO or l <= ZERO or c <= ZERO or h < l:
-                        continue
-                    bars.append(RealCandleBar(timestamp_ms=ts_ms, open=o, high=h, low=l, close=c, volume=max(ZERO, v)))
-        except Exception:
-            continue
-        if len(bars) >= 80:
-            datasets[sym] = bars[-max_bars:]
-    return datasets
 
 
 def precompute_causal_bar_features(

@@ -1,13 +1,16 @@
 """
-src/quant/alpha/__init__.py — Kronos Autonomous Agent ALPHA Package.
+src/quant/alpha/__init__.py — Kronos Autonomous Agent ALPHA (`BOT-13`) Package (5-Ring Option B Architecture).
 
-Dual-Brain Architecture:
-- Brain A: AlphaZero-style Policy+Value learner (policy_value_net.py), Pessimistic Paper Broker
-  (realistic_paper_broker.py), Fleet Experience Replay Buffer (alpha_replay_buffer.py),
-  PC-Only Purged Walk-Forward ELO Arena (alpha_arena.py), and Immutable Safety Wrapper (safety_wrapper.py).
-- Brain B: Hybrid Gemini Free Tier + Local Ollama (qwen3:4b) AI Router & Proactive Coach (alpha_ai_router.py).
+5-Ring AST-Enforced Dual-Engine Architecture (see `docs/ALPHA_FORMAL_SPEC.md`):
+- Ring 0 (CORE_PHYSICS): schemas, contracts, candle_loader, safety_wrapper, realistic_paper_broker, alpha_replay_buffer.
+- Ring 1 (GOVERNOR / Universal Eye): sovereign_learner (Primary Bayesian Meta-Allocator V3),
+  fleet_meta_labeler (23D Calibrated Meta-Labeler), experience_recorder, shadow_audit, fleet_knowledge_loader.
+- Ring 2 (PRO_TRADER / All-Bots-Combined Engine): fleet_consensus (Multi-Archetype Fusion + 4h Contagion Shield),
+  genome_evolver (Dynamic 4-Primitive Evolver), sleeve1_paper_engine (24/7 Realistic Paper Trader).
+- Ring 3 (LEGACY_ARCHIVE / Quarantined R&D): policy_value_net, self_play_gym, alpha_arena, meta_labeler, alpha_ai_router.
+- Ring 4 (ORCHESTRATOR / FACADE): alpha_runtime_worker, __init__.
 
-Strictly air-gapped from live NEON execution.
+Strictly air-gapped from live NEON execution (`KRONOS_INSTANCE_TAG=PC`).
 """
 
 from src.quant.alpha.schemas import (
@@ -61,11 +64,22 @@ from src.quant.alpha.fleet_knowledge_loader import (
     compact_knowledge_for_prompt,
     load_fleet_knowledge_digest,
 )
+from src.quant.alpha.candle_loader import (
+    DEFAULT_GYM_CRYPTO_SYMBOLS,
+    RealCandleBar,
+    load_real_binance_candles,
+)
+from src.quant.alpha.contracts import (
+    ALPHA_MODULE_RINGS,
+    AlphaContractViolationError,
+    verify_alpha_ast_boundaries,
+    verify_multiplier_contract,
+)
+from src.quant.alpha.fleet_consensus import FleetConsensusSynthesizer
 from src.quant.alpha.self_play_gym import (
     AlphaZeroSelfPlayGym,
     OosGymEvalResult,
     SelfPlaySample,
-    load_real_binance_candles,
 )
 from src.quant.alpha.sovereign_learner import (
     AlphaSovereignLearner,
