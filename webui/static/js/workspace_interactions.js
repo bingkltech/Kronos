@@ -773,6 +773,8 @@
             { title: 'Macro Dashboard', sub: 'VIEW · Overview, Live Ledger & VWAP Radar', run: () => window.switchAppView && window.switchAppView('dashboard') },
             { title: '8-Bot Fleet Matrix & BOT-07 HVN-ABS', sub: 'FLEET · Cross-Bot Risk, D3 Attribution, Symbol Contention & DOM Wall', run: () => window.switchAppView && window.switchAppView('fleet-matrix') },
             { title: 'Ledger Forensics & Distilled Autopsy Studio', sub: 'FORENSICS · 500-Trade D3 Equity Curve, Tax Drag & Quarantine Registry (Alt+L)', run: () => window.switchAppView && window.switchAppView('ledger-forensics') },
+            { title: '8-Bot Signal & Exposure Desk', sub: 'RISK · Unified Brackets, BigInt Exposure Skew & Audit Stream (Alt+E)', run: () => window.switchAppView && window.switchAppView('signal-desk') },
+            { title: 'Toggle Right Live Signal Stream Rail', sub: 'LAYOUT · Collapse or expand resizable Signal Rail (Alt+S)', run: () => window.toggleSignalRail && window.toggleSignalRail() },
             { title: 'Universal Bot Settings Base', sub: 'CONFIG · Unified Fleet Settings, Quota Reset & Backtests', run: () => window.switchAppView && window.switchAppView('bot-settings') },
             { title: 'Darwin & ALPHA Intelligence Core', sub: 'INTEL · 50->12 Natural Selection, ELO Arena & Reality Gap', run: () => window.switchAppView && window.switchAppView('intelligence') },
             { title: 'Model & Predict Lab + Manual Ticket', sub: 'LAB · Neural Model Loader, Binance/CSV Predict & Ledger Report', run: () => window.switchAppView && window.switchAppView('model-lab') },
@@ -923,6 +925,8 @@
                 if (k === 'b') { e.preventDefault(); window.switchAppView && window.switchAppView('bot-settings'); return; }
                 if (k === 'f') { e.preventDefault(); window.switchAppView && window.switchAppView('fleet-matrix'); return; }
                 if (k === 'l') { e.preventDefault(); window.switchAppView && window.switchAppView('ledger-forensics'); return; }
+                if (k === 'e') { e.preventDefault(); window.switchAppView && window.switchAppView('signal-desk'); return; }
+                if (k === 's') { e.preventDefault(); window.toggleSignalRail && window.toggleSignalRail(); return; }
                 if (k === 'd') { e.preventDefault(); window.cycleDensityMode && window.cycleDensityMode(); return; }
                 if (k === 'r') { e.preventDefault(); window.toggleCommandRail && window.toggleCommandRail(); return; }
                 if (k === 'm') { e.preventDefault(); window.KronosMarketTape && window.KronosMarketTape.toggle(); return; }
@@ -1193,6 +1197,7 @@
 
         if (typeof window.resetSwarmView === 'function') window.resetSwarmView();
         if (typeof window.tigerResetView === 'function') window.tigerResetView();
+        if (typeof window.resetSignalRail === 'function') window.resetSignalRail();
 
         setTimeout(() => {
             window.dispatchEvent(new Event('resize'));

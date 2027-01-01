@@ -29,6 +29,7 @@
     <link rel="stylesheet" href="/static/css/fleet_matrix.css">
     <link rel="stylesheet" href="/static/css/live_market_tape.css">
     <link rel="stylesheet" href="/static/css/ledger_forensics.css">
+    <link rel="stylesheet" href="/static/css/signal_desk.css">
 </head>
 <body>
 
@@ -87,6 +88,9 @@
                 <button type="button" class="nav-tab" id="tab-ledger-forensics" onclick="switchAppView('ledger-forensics')" title="Consolidated Ledger Forensics, D3 PnL vs Fee Drag Curve &amp; Distilled Autopsy Studio (Alt+L)">
                     <span class="nav-dot nav-dot-gold"></span> Ledger Forensics
                 </button>
+                <button type="button" class="nav-tab" id="tab-signal-desk" onclick="switchAppView('signal-desk')" title="8-Bot Live Signal Stream, Cross-Bot Brackets &amp; BigInt Risk Exposure Desk (Alt+E)">
+                    <span class="nav-dot nav-dot-orange"></span> Signal Desk
+                </button>
                 <button type="button" class="nav-tab" id="tab-bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base: Unified Fleet Config Matrix, Live Quota &amp; Backtest Runner">
                     <span class="nav-dot nav-dot-cyan"></span> Bot Config Base
                 </button>
@@ -108,6 +112,9 @@
         <div class="topbar-right">
             <button type="button" class="btn-topbar-chip" onclick="openCommandPalette()" title="Open Global Command Palette (Ctrl+K / Cmd+K)">
                 <span>Command</span> <kbd>⌘K</kbd>
+            </button>
+            <button type="button" class="btn-topbar-chip" id="topbar-signal-rail-btn" onclick="toggleSignalRail()" title="Toggle Right-Side Live Signal &amp; Audit Rail (Alt+S)">
+                <span>Signals</span> <kbd>Alt+S</kbd>
             </button>
             <button type="button" class="btn-topbar-chip" id="topbar-shortcuts-btn" onclick="openShortcutsAndPresetsModal()" title="Workspace Layout Presets &amp; Keyboard Shortcuts (?)">
                 <span>Presets</span> <kbd>?</kbd>
@@ -183,6 +190,7 @@
                 <button type="button" class="kronos-rail-icon-btn is-active" data-rail-view="dashboard" onclick="switchAppView('dashboard')" title="Macro Dashboard">🌐</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="fleet-matrix" onclick="switchAppView('fleet-matrix')" title="8-Bot Fleet Matrix &amp; BOT-07 HVN-ABS">🧱</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="ledger-forensics" onclick="switchAppView('ledger-forensics')" title="Ledger Forensics &amp; Distilled Autopsy Studio">📊</button>
+                <button type="button" class="kronos-rail-icon-btn" data-rail-view="signal-desk" onclick="switchAppView('signal-desk')" title="8-Bot Signal &amp; Exposure Desk">📡</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="bot-settings" onclick="switchAppView('bot-settings')" title="Universal Bot Settings Base">⚙️</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="intelligence" onclick="switchAppView('intelligence')" title="Darwin &amp; ALPHA Intelligence Core">🧠</button>
                 <button type="button" class="kronos-rail-icon-btn" data-rail-view="model-lab" onclick="switchAppView('model-lab')" title="Model &amp; Predict Lab">🧪</button>
@@ -5358,7 +5366,194 @@
         </div>
     </div>
 
+    <!-- ======================================================================= -->
+    <!-- VIEW: 8-BOT LIVE SIGNAL & RISK EXPOSURE DESK (#view-signal-desk)        -->
+    <!-- ======================================================================= -->
+    <div id="view-signal-desk" class="app-view" style="display: none;">
+        <div class="view-stack" data-drag-group="signal-desk-panels">
+            <div class="panel control-bar" data-drag-item="sd-cmd-bar">
+                <div class="control-bar-metrics">
+                    <div class="control-metric-item">
+                        <span class="control-metric-label">8-Bot Sentinel</span>
+                        <span class="control-metric-value text-cyan">SIGNAL &amp; EXPOSURE DESK</span>
+                    </div>
+                    <div class="control-metric-item">
+                        <span class="control-metric-label">Telemetry Sync</span>
+                        <span class="control-metric-value text-pos" id="sd-sync-chip">Syncing...</span>
+                    </div>
+                    <div class="control-metric-item">
+                        <span class="control-metric-label">Audit Stream Filter</span>
+                        <div class="btn-row" style="gap: 4px;">
+                            <button type="button" class="rail-mini-btn is-active" data-sd-sev="ALL">ALL</button>
+                            <button type="button" class="rail-mini-btn" data-sd-sev="FILL">FILL</button>
+                            <button type="button" class="rail-mini-btn" data-sd-sev="VETO">VETO</button>
+                            <button type="button" class="rail-mini-btn" data-sd-sev="WARN">WARN</button>
+                            <button type="button" class="rail-mini-btn" data-sd-sev="ALPHA">ALPHA</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="control-bar-actions">
+                    <button type="button" class="btn-primary btn-sm" onclick="loadSignalDesk()">Sync All 8 Bots</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="exportSignalDeskCsv()">Export Audit CSV</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="toggleSignalRail()">Toggle Signal Rail</button>
+                </div>
+            </div>
+
+            <!-- 5-Card Exact-Decimal Exposure KPI Strip -->
+            <div class="metrics-grid-5" data-drag-group="signal-desk-kpis" data-drag-item="sd-kpi-row">
+                <div class="metric-card" data-drag-item="sd-k-contracts">
+                    <div class="card-header"><span class="card-title">Active Fleet Contracts</span></div>
+                    <div class="card-value text-cyan" id="sd-kpi-contracts">0 Active</div>
+                    <div class="card-sub">Open positions &amp; resting GTX limits</div>
+                </div>
+                <div class="metric-card" data-drag-item="sd-k-notional">
+                    <div class="card-header"><span class="card-title">Gross Notional Exposure</span></div>
+                    <div class="card-value" id="sd-kpi-notional">$0.00</div>
+                    <div class="card-sub">BigInt 1e8 exact decimal sum</div>
+                </div>
+                <div class="metric-card" data-drag-item="sd-k-skew">
+                    <div class="card-header"><span class="card-title">Directional Skew (L / S)</span></div>
+                    <div class="card-value text-pos" id="sd-kpi-skew">50.0% L / 50.0% S</div>
+                    <div class="card-sub">Cross-bot net directional bias</div>
+                </div>
+                <div class="metric-card" data-drag-item="sd-k-upnl">
+                    <div class="card-header"><span class="card-title">Unrealized Fleet PnL</span></div>
+                    <div class="card-value" id="sd-kpi-upnl">$0.00</div>
+                    <div class="card-sub">Mark-to-market open brackets</div>
+                </div>
+                <div class="metric-card" data-drag-item="sd-k-events">
+                    <div class="card-header"><span class="card-title">Unified Audit Events</span></div>
+                    <div class="card-value text-amber" id="sd-kpi-events">0 (0 Alerts)</div>
+                    <div class="card-sub">Decisions, vetoes, ratchets &amp; autopsies</div>
+                </div>
+            </div>
+
+            <!-- Directional Skew Progress Bar -->
+            <div class="sd-skew-bar-card" data-drag-item="sd-skew-card">
+                <div class="sd-skew-meta">
+                    <span class="text-pos" id="sd-skew-long-lbl">LONG: $0.00 (50.0%)</span>
+                    <span style="color: var(--text-muted);">FLEET DIRECTIONAL EXPOSURE BALANCE</span>
+                    <span class="text-neg" id="sd-skew-short-lbl">SHORT: $0.00 (50.0%)</span>
+                </div>
+                <div class="sd-skew-track">
+                    <div class="sd-skew-long" id="sd-skew-long-bar" style="width: 50%;"></div>
+                    <div class="sd-skew-short" id="sd-skew-short-bar" style="width: 50%;"></div>
+                </div>
+            </div>
+
+            <!-- Resizable Split Pane: Active Brackets Sentinel vs 8-Bot Audit Stream -->
+            <div class="split-grid-2" data-split-pane="signal-desk-split" data-split-default="48" data-drag-item="sd-main-split">
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">Cross-Bot Active Brackets &amp; Resting Limits</span>
+                                <span class="panel-subtitle">All open positions across BOT-01..BOT-08 with 1-click flatten/close</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible">
+                        <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Bot</th>
+                                        <th>Symbol</th>
+                                        <th>Side</th>
+                                        <th>State</th>
+                                        <th>Entry/Limit</th>
+                                        <th>Stop Loss</th>
+                                        <th>Take Profit</th>
+                                        <th>Unrealized PnL</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sd-brackets-tbody">
+                                    <tr><td colspan="9" class="empty-cell">Aggregating active brackets across 8 bots...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel" data-collapsible="true">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-title-group">
+                                <span class="panel-title">8-Bot Live Signal, Veto &amp; Audit Stream</span>
+                                <span class="panel-subtitle">Chronological telemetry across NEON-5/6, Kronos-AI, Darwin, ALPHA, Tiger &amp; Scalper</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="panel-body-collapsible">
+                        <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Time (UTC)</th>
+                                        <th>Bot</th>
+                                        <th>Severity</th>
+                                        <th>Symbol</th>
+                                        <th>Event Message</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sd-events-tbody">
+                                    <tr><td colspan="5" class="empty-cell">Streaming fleet audit logs...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 8-Bot Slot Capacity & Ownership Matrix -->
+            <div class="panel" data-drag-item="sd-slots-panel" data-collapsible="true">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <div class="panel-title-group">
+                            <span class="panel-title">8-Bot Slot Utilization &amp; Quick Cockpit Navigation</span>
+                            <span class="panel-subtitle">Live concurrency caps &amp; execution states across all 8 bots</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="panel-body-collapsible">
+                    <div id="sd-slots-grid" class="sd-slots-grid"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
         </main>
+
+        <div id="kronos-signal-splitter" class="kronos-signal-splitter" role="separator" aria-orientation="vertical" title="Drag left or right to resize Signal Rail · Double-click to reset"></div>
+        <aside id="kronos-signal-rail" class="kronos-signal-rail is-collapsed" aria-label="Right-Side Live Signal and Alert Rail">
+            <div class="ksr-header">
+                <div class="ksr-brand">
+                    <span class="pulse-dot" style="background: #f59e0b;"></span>
+                    <span class="ksr-brand-text">SIGNAL STREAM</span>
+                </div>
+                <button type="button" class="kronos-rail-toggle-btn" onclick="toggleSignalRail()" title="Collapse / Expand Signal Rail (Alt+S)" aria-label="Toggle Signal Rail">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="9 18 15 12 9 6"></polyline>
+                    </svg>
+                </button>
+            </div>
+            <div class="ksr-collapsed-strip">
+                <button type="button" class="kronos-rail-icon-btn" onclick="toggleSignalRail(false)" title="Expand Live Signal Rail (Alt+S)">📡</button>
+                <span class="ksr-badge-pill" id="ksr-collapsed-count" title="Active Signals &amp; Alerts">0</span>
+                <button type="button" class="kronos-rail-icon-btn" onclick="switchAppView('signal-desk')" title="Open Signal &amp; Exposure Desk (Alt+E)">🛡️</button>
+            </div>
+            <div class="ksr-filters">
+                <button type="button" class="ksr-chip active" data-ksr-filter="ALL">ALL</button>
+                <button type="button" class="ksr-chip" data-ksr-filter="FILL">FILL</button>
+                <button type="button" class="ksr-chip" data-ksr-filter="VETO">VETO</button>
+                <button type="button" class="ksr-chip" data-ksr-filter="WARN">WARN</button>
+                <button type="button" class="ksr-chip" data-ksr-filter="ALPHA">ALPHA</button>
+            </div>
+            <div class="ksr-body" id="ksr-feed-host">
+                <div class="empty-cell" style="padding: 16px; text-align: center;">Connecting to 8-bot stream...</div>
+            </div>
+        </aside>
     </div>
 
     <!-- SLIDE-OVER QUICK-INSPECT DRAWER -->
@@ -5414,6 +5609,8 @@
                 <div class="ksd-row"><span>Universal Bot Config Base</span><kbd>Alt+B</kbd></div>
                 <div class="ksd-row"><span>8-Bot Fleet &amp; HVN-ABS Matrix</span><kbd>Alt+F</kbd></div>
                 <div class="ksd-row"><span>Ledger Forensics &amp; Autopsy Studio</span><kbd>Alt+L</kbd></div>
+                <div class="ksd-row"><span>8-Bot Signal &amp; Exposure Desk</span><kbd>Alt+E</kbd></div>
+                <div class="ksd-row"><span>Toggle Right Live Signal Rail</span><kbd>Alt+S</kbd></div>
                 <div class="ksd-row"><span>Cycle Density / Toggle Rail / Tape</span><kbd>Alt+D / Alt+R / Alt+M</kbd></div>
             </div>
         </div>
@@ -5445,5 +5642,6 @@
     <script src="/static/js/fleet_matrix.js"></script>
     <script src="/static/js/live_market_tape.js"></script>
     <script src="/static/js/ledger_forensics.js"></script>
+    <script src="/static/js/signal_desk.js"></script>
 </body>
 </html>

@@ -117,6 +117,8 @@ function switchAppView(viewName) {
         if (typeof window.loadFleetMatrix === 'function') window.loadFleetMatrix();
     } else if (viewName === 'ledger-forensics') {
         if (typeof window.loadLedgerForensics === 'function') window.loadLedgerForensics(true);
+    } else if (viewName === 'signal-desk') {
+        if (typeof window.loadSignalDesk === 'function') window.loadSignalDesk();
     }
 }
 

@@ -55,6 +55,8 @@
     { id: 'intel-darwin-slots-tbody', title: 'Darwin 50 -> 12 Habitat Slots', placeholder: 'Filter symbol, stage, habitat, x_t...' },
     { id: 'lf-symbol-tbody', title: 'Ledger Symbol Attribution', placeholder: 'Filter symbol, reason, net pnl...' },
     { id: 'lf-quarantine-tbody', title: 'Quarantine & Toxicity Registry', placeholder: 'Filter symbol, status, reason...' },
+    { id: 'sd-brackets-tbody', title: 'Cross-Bot Active Brackets', placeholder: 'Filter bot, symbol, side, status...' },
+    { id: 'sd-events-tbody', title: '8-Bot Unified Signal & Audit Stream', placeholder: 'Filter bot, severity, symbol, message...' },
   ];
 
   const registry = new Map();

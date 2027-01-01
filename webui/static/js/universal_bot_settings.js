@@ -374,17 +374,49 @@
         name: 'PURE KRONOS-AI CONE',
         category: 'META',
         viewTab: 'forecaster',
-        configSource: '/api/kronos-bot/state',
-        enabled: Boolean(kronosSt.auto_entry_enabled ?? true),
-        execMode: String(kronosSt.model_mode || 'CHRONOS_CONE'),
+        configSource: '/api/kronos-bot/state + /control',
+        enabled: Boolean(kronosSt.auto_trade ?? kronosSt.auto_entry_enabled ?? true),
+        execMode: String((kronosSt.config && kronosSt.config.model_mode) || kronosSt.model_mode || 'two_stage'),
         riskPct: String(kronosSt.risk_per_trade_pct ?? '1.5'),
         maxLev: String(kronosSt.max_leverage ?? '3'),
-        maxConc: String(kronosSt.max_concurrent_positions ?? '2'),
-        tpTarget: 'Cone P90',
-        feeGuard: 'Causal 512-Bar Tail',
-        rawConfig: kronosSt,
-        saveEndpoint: null,
-        sections: [],
+        maxConc: String((kronosSt.config && kronosSt.config.max_concurrent_positions) ?? kronosSt.max_concurrent_positions ?? '2'),
+        tpTarget: `R:R ${(kronosSt.config && kronosSt.config.min_rr_ratio) ?? '1.60'}`,
+        feeGuard: `EV >= ${(kronosSt.config && kronosSt.config.min_net_ev_pct) ?? '0.0050'}`,
+        rawConfig: { ...kronosSt, ...(kronosSt.config || {}), auto_trade: Boolean(kronosSt.auto_trade) },
+        saveEndpoint: '/api/kronos-bot/control',
+        sections: [
+          {
+            title: 'Autonomous Neural Engine',
+            fields: [
+              { key: 'auto_trade', path: 'auto_trade', label: 'Hourly Auto-Trade Armed', type: 'boolean' },
+              { key: 'model_mode', path: 'model_mode', label: 'Model Mode', type: 'select', options: ['two_stage', 'mini', 'small'] },
+            ],
+          },
+          {
+            title: 'Trajectory Cone & Qualification Gates',
+            fields: [
+              { key: 'horizon_bars', path: 'horizon_bars', label: 'Horizon Bars (4-48)', type: 'int' },
+              { key: 'stage_a_samples', path: 'stage_a_samples', label: 'Stage-A Samples (8-64)', type: 'int' },
+              { key: 'stage_b_samples', path: 'stage_b_samples', label: 'Stage-B Samples (8-64)', type: 'int' },
+              { key: 'temperature', path: 'temperature', label: 'Sampling Temperature', type: 'decimal_num' },
+              { key: 'min_consensus', path: 'min_consensus', label: 'Min Consensus', type: 'decimal_str' },
+              { key: 'min_net_ev_pct', path: 'min_net_ev_pct', label: 'Min Net EV (%)', type: 'decimal_str' },
+              { key: 'min_rr_ratio', path: 'min_rr_ratio', label: 'Min R:R Ratio', type: 'decimal_str' },
+            ],
+          },
+        ],
+        customSave: async (patch) => {
+          if (patch.auto_trade !== undefined) {
+            await axios.post('/api/kronos-bot/control', { action: 'auto_trade', enabled: Boolean(patch.auto_trade) });
+          }
+          const knobKeys = ['model_mode', 'horizon_bars', 'stage_a_samples', 'stage_b_samples', 'temperature', 'min_consensus', 'min_net_ev_pct', 'min_rr_ratio'];
+          const knobs = {};
+          knobKeys.forEach((k) => { if (patch[k] !== undefined) knobs[k] = patch[k]; });
+          if (Object.keys(knobs).length > 0) {
+            await axios.post('/api/kronos-bot/control', { action: 'knobs', knobs });
+          }
+          return 'BOT-08 Pure Kronos-AI controls & knobs updated.';
+        },
       },
       {
         canonicalId: 'CAPITAL_RECYCLER',
@@ -410,7 +442,7 @@
         name: 'DARWIN & ALPHA',
         category: 'META',
         viewTab: 'intelligence',
-        configSource: '/api/darwin/state + /api/alpha/state',
+        configSource: '/api/darwin/control/* + /api/alpha/control/*',
         enabled: !(res.alpha && res.alpha.training_paused),
         execMode: String((res.darwin && res.darwin.enforcement_mode) || 'ADVISORY'),
         riskPct: `ELO ${(res.alpha && res.alpha.active_champion && res.alpha.active_champion.elo_rating) ?? '1200'}`,
@@ -418,9 +450,78 @@
         maxConc: `${(res.darwin && res.darwin.funnel && res.darwin.funnel.total_candidates) ?? 50} Pool`,
         tpTarget: `PF ${(res.alpha && res.alpha.north_star && res.alpha.north_star.alpha_profit_factor) ?? '0.00'}x`,
         feeGuard: `Parity ${(res.alpha && res.alpha.neural_mastery && res.alpha.neural_mastery.live_paper_parity_pct) ?? '100'}%`,
-        rawConfig: { darwin: res.darwin || {}, alpha: res.alpha || {} },
-        saveEndpoint: null,
-        sections: [],
+        rawConfig: {
+          enforcement_mode: String((res.darwin && res.darwin.enforcement_mode) || 'ADVISORY'),
+          training_paused: Boolean(res.alpha && res.alpha.training_paused),
+          darwin: res.darwin || {},
+          alpha: res.alpha || {},
+        },
+        saveEndpoint: '/api/darwin/control/mode',
+        sections: [
+          {
+            title: 'Darwin Habitat Governor & ALPHA Self-Play',
+            fields: [
+              { key: 'enforcement_mode', path: 'enforcement_mode', label: 'Darwin Enforcement Mode', type: 'select', options: ['ADVISORY', 'ENFORCE'] },
+              { key: 'training_paused', path: 'training_paused', label: 'Pause ALPHA Self-Play Training', type: 'boolean' },
+            ],
+          },
+        ],
+        customSave: async (patch) => {
+          if (patch.enforcement_mode !== undefined) {
+            await axios.post('/api/darwin/control/mode', { mode: String(patch.enforcement_mode) });
+          }
+          if (patch.training_paused !== undefined) {
+            await axios.post('/api/alpha/control/pause', { paused: Boolean(patch.training_paused) });
+          }
+          return 'Darwin enforcement & ALPHA training state updated.';
+        },
+      },
+      {
+        canonicalId: 'GLOBAL_SAFETY',
+        slot: 'FLEET',
+        name: 'GLOBAL FLEET OVERRIDES',
+        category: 'META',
+        viewTab: 'signal-desk',
+        configSource: '/api/contra/* + /api/storm/*',
+        enabled: Boolean((res.contra && res.contra.contra_mode) || (res.storm && res.storm.status && res.storm.status.is_storm_active)),
+        execMode: (res.storm && res.storm.status && res.storm.status.is_storm_active) ? 'STORM_CLAMP' : 'CALM_WATERS',
+        riskPct: (res.contra && res.contra.contra_mode) ? 'CONTRA ON' : 'NORMAL',
+        maxLev: '5x Cap',
+        maxConc: (res.storm && res.storm.status && res.storm.status.is_storm_active) ? '1M / 1S' : '6M / 3S',
+        tpTarget: 'Mirrored on Contra',
+        feeGuard: 'Anti-Bloat Guard',
+        rawConfig: {
+          contra_mode: Boolean(res.contra && res.contra.contra_mode),
+          storm_active: Boolean(res.storm && res.storm.status && res.storm.status.is_storm_active),
+          storm_duration_minutes: 60,
+          contra: res.contra || {},
+          storm: res.storm || {},
+        },
+        saveEndpoint: '/api/contra/toggle',
+        sections: [
+          {
+            title: 'Terminal-Wide Execution Overrides',
+            fields: [
+              { key: 'contra_mode', path: 'contra_mode', label: 'Contra Mode (Invert All Signals)', type: 'boolean' },
+              { key: 'storm_active', path: 'storm_active', label: 'Tsunami Storm Clamp (1M / 1S)', type: 'boolean' },
+              { key: 'storm_duration_minutes', path: 'storm_duration_minutes', label: 'Storm Duration (minutes)', type: 'int' },
+            ],
+          },
+        ],
+        customSave: async (patch) => {
+          if (patch.contra_mode !== undefined) {
+            await axios.post('/api/contra/toggle', { contra_mode: Boolean(patch.contra_mode) });
+          }
+          if (patch.storm_active !== undefined) {
+            await axios.post('/api/storm/toggle', {
+              action: patch.storm_active ? 'activate' : 'cancel',
+              duration_minutes: Number(patch.storm_duration_minutes || 60),
+            });
+          }
+          if (typeof global.loadMacroOverview === 'function') global.loadMacroOverview();
+          if (typeof global.updateStormProtocolUI === 'function') global.updateStormProtocolUI();
+          return 'Global Fleet Contra & Storm overrides synchronized.';
+        },
       },
     ];
   }
@@ -441,6 +542,8 @@
       ['recycler', '/api/recycler/status'],
       ['darwin', '/api/darwin/state'],
       ['alpha', '/api/alpha/state'],
+      ['contra', '/api/contra/status'],
+      ['storm', '/api/storm/status'],
     ];
 
     const results = {};
@@ -721,15 +824,20 @@
     });
 
     const saveBtn = document.getElementById('ubs-save-btn');
-    if (saveBtn && bot.saveEndpoint) {
+    if (saveBtn && (bot.saveEndpoint || bot.customSave)) {
       saveBtn.addEventListener('click', async () => {
         if (!Object.keys(state.dirtyPatch).length) return;
         saveBtn.disabled = true;
         saveBtn.textContent = 'Saving...';
         try {
-          const payload = bot.buildSavePayload ? bot.buildSavePayload(state.dirtyPatch) : state.dirtyPatch;
-          const resp = await axios.post(bot.saveEndpoint, payload);
-          notify((resp.data && resp.data.message) || `${bot.slot} configuration saved.`, 'success');
+          if (typeof bot.customSave === 'function') {
+            const customMsg = await bot.customSave(state.dirtyPatch);
+            notify(customMsg || `${bot.slot} configuration saved.`, 'success');
+          } else {
+            const payload = bot.buildSavePayload ? bot.buildSavePayload(state.dirtyPatch) : state.dirtyPatch;
+            const resp = await axios.post(bot.saveEndpoint, payload);
+            notify((resp.data && resp.data.message) || `${bot.slot} configuration saved.`, 'success');
+          }
           await fetchAllBotConfigs();
         } catch (err) {
           notify((err.response && err.response.data && err.response.data.error) || `Failed to save ${bot.slot} config`, 'error');
