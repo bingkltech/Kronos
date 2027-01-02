@@ -468,6 +468,9 @@
                 if (typeof window.resizeTwinArbitrageCharts === 'function') {
                     window.resizeTwinArbitrageCharts();
                 }
+                if (typeof window.resizeTigerRadarCanvas === 'function') {
+                    window.resizeTigerRadarCanvas();
+                }
             });
 
             window.addEventListener('pointerup', (e) => {
@@ -480,11 +483,17 @@
                     const pct = ((e.clientX - rect.left) / rect.width) * 100;
                     applySplitRatio(container, pct, true);
                 }
+                if (typeof window.resizeTigerRadarCanvas === 'function') {
+                    window.resizeTigerRadarCanvas();
+                }
                 setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
             });
 
             handle.addEventListener('dblclick', () => {
                 applySplitRatio(container, defaultPct, true);
+                if (typeof window.resizeTigerRadarCanvas === 'function') {
+                    window.resizeTigerRadarCanvas();
+                }
                 setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
                 showKronosToast('Split pane ratio reset to default.', 'info', 1800);
             });
@@ -496,6 +505,9 @@
                 const step = e.shiftKey ? 5 : 2;
                 const next = e.key === 'ArrowLeft' ? current - step : current + step;
                 applySplitRatio(container, next, true);
+                if (typeof window.resizeTigerRadarCanvas === 'function') {
+                    window.resizeTigerRadarCanvas();
+                }
                 window.dispatchEvent(new Event('resize'));
             });
         });

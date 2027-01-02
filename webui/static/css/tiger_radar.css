@@ -656,3 +656,125 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* Stalking Tiger Workstation Upgrades: Prey Toolbar, Distill Strip & Tape Filters */
+.tiger-main-grid.is-split-ready .tiger-radar-card,
+.tiger-main-grid.is-split-ready .tiger-tactical-deck {
+    min-width: 300px;
+}
+
+.tiger-prey-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.tiger-prey-search-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.tiger-prey-search {
+    flex: 1;
+    background: var(--bg-input, #0a101b);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 5px 9px;
+    outline: none;
+    transition: border-color 0.15s ease;
+}
+
+.tiger-prey-search:focus {
+    border-color: var(--accent-cyan);
+}
+
+.tiger-filter-pills {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.tiger-filter-pill {
+    appearance: none;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-subtle);
+    border-radius: 5px;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 8px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.tiger-filter-pill:hover {
+    color: var(--text-primary);
+    border-color: var(--border-medium);
+}
+
+.tiger-filter-pill.active {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: var(--accent-cyan);
+    color: var(--accent-cyan);
+}
+
+.tiger-prey-actions-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.tiger-prey-inspect-btn {
+    appearance: none;
+    background: rgba(56, 189, 248, 0.1);
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    color: var(--accent-cyan);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    border-radius: 4px;
+    padding: 2px 7px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.tiger-prey-inspect-btn:hover {
+    background: rgba(56, 189, 248, 0.22);
+    color: #ffffff;
+}
+
+.tiger-distill-strip {
+    margin-top: 8px;
+    padding: 7px 9px;
+    border-radius: var(--radius-sm);
+    background: rgba(56, 189, 248, 0.06);
+    border: 1px solid rgba(56, 189, 248, 0.2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-secondary);
+}
+
+.tiger-tape-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.tiger-sieve-panel {
+    margin-bottom: 18px;
+}
+

@@ -1200,6 +1200,7 @@
             </div>
         </div>
 
+        <div class="split-grid-2" data-split-pane="bot-history-decisions-split" data-split-default="55" data-drag-item="bot-history-split-row">
         <!-- Paper Trading Performance & Win/Loss History -->
         <div class="panel" data-drag-item="bot-history" data-collapsible="true">
             <div class="panel-header">
@@ -1283,6 +1284,7 @@
                     </table>
                 </div>
             </div>
+        </div>
         </div>
 
         <!-- Trade Outcomes & Lessons Learned Table -->
@@ -1608,6 +1610,7 @@
             </div>
         </div>
 
+        <div class="split-grid-2" data-split-pane="live-history-decisions-split" data-split-default="54" data-drag-item="live-history-split-row">
         <!-- Real Live Executed Trade History & Realized PnL -->
         <div class="panel" data-drag-item="live-trades" data-collapsible="true">
             <div class="panel-header">
@@ -1678,6 +1681,7 @@
                     </table>
                 </div>
             </div>
+        </div>
         </div>
 
         <!-- Bayesian Adaptive Learning & Shared Intelligence Section -->
@@ -2627,7 +2631,9 @@
                         <span class="tiger-contra-dot"></span>
                         <span id="tigerContraBtnText">CONTRA: OFF</span>
                     </button>
+                    <button type="button" class="btn-primary btn-sm" id="btn-tiger-sonar-scan" onclick="triggerTigerSonarScan()" title="Trigger immediate Binance Prey Sieve scan (POST /api/tiger/scan)">⚡ Sonar Scan Now</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="fetchTigerRadarData()">Refresh</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot-settings'); window.loadUniversalBotSettings && window.loadUniversalBotSettings('STALKING_TIGER');" title="Edit Stalking Tiger Config in Universal Settings Base">⚙ Config</button>
                     <button type="button" class="btn-secondary btn-sm" style="border-color: rgba(234, 179, 8, 0.4); color: #fde047;" onclick="switchAppView('swarm')">Swarm Deck</button>
                 </div>
             </div>
@@ -2660,8 +2666,8 @@
             </div>
         </div>
 
-        <!-- Master Resizable Split Grid -->
-        <div class="tiger-main-grid" id="tiger-main-grid">
+        <!-- Master Resizable Universal Split Grid -->
+        <div class="tiger-main-grid" id="tiger-main-grid" data-split-pane="tiger-main-split" data-split-default="56">
             <!-- Left: 60 FPS Interactive Pannable & Zoomable Canvas Radar -->
             <div class="tiger-radar-card" id="tiger-radar-pane">
                 <div class="tiger-radar-header">
@@ -2711,18 +2717,30 @@
                 </div>
             </div>
 
-            <!-- Draggable Vertical Splitter -->
-            <div class="tiger-v-splitter" id="tiger-v-splitter" title="Drag left or right to resize Radar vs Tactical Deck"></div>
-
             <!-- Right: Draggable Tactical Deck -->
             <div class="tiger-tactical-deck" id="tiger-tactical-pane" data-drag-group="tiger-tactical-cards">
-                <!-- Card 1: 5 Hot Prey Leaderboard -->
+                <!-- Card 1: Hot Prey Leaderboard + Search/Filter -->
                 <div class="tiger-card" data-drag-item="tc-prey">
                     <div class="tiger-card-header">
-                        <div class="tiger-card-title text-cyan">5 Hot Prey Pool (Live Stalking)</div>
-                        <span class="badge badge-info">ZERO-WEIGHT WS</span>
+                        <div class="tiger-card-title text-cyan">Hot Prey Pool (Live Stalking)</div>
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            <span class="badge badge-info" id="tiger-prey-count-badge">0/0 PREY</span>
+                            <span class="badge badge-info">ZERO-WEIGHT WS</span>
+                        </div>
                     </div>
                     <div class="tiger-card-body">
+                        <div class="tiger-prey-toolbar">
+                            <div class="tiger-prey-search-row">
+                                <input type="text" id="tiger-prey-search" class="tiger-prey-search" placeholder="Filter prey symbol, spring, stagnant..." autocomplete="off">
+                            </div>
+                            <div class="tiger-filter-pills">
+                                <button type="button" class="tiger-filter-pill active" data-tiger-prey-filter="ALL" onclick="setTigerPreyFilter('ALL', this)">All</button>
+                                <button type="button" class="tiger-filter-pill" data-tiger-prey-filter="STALKING" onclick="setTigerPreyFilter('STALKING', this)">Stalking</button>
+                                <button type="button" class="tiger-filter-pill" data-tiger-prey-filter="SPRING_CLIMAX" onclick="setTigerPreyFilter('SPRING_CLIMAX', this)">Spring / Climax</button>
+                                <button type="button" class="tiger-filter-pill" data-tiger-prey-filter="SCOUT" onclick="setTigerPreyFilter('SCOUT', this)">Macro Scout</button>
+                                <button type="button" class="tiger-filter-pill" data-tiger-prey-filter="WANING" onclick="setTigerPreyFilter('WANING', this)">Waning</button>
+                            </div>
+                        </div>
                         <div class="tiger-prey-list" id="tigerPreyListContainer">
                             <div class="empty-cell" style="padding: 16px;">Loading live prey...</div>
                         </div>
@@ -2733,7 +2751,10 @@
                 <div class="tiger-card" data-drag-item="tc-acr">
                     <div class="tiger-card-header">
                         <div class="tiger-card-title text-amber">Advisory Consultant (ACR) Monitor</div>
-                        <span class="badge badge-amber">ARMED</span>
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            <button type="button" class="btn-secondary btn-sm" onclick="triggerTigerDistill()" title="Run rule distillation (POST /api/tiger/distill)">Distill Rules</button>
+                            <span class="badge badge-amber">ARMED</span>
+                        </div>
                     </div>
                     <div class="tiger-card-body">
                         <div class="tiger-adv-grid">
@@ -2760,6 +2781,10 @@
                                 </div>
                             </div>
                         </div>
+                        <div class="tiger-distill-strip">
+                            <span id="tiger-distill-summary">Distilled: Syncing /api/tiger/status...</span>
+                            <button type="button" class="tiger-prey-inspect-btn" onclick="switchAppView('ledger-forensics')">Forensics ↗</button>
+                        </div>
                     </div>
                 </div>
 
@@ -2767,7 +2792,10 @@
                 <div class="tiger-card" data-drag-item="tc-quarantine">
                     <div class="tiger-card-header">
                         <div class="tiger-card-title text-neg">Quarantine Electric Perimeter</div>
-                        <span class="badge badge-live">REPELLED</span>
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            <button type="button" class="btn-secondary btn-sm" onclick="triggerTigerResetQuarantine()" title="Reset quarantined symbols &amp; cooldowns (POST /api/tiger/reset-quarantine)">Reset Quarantine</button>
+                            <span class="badge badge-live">REPELLED</span>
+                        </div>
                     </div>
                     <div class="tiger-card-body">
                         <div class="field-help" style="margin-bottom: 8px;">
@@ -2782,14 +2810,60 @@
             </div>
         </div>
 
+        <!-- Live Prey Sieve & Microstructure Matrix (QuantTableEngine) -->
+        <div class="panel tiger-sieve-panel" data-drag-item="tiger-sieve-table" data-collapsible="true">
+            <div class="panel-header">
+                <div class="panel-header-left">
+                    <span class="panel-title text-cyan">Live Prey Sieve &amp; Microstructure Matrix</span>
+                    <span class="panel-subtitle">Click column headers to multi-sort · Click row to open Quick-Inspect Drawer</span>
+                </div>
+                <div class="panel-header-actions">
+                    <button type="button" class="btn-secondary btn-sm" onclick="triggerTigerSonarScan()">Refresh Sieve</button>
+                </div>
+            </div>
+            <div class="panel-body-collapsible">
+                <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
+                    <table class="quant-table">
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Symbol</th>
+                                <th>Last Price</th>
+                                <th>24h Chg</th>
+                                <th>Vol Score</th>
+                                <th>24h Turnover</th>
+                                <th>CVD Z</th>
+                                <th>Micro Skew</th>
+                                <th>Signal</th>
+                                <th>Strength / State</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tiger-radar-sieve-tbody">
+                            <tr>
+                                <td colspan="10" class="empty-cell">Loading Stalking Tiger prey sieve...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
         <!-- Real-Time Microstructural Event Tape -->
         <div class="tiger-tape-card">
             <div class="tiger-card-header">
                 <div class="tiger-card-title">Real-Time Microstructural Event Tape (Pops, Scans &amp; Discharges)</div>
-                <span class="panel-meta-text">Sub-Second WebSocket Feed</span>
+                <div class="tiger-tape-controls">
+                    <button type="button" class="tiger-filter-pill active" data-tiger-tape-filter="ALL" onclick="setTigerTapeFilter('ALL', this)">All</button>
+                    <button type="button" class="tiger-filter-pill" data-tiger-tape-filter="POPIN" onclick="setTigerTapeFilter('POPIN', this)">Pop-In</button>
+                    <button type="button" class="tiger-filter-pill" data-tiger-tape-filter="CVD" onclick="setTigerTapeFilter('CVD', this)">CVD</button>
+                    <button type="button" class="tiger-filter-pill" data-tiger-tape-filter="SCAN" onclick="setTigerTapeFilter('SCAN', this)">Scan</button>
+                    <button type="button" class="tiger-filter-pill" data-tiger-tape-filter="STAGNANT" onclick="setTigerTapeFilter('STAGNANT', this)">Stagnant</button>
+                    <button type="button" class="tiger-filter-pill" data-tiger-tape-filter="EVICT" onclick="setTigerTapeFilter('EVICT', this)">Evict</button>
+                    <button type="button" class="btn-secondary btn-sm" onclick="clearTigerTape()">Clear</button>
+                </div>
             </div>
             <div class="tiger-tape-feed" id="tigerTapeFeed">
-                <div class="tiger-tape-entry">
+                <div class="tiger-tape-entry" data-tape-tag="STREAM">
                     <span class="tiger-tape-time">--:--:--</span>
                     <span class="tiger-tape-tag tiger-tape-tag-ws">[STREAM]</span>
                     <span class="tiger-tape-msg">Initializing Stalking Tiger microstructural telemetry stream...</span>

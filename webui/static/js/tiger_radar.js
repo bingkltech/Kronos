@@ -532,27 +532,33 @@
         addTapeLog(tag, msg) {
             const feed = document.getElementById('tigerTapeFeed');
             if (!feed) return;
+            const safeTag = String(tag || 'STREAM').toUpperCase();
+            const safeEsc = (v) => (window.KronosUI ? window.KronosUI.escapeHtml(v) : String(v ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])));
             const now = new Date();
             const timeStr = now.toISOString().slice(11, 19);
             const entry = document.createElement('div');
             entry.className = 'tiger-tape-entry';
+            entry.setAttribute('data-tape-tag', safeTag);
+            if (window._tigerTapeFilter && window._tigerTapeFilter !== 'ALL' && window._tigerTapeFilter !== safeTag) {
+                entry.style.display = 'none';
+            }
             let tagClass = 'tiger-tape-tag-ws';
-            if (tag === 'POPIN') tagClass = 'tiger-tape-tag-popin';
-            if (tag === 'POPOUT') tagClass = 'tiger-tape-tag-popout';
-            if (tag === 'CVD') tagClass = 'tiger-tape-tag-cvd';
-            if (tag === 'SCAN') tagClass = 'tiger-tape-tag-scan';
-            if (tag === 'STAGNANT') tagClass = 'tiger-tape-tag-stagnant';
-            if (tag === 'EVICT') tagClass = 'tiger-tape-tag-evict';
-            if (tag === 'SWAP') tagClass = 'tiger-tape-tag-swap';
+            if (safeTag === 'POPIN') tagClass = 'tiger-tape-tag-popin';
+            if (safeTag === 'POPOUT') tagClass = 'tiger-tape-tag-popout';
+            if (safeTag === 'CVD') tagClass = 'tiger-tape-tag-cvd';
+            if (safeTag === 'SCAN') tagClass = 'tiger-tape-tag-scan';
+            if (safeTag === 'STAGNANT') tagClass = 'tiger-tape-tag-stagnant';
+            if (safeTag === 'EVICT') tagClass = 'tiger-tape-tag-evict';
+            if (safeTag === 'SWAP') tagClass = 'tiger-tape-tag-swap';
 
             entry.innerHTML = `
                 <span class="tiger-tape-time">${timeStr}</span>
-                <span class="tiger-tape-tag ${tagClass}">[${tag}]</span>
-                <span class="tiger-tape-msg">${msg}</span>
+                <span class="tiger-tape-tag ${tagClass}">[${safeEsc(safeTag)}]</span>
+                <span class="tiger-tape-msg">${safeEsc(msg)}</span>
             `;
             feed.insertBefore(entry, feed.firstChild);
-            // Cap to 40 items
-            while (feed.children.length > 40) {
+            // Cap to 60 items
+            while (feed.children.length > 60) {
                 feed.removeChild(feed.lastChild);
             }
         }
@@ -1125,6 +1131,27 @@
     let tigerRadarEngine = null;
     let tigerAudioSynth = null;
     let tigerPollInterval = null;
+    let tigerPreyCache = [];
+    let tigerPreyFilter = 'ALL';
+    let tigerPreySearch = '';
+    let tigerStatusCounter = 0;
+
+    function esc(v) {
+        if (window.KronosUI && typeof window.KronosUI.escapeHtml === 'function') {
+            return window.KronosUI.escapeHtml(v);
+        }
+        return String(v ?? '').replace(/[&<>"']/g, (m) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+        }[m]));
+    }
+
+    function notify(msg, type = 'info') {
+        if (typeof window.showKronosToast === 'function') {
+            window.showKronosToast(msg, type);
+        } else if (typeof window.showStatus === 'function') {
+            window.showStatus(type === 'error' ? 'error' : 'success', msg);
+        }
+    }
 
     function initTigerRadar() {
         if (!tigerAudioSynth) {
@@ -1152,8 +1179,19 @@
             };
         }
 
+        // Bind Prey Search
+        const searchEl = document.getElementById('tiger-prey-search');
+        if (searchEl && !searchEl.dataset.bound) {
+            searchEl.dataset.bound = 'true';
+            searchEl.addEventListener('input', () => {
+                tigerPreySearch = searchEl.value.trim().toLowerCase();
+                renderHotPreyList(tigerPreyCache);
+            });
+        }
+
         // Initial Data Fetch
         fetchTigerRadarData();
+        fetchTigerStatusSummary();
 
         // Recurring 2s polling
         if (!tigerPollInterval) {
@@ -1161,16 +1199,39 @@
                 tigerPollInterval = window.KronosUI.registerPollTask('tiger-radar', () => {
                     if (typeof currentActiveView !== 'undefined' && (currentActiveView === 'tiger' || currentActiveView === 'scalper')) {
                         fetchTigerRadarData();
+                        tigerStatusCounter = (tigerStatusCounter + 1) % 5;
+                        if (tigerStatusCounter === 0) fetchTigerStatusSummary();
                     }
                 }, 2000);
             } else {
                 tigerPollInterval = setInterval(() => {
                     if (!document.hidden && typeof currentActiveView !== 'undefined' && (currentActiveView === 'tiger' || currentActiveView === 'scalper')) {
                         fetchTigerRadarData();
+                        tigerStatusCounter = (tigerStatusCounter + 1) % 5;
+                        if (tigerStatusCounter === 0) fetchTigerStatusSummary();
                     }
                 }, 2000);
             }
         }
+    }
+
+    async function fetchTigerStatusSummary() {
+        try {
+            const resp = await axios.get('/api/tiger/status', { timeout: 6000 });
+            if (!resp.data || !resp.data.success) return;
+            const d = resp.data;
+            const dr = d.distilled_rules || {};
+            const elDistill = document.getElementById('tiger-distill-summary');
+            if (elDistill) {
+                const wr = dr.win_rate_pct !== undefined ? `${dr.win_rate_pct}% WR` : '-- WR';
+                const pf = dr.profit_factor !== undefined ? `${dr.profit_factor} PF` : '-- PF';
+                const upd = dr.updated_at_utc ? String(dr.updated_at_utc).replace('T', ' ').slice(0, 19) + 'Z' : 'Standby';
+                elDistill.textContent = `Distilled: ${wr} · ${pf} · Synced ${upd}`;
+            }
+            if (d.radar && Array.isArray(d.radar.quarantined_symbols)) {
+                renderQuarantineList(d.radar.quarantined_symbols);
+            }
+        } catch (_) { }
     }
 
     async function fetchTigerRadarData() {
@@ -1192,8 +1253,8 @@
             }
 
             const elBal = document.getElementById('tiger-bal-val');
-            if (elBal && d.wallet_balance) {
-                elBal.textContent = `$${parseFloat(d.wallet_balance).toFixed(2)} USDT`;
+            if (elBal && d.wallet_balance !== undefined) {
+                elBal.textContent = `$${String(d.wallet_balance)} USDT`;
             }
 
             const awsPill = document.getElementById('topbar-aws-tap-pill');
@@ -1223,8 +1284,10 @@
                 elBtc.style.color = (ret <= -0.35 || cvd <= -2.5) ? '#ff2255' : '#00ff88';
             }
 
-            // 3. Update 5 Hot Prey Card List
-            renderHotPreyList(radar.active_prey || []);
+            // 3. Cache & Render Filtered Prey List + Full Sortable Sieve Table
+            tigerPreyCache = Array.isArray(radar.active_prey) ? radar.active_prey : [];
+            renderHotPreyList(tigerPreyCache);
+            renderPreySieveTable(tigerPreyCache);
 
             // 4. Update Quarantine List
             renderQuarantineList(radar.quarantined_symbols || ['ETHUSDT', 'SOLUSDT']);
@@ -1258,12 +1321,47 @@
         }
     }
 
+    function filterPreyItems(preyList) {
+        return (preyList || []).filter((p) => {
+            const sym = String(p.symbol || '').toLowerCase();
+            const absSig = String(p.absorption_signal || '').toUpperCase();
+            const stag = String(p.stagnation_status || 'ACTIVE').toUpperCase();
+            const turnover = parseFloat(p.turnover_24h_usd || 0);
+            const isScouted = (Number(p.rank) <= 2 && turnover >= 50000000 && !p.is_quarantined);
+
+            if (tigerPreySearch) {
+                const hay = `${sym} ${absSig.toLowerCase()} ${stag.toLowerCase()}`;
+                if (!hay.includes(tigerPreySearch)) return false;
+            }
+            if (tigerPreyFilter === 'STALKING') {
+                return stag === 'ACTIVE';
+            }
+            if (tigerPreyFilter === 'SPRING_CLIMAX') {
+                return absSig === 'BUY' || absSig === 'SELL';
+            }
+            if (tigerPreyFilter === 'SCOUT') {
+                return isScouted;
+            }
+            if (tigerPreyFilter === 'WANING') {
+                return stag === 'STAGNANT_1' || stag === 'STAGNANT_2';
+            }
+            return true;
+        });
+    }
+
     function renderHotPreyList(preyList) {
         const container = document.getElementById('tigerPreyListContainer');
         if (!container) return;
 
+        const filtered = filterPreyItems(preyList);
+        const countEl = document.getElementById('tiger-prey-count-badge');
+        if (countEl) {
+            countEl.textContent = `${filtered.length}/${(preyList || []).length} PREY`;
+        }
+
         let html = '';
-        preyList.forEach(p => {
+        filtered.forEach(p => {
+            const sym = String(p.symbol || '--');
             const chg = parseFloat(p.price_change_pct || 0);
             const chgColor = chg >= 0 ? '#00ff88' : '#ff2255';
             const turnover = parseFloat(p.turnover_24h_usd || 0);
@@ -1287,11 +1385,11 @@
             }
 
             const isScouted = (p.rank <= 2 && turnover >= 50000000 && !p.is_quarantined);
-            let scoutBadge = isScouted ? '<span class="tiger-prey-badge" style="background: rgba(255, 152, 0, 0.25); color: #ff9800; border: 1px solid rgba(255,152,0,0.5); font-size: 9px; margin-left: 5px; font-weight: 800;" title="Scouted by TigerScoutBridge for Macro Storm Protocol validation">🐅 MACRO SCOUT</span>' : '';
+            let scoutBadge = isScouted ? '<span class="tiger-prey-badge" style="background: rgba(255, 152, 0, 0.25); color: #ff9800; border: 1px solid rgba(255,152,0,0.5); font-size: 9px; margin-left: 5px; font-weight: 800; width: auto;" title="Scouted by TigerScoutBridge for Macro Storm Protocol validation">🐅 MACRO SCOUT</span>' : '';
 
             const cvdZ = p.cvd_zscore !== undefined ? p.cvd_zscore : '0.0';
             const microSkew = p.micro_skew_bps !== undefined ? p.micro_skew_bps : '0.0';
-            const absSig = (p.absorption_signal && p.absorption_signal !== 'NONE') ? p.absorption_signal : '';
+            const absSig = (p.absorption_signal && p.absorption_signal !== 'NONE') ? String(p.absorption_signal) : '';
             let absSigBadge = '';
             if (absSig === 'BUY') {
                 absSigBadge = '<span style="background: rgba(0,255,136,0.2); color: #00ff88; border: 1px solid rgba(0,255,136,0.4); border-radius: 2px; padding: 1px 4px; font-size: 8px; font-weight: 800; margin-left: 4px;">SPRING BUY</span>';
@@ -1299,16 +1397,17 @@
                 absSigBadge = '<span style="background: rgba(255,34,85,0.2); color: #ff2255; border: 1px solid rgba(255,34,85,0.4); border-radius: 2px; padding: 1px 4px; font-size: 8px; font-weight: 800; margin-left: 4px;">CLIMAX SELL</span>';
             }
 
+            const selectedCls = (tigerRadarEngine && tigerRadarEngine.selectedPrey === sym) ? ' selected' : '';
             html += `
-                <div class="tiger-prey-row" onclick="selectTigerPrey('${p.symbol}')" id="prey-row-${p.symbol}">
-                    <div class="tiger-prey-rank">#${p.rank}</div>
+                <div class="tiger-prey-row${selectedCls}" onclick="selectTigerPrey('${esc(sym)}')" id="prey-row-${esc(sym)}">
+                    <div class="tiger-prey-rank">#${esc(p.rank)}</div>
                     <div class="tiger-prey-info">
                         <div style="display: flex; align-items: center; flex-wrap: wrap;">
-                            <span class="tiger-prey-symbol">${p.symbol}</span>
+                            <span class="tiger-prey-symbol">${esc(sym)}</span>
                             ${scoutBadge}
                             ${absSigBadge}
                         </div>
-                        <span class="tiger-prey-meta">Vol: ${parseFloat(p.volatility_score || 0).toFixed(3)} · $${turnoverM}M · CVD: ${cvdZ}σ · Skew: ${microSkew}bps</span>
+                        <span class="tiger-prey-meta">Vol: ${esc(p.volatility_score ?? '0')} · $${turnoverM}M · CVD: ${esc(cvdZ)}σ · Skew: ${esc(microSkew)}bps</span>
                         <div class="tiger-strength-bar-wrap">
                             <div class="tiger-strength-bar">
                                 <div class="tiger-strength-fill" style="width: ${strPct}%; background: ${barColor};"></div>
@@ -1316,19 +1415,58 @@
                             <span class="tiger-strength-pct-label" style="color: ${barColor};">${strPct}%</span>
                         </div>
                     </div>
-                    <div class="tiger-prey-price">
-                        <div>$${p.last_price}</div>
+                    <div class="tiger-prey-price tabular-nums">
+                        <div>$${esc(p.last_price)}</div>
                         <div style="color: ${chgColor}; font-size: 10px;">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</div>
                     </div>
-                    <div>
+                    <div class="tiger-prey-actions-col">
                         <span class="tiger-prey-badge" style="${badgeStyle}">
                             ${badgeText}
                         </span>
+                        <button type="button" class="tiger-prey-inspect-btn" onclick="event.stopPropagation(); inspectTigerPrey('${esc(sym)}')">Inspect</button>
                     </div>
                 </div>
             `;
         });
-        container.innerHTML = html || '<div style="color: #6e7681; font-size: 11px; text-align: center; padding: 15px;">Scanning for Hot Prey...</div>';
+        container.innerHTML = html || '<div style="color: #6e7681; font-size: 11px; text-align: center; padding: 15px;">No prey matches active filter.</div>';
+    }
+
+    function renderPreySieveTable(preyList) {
+        const tbody = document.getElementById('tiger-radar-sieve-tbody');
+        if (!tbody) return;
+        const rows = Array.isArray(preyList) ? preyList : [];
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="10" class="empty-cell">No active prey in sieve. Click "Sonar Scan Now" to query Binance Futures.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = rows.map((p) => {
+            const sym = String(p.symbol || '--');
+            const chg = parseFloat(p.price_change_pct || 0);
+            const chgCls = chg >= 0 ? 'text-pos' : 'text-neg';
+            const turnover = parseFloat(p.turnover_24h_usd || 0);
+            const turnoverM = (turnover / 1e6).toFixed(1);
+            const absSig = String(p.absorption_signal || 'NONE').toUpperCase();
+            const absCls = absSig === 'BUY' ? 'regime-bull' : (absSig === 'SELL' ? 'badge-red' : 'badge-info');
+            const stag = String(p.stagnation_status || 'ACTIVE');
+            const strPct = p.dynamic_strength_pct !== undefined ? Math.round(p.dynamic_strength_pct) : 100;
+            return `
+                <tr data-prey-symbol="${esc(sym)}">
+                    <td data-sort-val="${esc(p.rank)}">#${esc(p.rank)}</td>
+                    <td><strong class="text-cyan">${esc(sym)}</strong></td>
+                    <td data-sort-val="${esc(p.last_price)}">$${esc(p.last_price ?? '--')}</td>
+                    <td data-sort-val="${chg}" class="${chgCls}">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</td>
+                    <td data-sort-val="${esc(p.volatility_score ?? 0)}">${esc(p.volatility_score ?? '--')}</td>
+                    <td data-sort-val="${turnover}">$${turnoverM}M</td>
+                    <td data-sort-val="${esc(p.cvd_zscore ?? 0)}">${esc(p.cvd_zscore ?? '0.0')}σ</td>
+                    <td data-sort-val="${esc(p.micro_skew_bps ?? 0)}">${esc(p.micro_skew_bps ?? '0.0')} bps</td>
+                    <td><span class="badge-regime ${absCls}">${esc(absSig)}</span></td>
+                    <td data-sort-val="${strPct}">${strPct}% · ${esc(stag)}</td>
+                </tr>
+            `;
+        }).join('');
+        if (window.KronosTableEngine && typeof window.KronosTableEngine.refresh === 'function') {
+            window.KronosTableEngine.refresh('tiger-radar-sieve-tbody');
+        }
     }
 
     function renderQuarantineList(qList) {
@@ -1336,8 +1474,8 @@
         if (!box) return;
 
         let html = '';
-        qList.forEach(sym => {
-            html += `<span class="tiger-quarantine-pill">⛔ ${sym}</span>`;
+        (qList || []).forEach(sym => {
+            html += `<span class="tiger-quarantine-pill">⛔ ${esc(sym)}</span>`;
         });
         box.innerHTML = html || '<span style="color: #6e7681; font-size: 10px;">None quarantined</span>';
     }
@@ -1352,6 +1490,153 @@
         document.querySelectorAll('.tiger-prey-row').forEach(el => el.classList.remove('selected'));
         const row = document.getElementById(`prey-row-${symbol}`);
         if (row) row.classList.add('selected');
+    };
+
+    window.inspectTigerPrey = function (symbol) {
+        const prey = (tigerPreyCache || []).find((p) => p.symbol === symbol)
+            || (tigerRadarEngine && tigerRadarEngine.activePrey.find((p) => p.symbol === symbol));
+        if (!prey) {
+            notify(`Prey ${symbol} not found in current sweep.`, 'warning');
+            return;
+        }
+        window.selectTigerPrey(symbol);
+        if (typeof window.openKronosInspector !== 'function') return;
+        window.openKronosInspector({
+            eyebrow: `STALKING TIGER PREY · RANK #${prey.rank ?? '--'}`,
+            title: `${prey.symbol} Microstructure Snapshot`,
+            fields: [
+                { label: 'Last Price', value: `$${prey.last_price ?? '--'}` },
+                { label: '24h Change', value: `${prey.price_change_pct ?? '--'}%` },
+                { label: 'Volatility Score', value: String(prey.volatility_score ?? '--') },
+                { label: '24h Turnover', value: `$${(Number(prey.turnover_24h_usd || 0) / 1e6).toFixed(2)}M` },
+                { label: 'CVD Z-Score', value: `${prey.cvd_zscore ?? '0.0'}σ` },
+                { label: 'Micro Skew', value: `${prey.micro_skew_bps ?? '0.0'} bps` },
+                { label: 'Absorption Signal', value: String(prey.absorption_signal || 'NONE') },
+                { label: 'Dynamic Strength', value: `${prey.dynamic_strength_pct ?? 100}% (${prey.stagnation_status || 'ACTIVE'})` },
+            ],
+            raw: prey,
+            actions: [
+                {
+                    label: 'Open TIGER Config',
+                    className: 'btn-primary btn-sm',
+                    onClick: () => {
+                        if (typeof window.switchAppView === 'function') window.switchAppView('bot-settings');
+                        if (typeof window.loadUniversalBotSettings === 'function') window.loadUniversalBotSettings('STALKING_TIGER');
+                    },
+                },
+                {
+                    label: 'Open Model & Order Lab',
+                    className: 'btn-secondary btn-sm',
+                    onClick: () => {
+                        if (typeof window.switchAppView === 'function') window.switchAppView('model-lab');
+                    },
+                },
+            ],
+        });
+    };
+
+    window.setTigerPreyFilter = function (filterKey, btnEl) {
+        tigerPreyFilter = filterKey || 'ALL';
+        document.querySelectorAll('[data-tiger-prey-filter]').forEach((b) => {
+            b.classList.toggle('active', b === btnEl || b.getAttribute('data-tiger-prey-filter') === tigerPreyFilter);
+        });
+        renderHotPreyList(tigerPreyCache);
+    };
+
+    window.setTigerTapeFilter = function (tagKey, btnEl) {
+        window._tigerTapeFilter = tagKey || 'ALL';
+        document.querySelectorAll('[data-tiger-tape-filter]').forEach((b) => {
+            b.classList.toggle('active', b === btnEl || b.getAttribute('data-tiger-tape-filter') === window._tigerTapeFilter);
+        });
+        const feed = document.getElementById('tigerTapeFeed');
+        if (!feed) return;
+        Array.from(feed.children).forEach((entry) => {
+            const t = entry.getAttribute('data-tape-tag') || '';
+            entry.style.display = (window._tigerTapeFilter === 'ALL' || window._tigerTapeFilter === t) ? '' : 'none';
+        });
+    };
+
+    window.clearTigerTape = function () {
+        const feed = document.getElementById('tigerTapeFeed');
+        if (feed) feed.innerHTML = '';
+        if (tigerRadarEngine) {
+            tigerRadarEngine.addTapeLog('STREAM', 'Microstructural event tape cleared by operator.');
+        }
+    };
+
+    window.triggerTigerSonarScan = async function () {
+        const btn = document.getElementById('btn-tiger-sonar-scan');
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Scanning...';
+        }
+        try {
+            const resp = await axios.post('/api/tiger/scan', {}, { timeout: 10000 });
+            const d = resp.data || {};
+            if (d.success) {
+                const prey = Array.isArray(d.prey) ? d.prey : [];
+                if (prey.length) {
+                    tigerPreyCache = prey;
+                    renderHotPreyList(prey);
+                    renderPreySieveTable(prey);
+                    if (tigerRadarEngine) {
+                        tigerRadarEngine.updateTelemetry({ active_prey: prey, used_weight: d.used_weight });
+                    }
+                }
+                if (tigerRadarEngine) {
+                    tigerRadarEngine.addTapeLog('SCAN', `Manual Sonar Scan: ${d.count ?? prey.length} prey candidates (${d.used_weight ?? 0} weight).`);
+                }
+                notify(`Sonar Scan complete: ${d.count ?? prey.length} prey ranked.`, 'success');
+                fetchTigerRadarData();
+            } else {
+                notify(d.error || 'Sonar scan returned non-success', 'error');
+            }
+        } catch (err) {
+            notify(`Sonar scan failed: ${err.message}`, 'error');
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = '⚡ Sonar Scan Now';
+            }
+        }
+    };
+
+    window.triggerTigerDistill = async function () {
+        try {
+            const resp = await axios.post('/api/tiger/distill', {}, { timeout: 8000 });
+            const d = resp.data || {};
+            if (d.success) {
+                if (tigerRadarEngine) {
+                    tigerRadarEngine.addTapeLog('SCAN', d.message || 'Tiger rules distilled.');
+                }
+                notify(d.message || 'Tiger rules distilled.', 'success');
+                fetchTigerStatusSummary();
+            } else {
+                notify(d.error || 'Distillation failed', 'error');
+            }
+        } catch (err) {
+            notify(`Distillation error: ${err.message}`, 'error');
+        }
+    };
+
+    window.triggerTigerResetQuarantine = async function () {
+        try {
+            const resp = await axios.post('/api/tiger/reset-quarantine', {}, { timeout: 8000 });
+            const d = resp.data || {};
+            if (d.success) {
+                renderQuarantineList([]);
+                if (tigerRadarEngine) {
+                    tigerRadarEngine.addTapeLog('EVICT', 'Quarantine perimeter & symbol cooldowns cleared.');
+                }
+                notify(d.message || 'Quarantine reset.', 'success');
+                fetchTigerRadarData();
+                fetchTigerStatusSummary();
+            } else {
+                notify(d.error || 'Quarantine reset failed', 'error');
+            }
+        } catch (err) {
+            notify(`Quarantine reset error: ${err.message}`, 'error');
+        }
     };
 
     window.initTigerRadar = initTigerRadar;
