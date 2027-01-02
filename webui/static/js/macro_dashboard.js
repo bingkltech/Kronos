@@ -10,6 +10,13 @@ function toggleDashboardViewMode() {
     if (typeof loadLiveDashboard === 'function') loadLiveDashboard();
 }
 
+function _exactMonStr(rawStr, fallbackNum, decimals = 2) {
+    if (typeof rawStr === 'string' && rawStr.trim() !== '') return rawStr.trim();
+    if (typeof fallbackNum === 'string' && fallbackNum.trim() !== '') return fallbackNum.trim();
+    const n = Number(fallbackNum || 0);
+    return Number.isFinite(n) ? n.toFixed(decimals) : '0.00';
+}
+
 function renderMacroPortfolioLive(data) {
     if (dashPortfolioViewMode !== 'LIVE') return;
 
@@ -23,6 +30,12 @@ function renderMacroPortfolioLive(data) {
     const margin = Number(acct.margin_ratio_pct || 0);
     const bnbBal = Number(acct.bnb_balance || 0);
     const bnbActive = Boolean(acct.bnb_fee_discount_active);
+
+    const walletStr = _exactMonStr(acct.total_wallet_balance_usd_str, acct.total_wallet_balance_usd, 2);
+    const availStr = _exactMonStr(acct.available_balance_usd_str, acct.available_balance_usd, 2);
+    const unrealStr = _exactMonStr(acct.unrealized_pnl_usd_str, acct.unrealized_pnl_usd, 2);
+    const marginStr = _exactMonStr(acct.margin_ratio_pct_str, acct.margin_ratio_pct, 2);
+    const bnbStr = _exactMonStr(acct.bnb_balance_str, acct.bnb_balance, 4);
 
     const dashErrBanner = document.getElementById('dash-live-api-error-banner');
     const dashErrText = document.getElementById('dash-live-api-error-text');
@@ -76,21 +89,24 @@ function renderMacroPortfolioLive(data) {
     const dFeeDrag = document.getElementById('dash-paper-fee-drag');
 
     if (dEquity) {
-        dEquity.textContent = `$${wallet.toFixed(2)} USDT`;
+        dEquity.textContent = `$${walletStr} USDT`;
         dEquity.style.color = '#00E676';
     }
-    if (dStarting) dStarting.textContent = `Available Margin: $${avail.toFixed(2)} USDT`;
+    if (dStarting) dStarting.textContent = `Available Margin: $${availStr} USDT`;
     if (dPnl) {
-        dPnl.textContent = `${unreal >= 0 ? '+' : ''}$${unreal.toFixed(2)} USDT`;
+        const cleanUnreal = unrealStr.startsWith('-') || unrealStr.startsWith('+') ? unrealStr : `${unreal > 0 ? '+' : ''}${unrealStr}`;
+        dPnl.textContent = `$${cleanUnreal} USDT`.replace('$-', '-$').replace('$+', '+$');
         dPnl.style.color = unreal > 0 ? '#3fb950' : (unreal < 0 ? '#f85149' : '#8b949e');
     }
-    if (dPnlPct) dPnlPct.textContent = `Margin Ratio: ${margin.toFixed(2)}% (SAFE)`;
+    if (dPnlPct) dPnlPct.textContent = `Margin Ratio: ${marginStr}% (SAFE)`;
     if (dFeeDrag) dFeeDrag.textContent = 'Mark-to-Market Live Valuation';
     if (dWinLoss) dWinLoss.textContent = `${positions.length} Active Contracts`;
     if (dWinRate) dWinRate.textContent = 'Margin: ISOLATED';
     if (dTotal) dTotal.textContent = 'Max Lev: 5x';
-    if (dPF) dPF.textContent = `${bnbBal.toFixed(4)} BNB`;
+    if (dPF) dPF.textContent = `${bnbStr} BNB`;
     if (dPfSub) dPfSub.textContent = bnbActive ? '⚡ 10% Taker Discount Active' : 'Standard USDT Fee Deduction';
+    const wbPosBadge = document.getElementById('macro-wb-pos-badge');
+    if (wbPosBadge) wbPosBadge.textContent = String(positions.length);
 
     const posTbody = document.getElementById('dash-live-positions-tbody');
     if (posTbody) {
@@ -213,6 +229,9 @@ async function loadConsolidatedTradesLedger(forceRefresh = false) {
         }
 
         const trades = Array.isArray(data.trades) ? data.trades : [];
+        window._latestConsolidatedTrades = trades;
+        const wbLedgerBadge = document.getElementById('macro-wb-ledger-badge');
+        if (wbLedgerBadge) wbLedgerBadge.textContent = String(sum.total_trades ?? trades.length);
         const tradesSig = `${mode}:${botId}:` + trades.map((t) => `${t.bot_id}:${t.trade_id}:${t.execution_mode}:${t.realized_pnl_usd}:${t.timestamp_ms}`).join('|');
         if (!forceRefresh && window._dashLiveTradesSig === tradesSig) {
             return;
@@ -584,3 +603,225 @@ window.triggerAntiBloatCleanse = async function () {
         updateAntiBloatUI();
     }
 };
+
+// =====================================================================
+// MACRO COMMAND WORKSTATION: TABBED FOCUS MODE, CSV EXPORT & SWARM WS MONITOR
+// =====================================================================
+(function () {
+    const MACRO_TAB_KEY = 'kronos_macro_wb_tab_v1';
+    const MACRO_TAB_IDS = ['portfolio', 'screener', 'advisory', 'matrix', 'all'];
+    let currentMacroTab = 'portfolio';
+    let currentWsFilter = 'ALL';
+
+    function esc(v) {
+        return window.KronosUI && typeof window.KronosUI.escapeHtml === 'function'
+            ? window.KronosUI.escapeHtml(v)
+            : String(v ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function applyMacroTab(tabId, persist = true) {
+        const clean = MACRO_TAB_IDS.includes(tabId) ? tabId : 'portfolio';
+        currentMacroTab = clean;
+        if (persist) {
+            try { localStorage.setItem(MACRO_TAB_KEY, clean); } catch (_) {}
+        }
+
+        document.querySelectorAll('.macro-wb-tab[data-macro-tab]').forEach((btn) => {
+            const active = btn.getAttribute('data-macro-tab') === clean;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-selected', String(active));
+        });
+
+        document.querySelectorAll('[data-macro-pane]').forEach((pane) => {
+            if (clean === 'all') {
+                pane.style.display = '';
+                return;
+            }
+            const targets = String(pane.getAttribute('data-macro-pane') || '').split(/\s+/);
+            pane.style.display = targets.includes(clean) ? '' : 'none';
+        });
+
+        const modeLbl = document.getElementById('macro-wb-mode-label');
+        if (modeLbl) {
+            modeLbl.textContent = clean === 'all' ? 'MODE: ALL STACKED' : `FOCUS: ${clean.toUpperCase()}`;
+        }
+
+        if ((clean === 'matrix' || clean === 'all') && typeof window.refreshYearlyMatrix === 'function' && !window._ymLoadedOnce) {
+            window._ymLoadedOnce = true;
+            window.refreshYearlyMatrix();
+        }
+        if (clean === 'screener' || clean === 'all') {
+            renderMacroWsTelemetry();
+        }
+
+        setTimeout(() => {
+            window.dispatchEvent(new Event('resize'));
+        }, 40);
+    }
+
+    window.setMacroWorkstationTab = function (tabId) {
+        applyMacroTab(tabId, true);
+    };
+
+    window.exportMacroConsolidatedCsv = function () {
+        const rows = Array.isArray(window._latestConsolidatedTrades) ? window._latestConsolidatedTrades : [];
+        if (!rows.length) {
+            if (typeof showStatus === 'function') showStatus('info', 'No consolidated trades loaded to export yet.');
+            return;
+        }
+        const cols = ['close_time', 'execution_mode', 'bot_id', 'symbol', 'side', 'entry_price', 'exit_price', 'quantity', 'notional_usd', 'fee_usd', 'realized_pnl_usd', 'outcome', 'exit_reason'];
+        const csvLines = [cols.join(',')].concat(
+            rows.map((r) => cols.map((k) => {
+                const raw = String(r[k] ?? '').replace(/"/g, '""');
+                return `"${raw}"`;
+            }).join(','))
+        );
+        const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `kronos_consolidated_ledger_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        if (typeof showStatus === 'function') showStatus('success', `Exported ${rows.length} consolidated trades to CSV.`);
+    };
+
+    function classifyWsEvent(type) {
+        const t = String(type || '').toUpperCase();
+        if (t === 'HEARTBEAT' || t === 'PONG') return 'HEARTBEAT';
+        if (t === 'BEACON_UPSERT') return 'BEACON';
+        if (t === 'WORKER_SIGNAL') return 'WORKER';
+        if (t === 'TRADE_FILL') return 'FILL';
+        if (t === 'TOPOLOGY') return 'TOPOLOGY';
+        return 'OTHER';
+    }
+
+    function summarizeWsPayload(type, payload) {
+        if (!payload || typeof payload !== 'object') return String(payload ?? '--');
+        if (type === 'heartbeat') {
+            return `status=${payload.status || 'ONLINE'} · bots=${payload.bots ?? 8} · workers=${payload.workers ?? 48} · ${payload.timestamp_utc || ''}`;
+        }
+        if (type === 'PONG') {
+            return `TelemetryHub PONG · server_time=${payload.time ?? '--'}`;
+        }
+        if (type === 'BEACON_UPSERT') {
+            return `${payload.symbol || '--'} · score=${payload.score ?? '--'} · status=${payload.status || '--'}`;
+        }
+        if (type === 'WORKER_SIGNAL') {
+            return `${payload.botId || '--'}/${payload.workerId || '--'} · ${payload.state || '--'} ${payload.label || ''}`;
+        }
+        if (type === 'TRADE_FILL') {
+            return `${payload.botId || '--'} ${payload.symbol || '--'} ${payload.side || '--'} PnL ${payload.pnl || '--'}`;
+        }
+        if (type === 'TOPOLOGY') {
+            const cnt = Array.isArray(payload.bots) ? payload.bots.length : 0;
+            return `Topology synced (${cnt} bots)`;
+        }
+        if (type === 'STATUS') {
+            return `${payload.state || '--'} -> ${payload.url || ''}`;
+        }
+        return JSON.stringify(payload).slice(0, 140);
+    }
+
+    function renderMacroWsTelemetry() {
+        const bridge = window.BotSwarmBridge;
+        if (!bridge || typeof bridge.getTelemetryStats !== 'function') return;
+        const st = bridge.getTelemetryStats();
+
+        const setEl = (id, val) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = val;
+        };
+
+        setEl('ws-mon-state', st.connected ? 'CONNECTED' : 'DEMO SIM');
+        setEl('ws-mon-rtt', st.rttMs !== null ? `${st.rttMs} ms` : (st.lastHeartbeatUtc ? 'HB LIVE' : '--'));
+        setEl('ws-mon-endpoint', st.url || '/swarm');
+        const c = st.counts || {};
+        setEl('ws-mon-counts', `HB:${c.heartbeat || 0} B:${c.BEACON_UPSERT || 0} W:${c.WORKER_SIGNAL || 0} F:${c.TRADE_FILL || 0}`);
+
+        const stateEl = document.getElementById('ws-mon-state');
+        if (stateEl) stateEl.style.color = st.connected ? '#34d399' : '#fbbf24';
+
+        const feedEl = document.getElementById('ws-mon-feed');
+        if (!feedEl) return;
+
+        const events = Array.isArray(st.events) ? st.events : [];
+        const filtered = currentWsFilter === 'ALL'
+            ? events
+            : events.filter((ev) => classifyWsEvent(ev.type) === currentWsFilter);
+
+        if (!filtered.length) {
+            feedEl.innerHTML = `<div style="color:var(--text-muted);padding:12px;text-align:center;">Awaiting ${esc(currentWsFilter)} WebSocket envelopes from /swarm or :8765/swarm...</div>`;
+            return;
+        }
+
+        feedEl.innerHTML = filtered.slice(0, 30).map((ev) => {
+            const clsKey = classifyWsEvent(ev.type).toLowerCase();
+            return `
+                <div class="ws-mon-ev ev-${esc(clsKey)}">
+                    <span class="ws-mon-ts">${esc(ev.ts)}</span>
+                    <span class="ws-mon-type">${esc(ev.type)}</span>
+                    <span class="ws-mon-msg">${esc(summarizeWsPayload(ev.type, ev.payload))}</span>
+                </div>
+            `;
+        }).join('');
+    }
+
+    window.setMacroWsFilter = function (filterKey) {
+        currentWsFilter = String(filterKey || 'ALL').toUpperCase();
+        document.querySelectorAll('.ws-mon-filter-btn[data-ws-filter]').forEach((btn) => {
+            btn.classList.toggle('is-active', btn.getAttribute('data-ws-filter') === currentWsFilter);
+        });
+        renderMacroWsTelemetry();
+    };
+
+    window.pingMacroWsHub = function () {
+        if (window.BotSwarmBridge && typeof window.BotSwarmBridge.pingHub === 'function') {
+            const sent = window.BotSwarmBridge.pingHub();
+            if (typeof showStatus === 'function') {
+                showStatus(sent ? 'info' : 'error', sent ? 'Sent WebSocket PING to Swarm Hub...' : 'WebSocket not currently connected.');
+            }
+        }
+    };
+
+    window.connectMacroWsTarget = function (mode) {
+        if (!window.BotSwarmBridge || typeof window.BotSwarmBridge.connectWebSocket !== 'function') return;
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const url = mode === '8765'
+            ? `${proto}//${window.location.hostname}:8765/swarm`
+            : `${proto}//${window.location.host}/swarm`;
+        window.BotSwarmBridge.connectWebSocket(url);
+        renderMacroWsTelemetry();
+    };
+
+    function initMacroWorkstation() {
+        let savedTab = 'portfolio';
+        try {
+            savedTab = localStorage.getItem(MACRO_TAB_KEY) || 'portfolio';
+        } catch (_) {}
+        applyMacroTab(savedTab, false);
+        renderMacroWsTelemetry();
+
+        window.addEventListener('kronos:swarm-ws', () => {
+            renderMacroWsTelemetry();
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.altKey && e.shiftKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
+                const map = { '1': 'portfolio', '2': 'screener', '3': 'advisory', '4': 'matrix', '5': 'all' };
+                e.preventDefault();
+                if (typeof window.switchAppView === 'function') window.switchAppView('dashboard');
+                applyMacroTab(map[e.key], true);
+            }
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initMacroWorkstation);
+    } else {
+        initMacroWorkstation();
+    }
+})();
+

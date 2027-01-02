@@ -1702,17 +1702,72 @@
       }
     },
 
-    resetView: resetView
+    resetView: resetView,
+
+    pingHub: function () {
+      if (!wsSocket || wsSocket.readyState !== WebSocket.OPEN) return false;
+      wsStats.lastPingSentMs = performance.now();
+      try {
+        wsSocket.send(JSON.stringify({ action: 'PING', client_ts: Date.now() }));
+        return true;
+      } catch (_) {
+        return false;
+      }
+    },
+
+    getTelemetryStats: function () {
+      return {
+        connected: isLiveWS,
+        url: wsStats.url,
+        lastHeartbeatUtc: wsStats.lastHeartbeatUtc,
+        rttMs: wsStats.rttMs,
+        counts: { ...wsStats.counts },
+        events: wsStats.events.slice(0, 40),
+      };
+    },
+
+    connectWebSocket: function (customUrl) {
+      connectWebSocket(customUrl);
+    }
   };
 
   // --- 12. WEBSOCKET TELEMETRY CLIENT ---
+  const wsStats = {
+    url: '',
+    lastHeartbeatUtc: null,
+    lastPingSentMs: 0,
+    rttMs: null,
+    counts: { heartbeat: 0, TOPOLOGY: 0, BEACON_UPSERT: 0, WORKER_SIGNAL: 0, TRADE_FILL: 0, PONG: 0 },
+    events: [],
+  };
+
+  function emitSwarmTelemetryEvent(type, payload) {
+    wsStats.events.unshift({
+      ts: new Date().toISOString().slice(11, 19),
+      type: type,
+      payload: payload,
+    });
+    if (wsStats.events.length > 50) wsStats.events.length = 50;
+    try {
+      window.dispatchEvent(new CustomEvent('kronos:swarm-ws', {
+        detail: {
+          type: type,
+          payload: payload,
+          stats: window.BotSwarmBridge.getTelemetryStats(),
+        }
+      }));
+    } catch (_) {}
+  }
+
   function connectWebSocket(customUrl) {
     if (wsSocket) {
       try { wsSocket.close(); } catch (e) {}
     }
 
     const targetUrl = customUrl || wsUrl;
+    wsStats.url = targetUrl;
     setModeBadge('connecting', 'CONNECTING');
+    emitSwarmTelemetryEvent('STATUS', { state: 'CONNECTING', url: targetUrl });
 
     try {
       wsSocket = new WebSocket(targetUrl);
@@ -1720,13 +1775,19 @@
       wsSocket.onopen = function () {
         isLiveWS = true;
         setModeBadge('live', 'LIVE WS');
+        emitSwarmTelemetryEvent('STATUS', { state: 'CONNECTED', url: targetUrl });
+        setTimeout(() => { window.BotSwarmBridge.pingHub(); }, 180);
       };
 
       wsSocket.onmessage = function (event) {
         try {
           const envelope = JSON.parse(event.data);
           const type = envelope.type;
-          const payload = envelope.payload;
+          const payload = envelope.payload !== undefined ? envelope.payload : envelope;
+
+          if (type && Object.prototype.hasOwnProperty.call(wsStats.counts, type)) {
+            wsStats.counts[type] += 1;
+          }
 
           if (type === 'TOPOLOGY') {
             window.BotSwarmBridge.setTopology(payload);
@@ -1736,7 +1797,14 @@
             window.BotSwarmBridge.emitWorkerSignal(payload);
           } else if (type === 'TRADE_FILL') {
             window.BotSwarmBridge.emitTradeFill(payload);
+          } else if (type === 'heartbeat') {
+            wsStats.lastHeartbeatUtc = envelope.timestamp_utc || new Date().toISOString();
+          } else if (type === 'PONG') {
+            if (wsStats.lastPingSentMs > 0) {
+              wsStats.rttMs = Math.max(1, Math.round(performance.now() - wsStats.lastPingSentMs));
+            }
           }
+          emitSwarmTelemetryEvent(type || 'ENVELOPE', payload);
         } catch (err) {
           console.warn('[BotSwarmBridge] Error parsing WS envelope:', err);
         }
@@ -1745,15 +1813,18 @@
       wsSocket.onerror = function () {
         isLiveWS = false;
         setModeBadge('demo', 'DEMO SIM');
+        emitSwarmTelemetryEvent('STATUS', { state: 'ERROR', url: targetUrl });
       };
 
       wsSocket.onclose = function () {
         isLiveWS = false;
         setModeBadge('demo', 'DEMO SIM');
+        emitSwarmTelemetryEvent('STATUS', { state: 'CLOSED', url: targetUrl });
       };
     } catch (e) {
       isLiveWS = false;
       setModeBadge('demo', 'DEMO SIM');
+      emitSwarmTelemetryEvent('STATUS', { state: 'OFFLINE', url: targetUrl });
     }
   }
 

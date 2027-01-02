@@ -32,6 +32,7 @@
     <link rel="stylesheet" href="/static/css/signal_desk.css">
     <link rel="stylesheet" href="/static/css/dual_cockpit_frame.css">
     <link rel="stylesheet" href="/static/css/scalper_arena.css">
+    <link rel="stylesheet" href="/static/css/macro_workstation.css">
 </head>
 <body>
 
@@ -522,8 +523,36 @@
             </div>
         </div>
 
+        <!-- MACRO WORKSTATION TABBED WORKBENCH BAR -->
+        <div class="macro-wb-bar" role="region" aria-label="Macro Workstation Workbench Tabs">
+            <div class="macro-wb-tabs" role="tablist" aria-label="Macro Focus Views">
+                <button type="button" class="macro-wb-tab is-active" role="tab" aria-selected="true" data-macro-tab="portfolio" onclick="setMacroWorkstationTab('portfolio')" title="Alt+Shift+1 · Live Positions &amp; Consolidated Fleet Ledger">
+                    <span>1. Portfolio &amp; Ledger</span>
+                    <span class="macro-wb-tab-badge" id="macro-wb-pos-badge">0</span>
+                    <span class="macro-wb-tab-badge" id="macro-wb-ledger-badge">0</span>
+                </button>
+                <button type="button" class="macro-wb-tab" role="tab" aria-selected="false" data-macro-tab="screener" onclick="setMacroWorkstationTab('screener')" title="Alt+Shift+2 · Top-10 VWAP Screener &amp; Swarm WebSocket Stream">
+                    <span>2. Screener &amp; Swarm WS</span>
+                </button>
+                <button type="button" class="macro-wb-tab" role="tab" aria-selected="false" data-macro-tab="advisory" onclick="setMacroWorkstationTab('advisory')" title="Alt+Shift+3 · Gemini Meta-Strategy Advisory &amp; Risk Governance">
+                    <span>3. Gemini &amp; Governance</span>
+                </button>
+                <button type="button" class="macro-wb-tab" role="tab" aria-selected="false" data-macro-tab="matrix" onclick="setMacroWorkstationTab('matrix')" title="Alt+Shift+4 · 1-Year Monthly &amp; Daily Asset Activity Matrix">
+                    <span>4. 1Y / Daily Matrix</span>
+                </button>
+                <button type="button" class="macro-wb-tab" role="tab" aria-selected="false" data-macro-tab="all" onclick="setMacroWorkstationTab('all')" title="Alt+Shift+5 · Show All Macro Panels Stacked">
+                    <span>All Stacked</span>
+                </button>
+            </div>
+            <div class="macro-wb-meta">
+                <span id="macro-wb-mode-label">FOCUS: PORTFOLIO</span>
+                <span>·</span>
+                <span>Shortcuts: <kbd style="background:#020617;border:1px solid rgba(56,189,248,0.35);border-radius:4px;padding:1px 5px;color:#38bdf8;">Alt+Shift+1..5</kbd></span>
+            </div>
+        </div>
+
         <!-- Real Live Binance Futures Portfolio & Trade Execution Dashboard -->
-        <div class="panel panel-accent-live" data-drag-item="dash-portfolio" data-collapsible="true">
+        <div class="panel panel-accent-live" data-drag-item="dash-portfolio" data-macro-pane="portfolio" data-collapsible="true">
             <div class="panel-header">
                 <div class="panel-header-left">
                     <div class="panel-title-group">
@@ -535,6 +564,7 @@
                 </div>
                 <div class="panel-header-actions">
                     <span class="badge-regime badge-live" id="dash-portfolio-mode-badge">REAL LIVE CAPITAL ACTIVE (ISOLATED)</span>
+                    <button type="button" class="btn-secondary btn-sm" onclick="exportMacroConsolidatedCsv()" title="Export Consolidated Fleet Ledger to CSV">Export CSV</button>
                     <button type="button" class="btn-danger-solid btn-sm" onclick="runLiveScan()">⚡ Live Scan Now</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('live')">Full Live Terminal</button>
                 </div>
@@ -611,137 +641,184 @@
                     </div>
                 </div>
 
-                <!-- Active Live Positions Table -->
-                <div id="dash-live-positions-section" style="margin-bottom: 16px;">
-                    <div class="section-subheading">
-                        <span>Active Real Live Positions on Binance Futures (/fapi/v2/positionRisk)</span>
-                        <span class="panel-meta-text text-cyan">Authenticated Real-Time Collateral</span>
+                <!-- RESIZABLE SPLIT WORKSPACE: Active Live Positions <-> Consolidated Fleet Ledger -->
+                <div class="macro-split-row" data-split-pane="dash-portfolio-split" data-split-default="47">
+                    <!-- Left Pane: Active Live Positions Table -->
+                    <div id="dash-live-positions-section" class="macro-split-card">
+                        <div class="section-subheading">
+                            <span>Active Live Positions (/fapi/v2/positionRisk)</span>
+                            <span class="panel-meta-text text-cyan">Isolated Collateral</span>
+                        </div>
+                        <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Symbol</th>
+                                        <th>Side</th>
+                                        <th>Size</th>
+                                        <th>Notional ($)</th>
+                                        <th>Entry Price</th>
+                                        <th>Mark Price</th>
+                                        <th>% Gain</th>
+                                        <th>Margin ($)</th>
+                                        <th>Leverage</th>
+                                        <th>Unrealized PnL ($)</th>
+                                        <th>Net ROI</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dash-live-positions-tbody">
+                                    <tr>
+                                        <td colspan="12" class="empty-cell">Loading live Binance positions...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
-                    <div class="table-scroll-wrap" data-pannable="x">
-                        <table class="quant-table">
-                            <thead>
-                                <tr>
-                                    <th>Symbol</th>
-                                    <th>Side</th>
-                                    <th>Size</th>
-                                    <th>Notional ($)</th>
-                                    <th>Entry Price</th>
-                                    <th>Mark Price</th>
-                                    <th>% Gain</th>
-                                    <th>Margin ($)</th>
-                                    <th>Leverage</th>
-                                    <th>Unrealized PnL ($)</th>
-                                    <th>Net ROI</th>
-                                    <th>Action</th>
-                                </tr>
-                            </thead>
-                            <tbody id="dash-live-positions-tbody">
-                                <tr>
-                                    <td colspan="12" class="empty-cell">Loading live Binance positions...</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
 
-                <!-- Consolidated Fleet Trade Execution Ledger (Paper + Live · All Bots) -->
-                <div id="dash-live-trades-section">
-                    <div class="section-subheading" style="gap: 10px; flex-wrap: wrap;">
-                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            <span>Consolidated Fleet Trade Ledger (Paper &amp; Live · All Bots)</span>
-                            <span id="consolidated-summary-badge" class="badge-regime badge-info" style="font-size: 10px;">Syncing...</span>
+                    <!-- Right Pane: Consolidated Fleet Trade Execution Ledger (Paper + Live · All Bots) -->
+                    <div id="dash-live-trades-section" class="macro-split-card">
+                        <div class="section-subheading" style="gap: 8px; flex-wrap: wrap;">
+                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                <span>Consolidated Fleet Ledger</span>
+                                <span id="consolidated-summary-badge" class="badge-regime badge-info" style="font-size: 10px;">Syncing...</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                <select id="consolidated-mode-filter" class="field-select field-select-sm" style="min-width: 96px;" onchange="onConsolidatedTradeFilterChange()" aria-label="Filter trade mode">
+                                    <option value="ALL" selected>All Modes</option>
+                                    <option value="LIVE">LIVE Only</option>
+                                    <option value="PAPER">PAPER Only</option>
+                                </select>
+                                <select id="consolidated-bot-filter" class="field-select field-select-sm" style="min-width: 135px;" onchange="onConsolidatedTradeFilterChange()" aria-label="Filter by bot">
+                                    <option value="ALL" selected>All Bots (Fleet)</option>
+                                    <option value="MACRO">BOT-01 MACRO</option>
+                                    <option value="LIGHTNING">BOT-02 LIGHTNING</option>
+                                    <option value="STALKING_TIGER">BOT-03 TIGER</option>
+                                    <option value="NEON">BOT-04 NEON-LEGACY</option>
+                                    <option value="NEON_5">BOT-05 NEON-5 (Runner)</option>
+                                    <option value="NEON_6">BOT-06 NEON-6 (Maker)</option>
+                                    <option value="HVN_ABSORPTION">BOT-07 HVN-ABS</option>
+                                    <option value="KRONOS_AI">BOT-08 KRONOS-AI</option>
+                                    <option value="CAPITAL_RECYCLER">OVERSEER RECYCLER</option>
+                                </select>
+                                <button type="button" class="btn-secondary btn-sm" onclick="loadConsolidatedTradesLedger(true)">Refresh</button>
+                            </div>
                         </div>
-                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            <select id="consolidated-mode-filter" class="field-select field-select-sm" style="min-width: 110px;" onchange="onConsolidatedTradeFilterChange()" aria-label="Filter trade mode">
-                                <option value="ALL" selected>All (Live + Paper)</option>
-                                <option value="LIVE">LIVE Only</option>
-                                <option value="PAPER">PAPER Only</option>
-                            </select>
-                            <select id="consolidated-bot-filter" class="field-select field-select-sm" style="min-width: 155px;" onchange="onConsolidatedTradeFilterChange()" aria-label="Filter by bot">
-                                <option value="ALL" selected>All Bots (Fleet)</option>
-                                <option value="MACRO">BOT-01 MACRO</option>
-                                <option value="LIGHTNING">BOT-02 LIGHTNING</option>
-                                <option value="STALKING_TIGER">BOT-03 TIGER</option>
-                                <option value="NEON">BOT-04 NEON-LEGACY</option>
-                                <option value="NEON_5">BOT-05 NEON-5 (Runner)</option>
-                                <option value="NEON_6">BOT-06 NEON-6 (Maker)</option>
-                                <option value="HVN_ABSORPTION">BOT-07 HVN-ABS</option>
-                                <option value="KRONOS_AI">BOT-08 KRONOS-AI</option>
-                                <option value="CAPITAL_RECYCLER">OVERSEER RECYCLER</option>
-                            </select>
-                            <button type="button" class="btn-secondary btn-sm" onclick="loadConsolidatedTradesLedger(true)">Refresh</button>
+                        <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Time (UTC)</th>
+                                        <th>Mode</th>
+                                        <th>Bot</th>
+                                        <th>Symbol</th>
+                                        <th>Side</th>
+                                        <th>Entry &rarr; Exit Price</th>
+                                        <th>Quantity</th>
+                                        <th>Notional (USD)</th>
+                                        <th>Fee Paid</th>
+                                        <th>Realized PnL</th>
+                                        <th>Reason</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dash-live-trades-tbody">
+                                    <tr>
+                                        <td colspan="11" class="empty-cell">Loading consolidated paper &amp; live trades across all bots...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         </div>
-                    </div>
-                    <div class="table-scroll-wrap table-max-h-280" data-pannable="x">
-                        <table class="quant-table">
-                            <thead>
-                                <tr>
-                                    <th>Time (UTC)</th>
-                                    <th>Mode</th>
-                                    <th>Bot</th>
-                                    <th>Symbol</th>
-                                    <th>Side</th>
-                                    <th>Entry &rarr; Exit Price</th>
-                                    <th>Quantity</th>
-                                    <th>Notional (USD)</th>
-                                    <th>Fee Paid</th>
-                                    <th>Realized PnL</th>
-                                    <th>Reason</th>
-                                </tr>
-                            </thead>
-                            <tbody id="dash-live-trades-tbody">
-                                <tr>
-                                    <td colspan="11" class="empty-cell">Loading consolidated paper &amp; live trades across all bots...</td>
-                                </tr>
-                            </tbody>
-                        </table>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- Top-10 Composite Radar Table -->
-        <div class="panel" data-drag-item="dash-radar" data-collapsible="true">
-            <div class="panel-header">
-                <div class="panel-header-left">
-                    <div class="panel-title-group">
-                        <span class="panel-title">Top-10 Futures Screener &amp; 24h VWAP Radar</span>
-                        <span class="panel-subtitle">Click and drag horizontally to pan columns · Click any row action to launch Neural Forecaster</span>
+        <!-- RESIZABLE SPLIT WORKSPACE: Top-10 VWAP Screener <-> Live Swarm WebSocket Telemetry Stream -->
+        <div class="macro-split-row" data-drag-item="dash-screener-ws" data-macro-pane="screener" data-split-pane="dash-screener-ws-split" data-split-default="58">
+            <!-- Left Pane: Top-10 Composite Radar Table -->
+            <div class="panel" data-drag-item="dash-radar" data-collapsible="true" style="margin-bottom: 0;">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <div class="panel-title-group">
+                            <span class="panel-title">Top-10 Futures Screener &amp; 24h VWAP Radar</span>
+                            <span class="panel-subtitle">Click &amp; drag horizontally to pan · Launch Neural Forecaster per asset</span>
+                        </div>
+                    </div>
+                    <div class="panel-header-actions">
+                        <button type="button" class="btn-primary btn-sm" onclick="loadMacroOverview()">Refresh Radar</button>
                     </div>
                 </div>
-                <div class="panel-header-actions">
-                    <button type="button" class="btn-primary btn-sm" onclick="loadMacroOverview()">Refresh Radar</button>
+
+                <div class="panel-body-collapsible">
+                    <div class="table-scroll-wrap" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Asset Symbol</th>
+                                    <th>Current Price</th>
+                                    <th>24h VWAP</th>
+                                    <th>Breadth Status</th>
+                                    <th>24h Change</th>
+                                    <th>24h Volume (USDT)</th>
+                                    <th>8h Funding Rate</th>
+                                    <th>Carry Verdict</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="macro-table-tbody">
+                                <tr>
+                                    <td colspan="9" class="empty-cell">Loading live Binance Futures market data...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
 
-            <div class="panel-body-collapsible">
-                <div class="table-scroll-wrap" data-pannable="x">
-                    <table class="quant-table">
-                        <thead>
-                            <tr>
-                                <th>Asset Symbol</th>
-                                <th>Current Price</th>
-                                <th>24h VWAP</th>
-                                <th>Breadth Status</th>
-                                <th>24h Change</th>
-                                <th>24h Volume (USDT)</th>
-                                <th>8h Funding Rate</th>
-                                <th>Carry Verdict</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="macro-table-tbody">
-                            <tr>
-                                <td colspan="9" class="empty-cell">Loading live Binance Futures market data...</td>
-                            </tr>
-                        </tbody>
-                    </table>
+            <!-- Right Pane: Live Swarm WebSocket & Telemetry Hub Monitor -->
+            <div class="panel" data-drag-item="dash-ws-telemetry" data-collapsible="true" style="margin-bottom: 0;">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <div class="panel-title-group">
+                            <span class="panel-title text-cyan">Live Swarm WebSocket &amp; Telemetry Hub</span>
+                            <span class="panel-subtitle">Handles server.ts /swarm heartbeats &amp; telemetry_hub.py :8765 PING/PONG envelopes</span>
+                        </div>
+                    </div>
+                    <div class="panel-header-actions">
+                        <button type="button" class="btn-secondary btn-sm" onclick="pingMacroWsHub()">Ping Hub</button>
+                        <button type="button" class="btn-secondary btn-sm" onclick="connectMacroWsTarget('3000')" title="Connect to Node :3000/swarm">/swarm</button>
+                        <button type="button" class="btn-secondary btn-sm" onclick="connectMacroWsTarget('8765')" title="Connect to Python TelemetryHub :8765/swarm">:8765</button>
+                    </div>
+                </div>
+
+                <div class="panel-body-collapsible ws-mon-panel">
+                    <div class="ws-mon-kpis">
+                        <div class="ws-mon-kpi"><span>WS Link</span><strong id="ws-mon-state">CONNECTING</strong></div>
+                        <div class="ws-mon-kpi"><span>RTT / Pulse</span><strong id="ws-mon-rtt" class="text-cyan">--</strong></div>
+                        <div class="ws-mon-kpi"><span>Endpoint</span><strong id="ws-mon-endpoint">/swarm</strong></div>
+                        <div class="ws-mon-kpi"><span>Envelopes</span><strong id="ws-mon-counts">HB:0 B:0 W:0 F:0</strong></div>
+                    </div>
+
+                    <div class="ws-mon-controls">
+                        <div class="ws-mon-filters" role="group" aria-label="Filter WebSocket envelopes">
+                            <button type="button" class="ws-mon-filter-btn is-active" data-ws-filter="ALL" onclick="setMacroWsFilter('ALL')">All</button>
+                            <button type="button" class="ws-mon-filter-btn" data-ws-filter="HEARTBEAT" onclick="setMacroWsFilter('HEARTBEAT')">Heartbeat</button>
+                            <button type="button" class="ws-mon-filter-btn" data-ws-filter="BEACON" onclick="setMacroWsFilter('BEACON')">Beacon</button>
+                            <button type="button" class="ws-mon-filter-btn" data-ws-filter="WORKER" onclick="setMacroWsFilter('WORKER')">Worker</button>
+                            <button type="button" class="ws-mon-filter-btn" data-ws-filter="FILL" onclick="setMacroWsFilter('FILL')">Fill</button>
+                        </div>
+                        <button type="button" class="btn-secondary btn-sm" onclick="document.getElementById('btnDropAlpha') && document.getElementById('btnDropAlpha').click()">⚡ Drop Alpha</button>
+                    </div>
+
+                    <div id="ws-mon-feed" class="ws-mon-feed" aria-live="polite">
+                        <div style="color:var(--text-muted);padding:12px;text-align:center;">Waiting for WebSocket telemetry envelopes...</div>
+                    </div>
                 </div>
             </div>
         </div>
 
         <!-- GEMINI AI META-STRATEGY ADVISORY & SWEETSPOT RADAR -->
-        <div class="panel gemini-panel" data-drag-item="dash-gemini" data-collapsible="true">
+        <div class="panel gemini-panel" data-drag-item="dash-gemini" data-macro-pane="advisory" data-collapsible="true">
             <div class="panel-header">
                 <div class="panel-header-left">
                     <div class="panel-title-group">
@@ -819,7 +896,7 @@
         </div>
 
         <!-- System Governance & Active Rules Footer -->
-        <div class="split-grid-60-40" data-drag-item="dash-governance" data-split-pane="dash-governance-split" data-split-default="60">
+        <div class="split-grid-60-40" data-drag-item="dash-governance" data-macro-pane="advisory" data-split-pane="dash-governance-split" data-split-default="60">
             <div class="panel">
                 <div class="panel-header">
                     <span class="panel-title">Active Institutional Guidance (data/lessons.db)</span>
@@ -850,7 +927,7 @@
         </div>
 
         <!-- 1-Year Rolling Monthly & Full-Month Daily Asset Activity Matrix -->
-        <div class="ym-card" id="yearly-asset-matrix-card" data-drag-item="dash-yearly-matrix">
+        <div class="ym-card" id="yearly-asset-matrix-card" data-drag-item="dash-yearly-matrix" data-macro-pane="matrix">
             <div class="ym-header">
                 <div class="ym-title-group">
                     <span class="ym-title" id="ym-card-title">Monthly Asset Returns &amp; Volume</span>
@@ -6393,6 +6470,7 @@
                 <div class="ksd-row"><span>Focus Table Search Filter</span><kbd>/</kbd></div>
                 <div class="ksd-row"><span>Multi-Column Table Sort</span><kbd>Shift + Click Header</kbd></div>
                 <div class="ksd-row"><span>Switch Views (Macro → Swarm)</span><kbd>1 – 9, 0</kbd></div>
+                <div class="ksd-row"><span>Macro Workstation Tabs</span><kbd>Alt+Shift+1..5</kbd></div>
                 <div class="ksd-row"><span>Universal Bot Config Base</span><kbd>Alt+B</kbd></div>
                 <div class="ksd-row"><span>8-Bot Fleet &amp; HVN-ABS Matrix</span><kbd>Alt+F</kbd></div>
                 <div class="ksd-row"><span>Ledger Forensics &amp; Autopsy Studio</span><kbd>Alt+L</kbd></div>
