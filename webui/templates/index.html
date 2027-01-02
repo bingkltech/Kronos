@@ -31,6 +31,7 @@
     <link rel="stylesheet" href="/static/css/ledger_forensics.css">
     <link rel="stylesheet" href="/static/css/signal_desk.css">
     <link rel="stylesheet" href="/static/css/dual_cockpit_frame.css">
+    <link rel="stylesheet" href="/static/css/scalper_arena.css">
 </head>
 <body>
 
@@ -1764,17 +1765,71 @@
         <div class="scalper-header-bar">
             <div class="scalper-subtabs">
                 <button type="button" class="scalper-subtab active-tiger" id="btn-subtab-tiger" onclick="switchScalperSubTab('tiger')">
-                    <span>Strategy #3: Stalking Tiger Scalper</span>
-                    <span class="badge regime-bull">LIVE PC DAEMON</span>
+                    <span>BOT-03 · Stalking Tiger Scalper</span>
+                    <span class="badge regime-bull">ORDERFLOW SNIPER</span>
                 </button>
                 <button type="button" class="scalper-subtab" id="btn-subtab-lightning" onclick="switchScalperSubTab('lightning')">
-                    <span>Strategy #1: Lightning / Apex Scalper</span>
-                    <span class="badge badge-info">AWS EC2 &amp; LOCAL</span>
+                    <span>BOT-02 · Lightning / Apex Scalper</span>
+                    <span class="badge badge-info">HFT LIQUIDATION &amp; OBI</span>
                 </button>
             </div>
             <div class="btn-row">
-                <span class="panel-meta-text">High-Frequency Trading Fleet</span>
-                <span class="badge badge-amber">UNIFIED SCALPING HUB</span>
+                <button type="button" class="btn-secondary btn-sm" onclick="window.openBotInUniversalSettings ? window.openBotInUniversalSettings(currentScalperSubTab === 'tiger' ? 'STALKING_TIGER' : 'LIGHTNING') : switchAppView('bot-settings')">Universal Schema</button>
+                <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('tiger')">Spatial Radar →</button>
+                <span class="badge badge-amber">HFT SCALPING ARENA</span>
+            </div>
+        </div>
+
+        <!-- Dual-Head HFT Live Comparison Strip (BOT-03 Tiger vs BOT-02 Lightning) -->
+        <div class="sa-dual-head-strip" aria-label="HFT Fleet Comparison">
+            <div class="sa-head-card is-active-tiger" id="sa-head-card-tiger" role="button" tabindex="0" onclick="switchScalperSubTab('tiger')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchScalperSubTab('tiger');}">
+                <div class="sa-head-identity">
+                    <div class="sa-head-eyebrow text-amber">
+                        <span class="pulse-dot" style="background: var(--accent-amber);"></span>
+                        BOT-03 · STALKING TIGER
+                    </div>
+                    <div class="sa-head-title">Trapped Climax &amp; Vol-Parity Sniper</div>
+                    <div class="sa-head-sub" id="sa-head-tiger-recon">Recon Bridge: Syncing · Zero-MFE Abort: 30s</div>
+                </div>
+                <div class="sa-head-kpis">
+                    <div class="sa-mini-kpi">
+                        <span class="sa-mini-kpi-lbl">Win Rate / PF</span>
+                        <span class="sa-mini-kpi-val text-amber" id="sa-head-tiger-wr">--</span>
+                    </div>
+                    <div class="sa-mini-kpi">
+                        <span class="sa-mini-kpi-lbl">Prey / Quar</span>
+                        <span class="sa-mini-kpi-val text-cyan" id="sa-head-tiger-quar">--</span>
+                    </div>
+                    <div class="sa-mini-kpi">
+                        <span class="sa-mini-kpi-lbl">Wallet / AWS</span>
+                        <span class="sa-mini-kpi-val text-pos" id="sa-head-tiger-aws">--</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sa-head-card" id="sa-head-card-lightning" role="button" tabindex="0" onclick="switchScalperSubTab('lightning')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchScalperSubTab('lightning');}">
+                <div class="sa-head-identity">
+                    <div class="sa-head-eyebrow text-cyan">
+                        <span class="pulse-dot" style="background: var(--accent-cyan);"></span>
+                        BOT-02 · LIGHTNING / APEX
+                    </div>
+                    <div class="sa-head-title">ForceOrder Vacuum, Lead-Lag &amp; Stoikov OBI</div>
+                    <div class="sa-head-sub" id="sa-head-lightning-mode">Mode: SHADOW_PAPER · Maker-First</div>
+                </div>
+                <div class="sa-head-kpis">
+                    <div class="sa-mini-kpi">
+                        <span class="sa-mini-kpi-lbl">Closed / WR</span>
+                        <span class="sa-mini-kpi-val text-cyan" id="sa-head-lightning-wr">--</span>
+                    </div>
+                    <div class="sa-mini-kpi">
+                        <span class="sa-mini-kpi-lbl">Tax Drag</span>
+                        <span class="sa-mini-kpi-val text-amber" id="sa-head-lightning-tax">--</span>
+                    </div>
+                    <div class="sa-mini-kpi">
+                        <span class="sa-mini-kpi-lbl">AWS Relay</span>
+                        <span class="sa-mini-kpi-val" id="sa-head-lightning-aws">--</span>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -1795,15 +1850,15 @@
                     </div>
                     <div class="control-metric-item">
                         <span class="control-metric-label">Multiplex WS Stream</span>
-                        <span class="control-metric-value text-pos" style="font-family: var(--font-mono);" id="tiger-ws-ticks-badge">WS: Ingesting...</span>
+                        <span class="control-metric-value text-pos" style="font-family: var(--font-mono);" id="tiger-ws-ticks-badge">WS: Syncing...</span>
                     </div>
                     <div class="control-metric-item">
                         <span class="control-metric-label">BTC Macro Tide Gate</span>
-                        <span class="control-metric-value text-pos" style="font-family: var(--font-mono);" id="tiger-btc-tide-badge">BTC: +0.00% · CVD: 0.0σ</span>
+                        <span class="control-metric-value text-pos" style="font-family: var(--font-mono);" id="tiger-btc-tide-badge">BTC: -- · CVD: --σ</span>
                     </div>
                     <div class="control-metric-item">
                         <span class="control-metric-label">Volatility-Parity Sizing</span>
-                        <span class="control-metric-value text-amber" id="tiger-sizing-badge">$1.50 Risk · $20-$300 Dyn</span>
+                        <span class="control-metric-value text-amber" id="tiger-sizing-badge">$0.60 Risk · Vol Parity</span>
                     </div>
                     <div class="control-metric-item">
                         <span class="control-metric-label">Binance Rate Budget</span>
@@ -1820,22 +1875,32 @@
                 </div>
             </div>
 
-            <!-- Real-Time Radar: Top 5 Hot Prey Pool Table -->
+            <!-- Real-Time Radar: Top Hot Prey Pool Table -->
             <div class="panel panel-accent-amber" data-drag-item="st-prey-table" data-collapsible="true">
                 <div class="panel-header">
                     <div class="panel-header-left">
                         <div class="panel-title-group">
-                            <span class="panel-title text-amber">Live Top-5 "Hot Prey" Orderflow Radar (Sub-Second Zero-Weight Streams)</span>
-                            <span class="panel-subtitle">Dynamic Sieve filters 150+ USD(S)-M contracts by turnover ($30M+) and ATR volatility into dedicated orderflow channels.</span>
+                            <span class="panel-title text-amber">Live "Hot Prey" Orderflow Radar (Sub-Second Zero-Weight Streams)</span>
+                            <span class="panel-subtitle">Click any row to open Quick-Inspect Drawer · Filters 150+ USD(S)-M contracts by turnover &amp; volatility.</span>
                         </div>
                     </div>
                     <div class="panel-header-actions">
-                        <span class="badge-regime badge-amber" id="tiger-prey-count-badge">5 Hot Prey Isolated</span>
+                        <span class="badge-regime badge-amber" id="tiger-prey-count-badge">0 Hot Prey Isolated</span>
                         <button type="button" class="btn-secondary btn-sm" onclick="loadTigerPage()">Refresh Radar</button>
                     </div>
                 </div>
 
                 <div class="panel-body-collapsible">
+                    <div class="sa-filter-bar">
+                        <div class="sa-chip-group" role="group" aria-label="Filter Tiger prey">
+                            <button type="button" class="sa-filter-chip is-active-amber" data-tiger-filter="ALL" onclick="setTigerPreyFilter('ALL')">All Prey</button>
+                            <button type="button" class="sa-filter-chip" data-tiger-filter="HUNTING" onclick="setTigerPreyFilter('HUNTING')">Hunting Only</button>
+                            <button type="button" class="sa-filter-chip" data-tiger-filter="QUARANTINED" onclick="setTigerPreyFilter('QUARANTINED')">Quarantined</button>
+                            <button type="button" class="sa-filter-chip" data-tiger-filter="POS_OI" onclick="setTigerPreyFilter('POS_OI')">Positive ΔOI</button>
+                        </div>
+                        <span class="panel-meta-text" id="tiger-recon-summary">Recon Bridge: --</span>
+                    </div>
+
                     <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
                         <table class="quant-table">
                             <thead>
@@ -1858,6 +1923,25 @@
                                 </tr>
                             </tbody>
                         </table>
+                    </div>
+
+                    <div class="sa-recon-strip" id="tiger-advisory-strip">
+                        <div class="sa-recon-cell">
+                            <span class="sa-recon-lbl">Reconnaissance Bridge</span>
+                            <span class="sa-recon-val text-cyan" id="tiger-adv-recon">--</span>
+                        </div>
+                        <div class="sa-recon-cell">
+                            <span class="sa-recon-lbl">Confluence / Conflict Sizing</span>
+                            <span class="sa-recon-val text-pos" id="tiger-adv-kelly">--</span>
+                        </div>
+                        <div class="sa-recon-cell">
+                            <span class="sa-recon-lbl">Zero-MFE Abort Window</span>
+                            <span class="sa-recon-val text-amber" id="tiger-adv-mfe">--</span>
+                        </div>
+                        <div class="sa-recon-cell">
+                            <span class="sa-recon-lbl">Wick Gate (Buy / Sell)</span>
+                            <span class="sa-recon-val" id="tiger-adv-wick">--</span>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1901,11 +1985,11 @@
                                 <span id="tiger-card-notional" class="sub-stat-val text-amber">--</span>
                             </div>
                             <div class="sub-stat-box">
-                                <span class="sub-stat-label">Take-Profit (+0.80% / +1.10%)</span>
+                                <span class="sub-stat-label">Take-Profit</span>
                                 <span id="tiger-card-tp" class="sub-stat-val text-pos">--</span>
                             </div>
                             <div class="sub-stat-box">
-                                <span class="sub-stat-label">Stop-Loss (-0.55% / -0.70%)</span>
+                                <span class="sub-stat-label">Stop-Loss</span>
                                 <span id="tiger-card-sl" class="sub-stat-val text-neg">--</span>
                             </div>
                         </div>
@@ -1923,7 +2007,7 @@
                         <div class="panel-header-left">
                             <div class="panel-title-group">
                                 <span class="panel-title text-cyan">Pending Trapped Absorption Orders (90s Signal TTL Queue)</span>
-                                <span class="panel-subtitle">Orders placed at candle sweep extremes; auto-cancels if unbreached within 90 seconds.</span>
+                                <span class="panel-subtitle">Orders placed at candle sweep extremes; click any row to inspect full R:R &amp; TTL metadata.</span>
                             </div>
                         </div>
                         <span class="badge-regime badge-info" id="tiger-pending-count-badge">0 Pending</span>
@@ -1955,218 +2039,268 @@
 
             </div>
 
-            <!-- 3-Way Tiger Configuration & Guardrails Grid (Draggable Cards) -->
-            <div class="config-grid-3" data-drag-group="scalper-tiger-config" data-drag-item="st-config">
+            <!-- Resizable Split Workbench: Tiger Configuration (Left) <-> Vol-Parity Simulator & Learning Deck (Right) -->
+            <div class="sa-workbench-split" data-drag-item="st-workbench" data-split-pane="scalper-tiger-workbench-split" data-split-default="58">
 
-                <!-- CARD 1: ABSORPTION & WYCKOFF RULES -->
-                <div class="panel panel-accent-amber" data-drag-item="st-cfg-1">
-                    <div class="panel-header">
-                        <div class="panel-title-group">
-                            <span class="panel-title text-amber">Section 1: Trapped Absorption Rules</span>
-                            <span class="panel-subtitle">Wyckoff candle close location, rejection wick geometry, and volume multiples.</span>
+                <!-- LEFT PANE: 3-Way Tiger Configuration & Guardrails -->
+                <div class="view-stack">
+                    <div class="config-grid-3" data-drag-group="scalper-tiger-config" data-drag-item="st-config">
+
+                        <!-- CARD 1: ABSORPTION & WYCKOFF RULES -->
+                        <div class="panel panel-accent-amber" data-drag-item="st-cfg-1" data-collapsible="true">
+                            <div class="panel-header">
+                                <div class="panel-header-left">
+                                    <div class="panel-title-group">
+                                        <span class="panel-title text-amber">1. Trapped Absorption</span>
+                                        <span class="panel-subtitle">Wyckoff close location &amp; wick geometry.</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="panel-body-collapsible">
+                                <div class="form-stack">
+                                    <div class="field-group">
+                                        <div class="field-label-row">
+                                            <label class="field-label" for="input-tiger-wick">Absorption Wick Min Ratio</label>
+                                            <span id="val-tiger-wick" class="field-val-badge text-amber">0.30 (30%)</span>
+                                        </div>
+                                        <input type="range" id="input-tiger-wick" class="field-range" min="0.20" max="0.65" step="0.01" value="0.30" oninput="document.getElementById('val-tiger-wick').textContent = Number(this.value).toFixed(2) + ' (' + (Number(this.value)*100).toFixed(0) + '%)'; window.updateTigerSimulator && window.updateTigerSimulator();">
+                                        <span class="field-help">Min rejection wick share of total candle range.</span>
+                                    </div>
+
+                                    <div class="field-group">
+                                        <div class="field-label-row">
+                                            <label class="field-label" for="input-tiger-close-loc">Max Candle Close Loc</label>
+                                            <span id="val-tiger-close-loc" class="field-val-badge text-pos">0.35 (35%)</span>
+                                        </div>
+                                        <input type="range" id="input-tiger-close-loc" class="field-range" min="0.15" max="0.50" step="0.01" value="0.35" oninput="document.getElementById('val-tiger-close-loc').textContent = Number(this.value).toFixed(2) + ' (' + (Number(this.value)*100).toFixed(0) + '%)';">
+                                        <span class="field-help">Close must sit in outer 35% opposite sweep wick.</span>
+                                    </div>
+
+                                    <div class="sa-recon-strip" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+                                        <div class="sa-recon-cell">
+                                            <span class="sa-recon-lbl">OFI / CVD Gate</span>
+                                            <span class="sa-recon-val text-cyan" id="tiger-ro-ofi">--</span>
+                                        </div>
+                                        <div class="sa-recon-cell">
+                                            <span class="sa-recon-lbl">Zero-MFE / Stall</span>
+                                            <span class="sa-recon-val text-amber" id="tiger-ro-temporal">--</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- CARD 2: SOVEREIGN BTC MACRO TIDE GATE & FILTERS -->
+                        <div class="panel panel-accent-cyan" data-drag-item="st-cfg-2" data-collapsible="true">
+                            <div class="panel-header">
+                                <div class="panel-header-left">
+                                    <div class="panel-title-group">
+                                        <span class="panel-title text-cyan">2. BTC Macro Tide Gate</span>
+                                        <span class="panel-subtitle">Spillover immunity during BTC flash dumps.</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="panel-body-collapsible">
+                                <div class="form-stack">
+                                    <div class="toggle-row">
+                                        <div>
+                                            <div class="field-label">BTC Tide Gate Shield</div>
+                                            <div class="field-help">Vetoes altcoins during BTC cascade</div>
+                                        </div>
+                                        <input type="checkbox" id="check-tiger-btc-gate" checked>
+                                    </div>
+
+                                    <div class="field-group">
+                                        <label class="field-label" for="input-tiger-btc-dump">BTC 1m Flash Dump Veto (%)</label>
+                                        <input type="number" id="input-tiger-btc-dump" class="field-input text-neg" step="0.05" min="-1.50" max="-0.10" value="-0.35">
+                                    </div>
+
+                                    <div class="field-group">
+                                        <label class="field-label" for="input-tiger-btc-cvd">BTC CVD Dump Veto (Sigma σ)</label>
+                                        <input type="number" id="input-tiger-btc-cvd" class="field-input text-neg" step="0.1" min="-5.0" max="-1.0" value="-2.5">
+                                    </div>
+
+                                    <div class="toggle-row">
+                                        <div>
+                                            <div class="field-label">1h Macro Trend Anchor</div>
+                                            <div class="field-help">Blocks fading strong 60m trends</div>
+                                        </div>
+                                        <input type="checkbox" id="check-tiger-macro-trend" checked>
+                                    </div>
+
+                                    <div class="field-group">
+                                        <label class="field-label" for="input-tiger-outlier">24h Outlier Move Cap (±%)</label>
+                                        <input type="number" id="input-tiger-outlier" class="field-input text-amber" step="5" min="20" max="60" value="35">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- CARD 3: VOLATILITY PARITY & CAPITAL SIZING -->
+                        <div class="panel panel-accent-green" data-drag-item="st-cfg-3" data-collapsible="true">
+                            <div class="panel-header">
+                                <div class="panel-header-left">
+                                    <div class="panel-title-group">
+                                        <span class="panel-title text-pos">3. Vol-Parity Sizing</span>
+                                        <span class="panel-subtitle">Inverse-vol sizing locked to cash risk.</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="panel-body-collapsible">
+                                <div class="form-stack">
+                                    <div class="toggle-row">
+                                        <div>
+                                            <div class="field-label">Volatility-Parity Sizing</div>
+                                            <div class="field-help">Scales notional inversely to SL distance</div>
+                                        </div>
+                                        <input type="checkbox" id="check-tiger-vol-parity" checked onchange="window.updateTigerSimulator && window.updateTigerSimulator()">
+                                    </div>
+
+                                    <div class="field-group">
+                                        <label class="field-label" for="input-tiger-risk-usd">Target Cash Risk Budget ($)</label>
+                                        <input type="number" id="input-tiger-risk-usd" class="field-input text-pos" step="0.10" min="0.25" max="5.00" value="0.60" oninput="window.updateTigerSimulator && window.updateTigerSimulator()">
+                                    </div>
+
+                                    <div class="field-grid-2">
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-tiger-min-notional">Min Notional ($)</label>
+                                            <input type="number" id="input-tiger-min-notional" class="field-input field-input-sm" value="20.0" step="5" oninput="window.updateTigerSimulator && window.updateTigerSimulator()">
+                                        </div>
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-tiger-max-notional">Max Notional ($)</label>
+                                            <input type="number" id="input-tiger-max-notional" class="field-input field-input-sm" value="100.0" step="10" oninput="window.updateTigerSimulator && window.updateTigerSimulator()">
+                                        </div>
+                                    </div>
+
+                                    <div class="field-grid-2">
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-tiger-fast-tp">Calibrated TP (%)</label>
+                                            <input type="number" id="input-tiger-fast-tp" class="field-input field-input-sm text-pos" value="1.20" step="0.05" oninput="window.updateTigerSimulator && window.updateTigerSimulator()">
+                                        </div>
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-tiger-fast-sl">Fast Vol SL (%)</label>
+                                            <input type="number" id="input-tiger-fast-sl" class="field-input field-input-sm text-neg" value="1.10" step="0.05" oninput="window.updateTigerSimulator && window.updateTigerSimulator()">
+                                        </div>
+                                    </div>
+
+                                    <div class="field-grid-2">
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-tiger-slow-tp">Slow Vol TP (%)</label>
+                                            <input type="number" id="input-tiger-slow-tp" class="field-input field-input-sm text-pos" value="1.20" step="0.05" oninput="window.updateTigerSimulator && window.updateTigerSimulator()">
+                                        </div>
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-tiger-slow-sl">Slow Vol SL (%)</label>
+                                            <input type="number" id="input-tiger-slow-sl" class="field-input field-input-sm text-neg" value="0.70" step="0.05" oninput="window.updateTigerSimulator && window.updateTigerSimulator()">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- RIGHT PANE: Vol-Parity Simulator + Autonomous Learning Distillation Deck -->
+                <div class="view-stack">
+                    <!-- Live Tiger Volatility-Parity Bracket Simulator -->
+                    <div class="panel panel-accent-amber" data-collapsible="true">
+                        <div class="panel-header">
+                            <div class="panel-header-left">
+                                <div class="panel-title-group">
+                                    <span class="panel-title text-amber">Tiger Volatility-Parity &amp; Fee Hurdle Simulator</span>
+                                    <span class="panel-subtitle">Live math preview from current sliders (Maker/Taker VIP0 0.04%/0.10% RT).</span>
+                                </div>
+                            </div>
+                            <span class="badge-regime badge-amber" id="tiger-sim-regime-pill">SLOW / FAST</span>
+                        </div>
+                        <div class="panel-body-collapsible">
+                            <div class="sa-sim-grid">
+                                <div class="sa-sim-box">
+                                    <span class="sa-sim-lbl">Slow-Vol Clamped Notional</span>
+                                    <span class="sa-sim-val text-cyan" id="tiger-sim-slow-notional">--</span>
+                                    <span class="sa-sim-sub" id="tiger-sim-slow-rr">Net R:R: --</span>
+                                </div>
+                                <div class="sa-sim-box">
+                                    <span class="sa-sim-lbl">Fast-Vol Clamped Notional</span>
+                                    <span class="sa-sim-val text-amber" id="tiger-sim-fast-notional">--</span>
+                                    <span class="sa-sim-sub" id="tiger-sim-fast-rr">Net R:R: --</span>
+                                </div>
+                                <div class="sa-sim-box">
+                                    <span class="sa-sim-lbl">Maker RT Fee Drag (4 bps)</span>
+                                    <span class="sa-sim-val text-pos" id="tiger-sim-fee-maker">--</span>
+                                    <span class="sa-sim-sub">Breakeven WR: <strong id="tiger-sim-be-wr">--</strong></span>
+                                </div>
+                                <div class="sa-sim-box">
+                                    <span class="sa-sim-lbl">Taker RT Fee Drag (10 bps)</span>
+                                    <span class="sa-sim-val text-neg" id="tiger-sim-fee-taker">--</span>
+                                    <span class="sa-sim-sub" id="tiger-sim-guard-summary">Falling-Knife Guard: ON</span>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="form-stack">
-                        <div class="field-group">
-                            <div class="field-label-row">
-                                <label class="field-label" for="input-tiger-wick">Absorption Wick Min Ratio</label>
-                                <span id="val-tiger-wick" class="field-val-badge text-amber">0.40 (40%)</span>
+                    <!-- Tiger Autonomous Learning Distillation Deck -->
+                    <div class="panel panel-accent-purple" data-drag-item="st-distill" data-collapsible="true">
+                        <div class="panel-header">
+                            <div class="panel-header-left">
+                                <div class="panel-title-group">
+                                    <span class="panel-title text-purple">Autonomous Learning &amp; Toxic Quarantine Deck</span>
+                                    <span class="panel-subtitle">Audits data/tiger_trades.db &amp; Capital Recycler autopsies.</span>
+                                </div>
                             </div>
-                            <input type="range" id="input-tiger-wick" class="field-range" min="0.25" max="0.65" step="0.01" value="0.40" oninput="document.getElementById('val-tiger-wick').textContent = Number(this.value).toFixed(2) + ' (' + (Number(this.value)*100).toFixed(0) + '%)';">
-                            <span class="field-help">Min rejection wick percentage of total candle range.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <div class="field-label-row">
-                                <label class="field-label" for="input-tiger-close-loc">Max Candle Close Location (% from edge)</label>
-                                <span id="val-tiger-close-loc" class="field-val-badge text-pos">0.35 (35%)</span>
+                            <div class="panel-header-actions">
+                                <button type="button" class="btn-purple btn-sm" onclick="triggerTigerDistillation()">Run Audit</button>
+                                <button type="button" class="btn-danger btn-sm" onclick="resetTigerQuarantine()">Clear Quarantines</button>
                             </div>
-                            <input type="range" id="input-tiger-close-loc" class="field-range" min="0.15" max="0.50" step="0.01" value="0.35" oninput="document.getElementById('val-tiger-close-loc').textContent = Number(this.value).toFixed(2) + ' (' + (Number(this.value)*100).toFixed(0) + '%)';">
-                            <span class="field-help">Wyckoff filter: close must occur in the outer 35% opposite the sweep wick.</span>
                         </div>
 
-                        <div class="field-group">
-                            <label class="field-label" for="input-tiger-vol-mult">Volume Climax Multiple (vs 20-bar avg)</label>
-                            <input type="number" id="input-tiger-vol-mult" class="field-input text-cyan" step="0.1" min="1.2" max="5.0" value="2.0">
-                            <span class="field-help">Minimum surge volume required to confirm trapped retail climax.</span>
-                        </div>
+                        <div class="panel-body-collapsible">
+                            <div class="sub-metrics-grid-4" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+                                <div class="sub-stat-box">
+                                    <div class="sub-stat-top">
+                                        <span class="sub-stat-label">Empirical Win Rate</span>
+                                        <span class="badge regime-bull">AUDITED</span>
+                                    </div>
+                                    <div class="sub-stat-val" id="tiger-distill-winrate">--%</div>
+                                    <div class="field-help" id="tiger-distill-sample">Audited: -- trades · PF: --</div>
+                                </div>
 
-                        <div class="field-group">
-                            <label class="field-label" for="input-tiger-ttl">Signal TTL Expiration (seconds)</label>
-                            <input type="number" id="input-tiger-ttl" class="field-input text-amber" step="10" min="30" max="300" value="90">
-                            <span class="field-help">Pending absorption limit orders expire after 90 seconds if not filled.</span>
+                                <div class="sub-stat-box">
+                                    <div class="sub-stat-top">
+                                        <span class="sub-stat-label">MFE / MAE Ratio</span>
+                                        <span class="badge badge-info">ORDERFLOW</span>
+                                    </div>
+                                    <div class="sub-stat-val text-cyan" style="font-size: 13px;" id="tiger-distill-mfe-mae">Avg MFE: --% · MAE: --%</div>
+                                    <div class="field-help" id="tiger-recycler-meta">Recycler Autopsies: 0</div>
+                                </div>
+
+                                <div class="sub-stat-box">
+                                    <div class="sub-stat-top">
+                                        <span class="sub-stat-label">Calibrated Thresholds</span>
+                                        <span class="badge badge-amber">OPTIMAL</span>
+                                    </div>
+                                    <div class="sub-stat-val" style="font-size: 12px;" id="tiger-distill-thresholds">Min Wick: -- · Min CVD: --σ</div>
+                                    <div class="field-help" id="tiger-distill-slow-calib">Slow TP: --% · Slow SL: --%</div>
+                                </div>
+
+                                <div class="sub-stat-box">
+                                    <div class="sub-stat-top">
+                                        <span class="sub-stat-label">Dynamic Toxic Quarantine</span>
+                                        <span class="badge badge-live">FIREWALLED</span>
+                                    </div>
+                                    <div class="sub-stat-val text-neg" style="font-size: 12.5px;" id="tiger-distill-quarantined">None (All Clear)</div>
+                                    <div class="field-help">Excluded from Stalking radar</div>
+                                </div>
+                            </div>
+
+                            <div class="sa-pill-strip" id="tiger-best-and-quarantine-pills"></div>
                         </div>
                     </div>
                 </div>
 
-                <!-- CARD 2: SOVEREIGN BTC MACRO TIDE GATE & FILTERS -->
-                <div class="panel panel-accent-cyan" data-drag-item="st-cfg-2">
-                    <div class="panel-header">
-                        <div class="panel-title-group">
-                            <span class="panel-title text-cyan">Section 2: BTC Macro Tide Gate</span>
-                            <span class="panel-subtitle">Macro spillover immunity vetoing altcoin setups during BTC flash dumps.</span>
-                        </div>
-                    </div>
-
-                    <div class="form-stack">
-                        <div class="toggle-row">
-                            <div>
-                                <div class="field-label">BTC Tide Gate Shield</div>
-                                <div class="field-help">Vetoes altcoin trades during BTC liquidation cascades</div>
-                            </div>
-                            <input type="checkbox" id="check-tiger-btc-gate" checked>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-tiger-btc-dump">BTC 1m Flash Dump Veto (%)</label>
-                            <input type="number" id="input-tiger-btc-dump" class="field-input text-neg" step="0.05" min="-1.50" max="-0.10" value="-0.35">
-                            <span class="field-help">Longs vetoed if BTC 1m return drops below -0.35%.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-tiger-btc-cvd">BTC CVD Dump Veto (Sigma σ)</label>
-                            <input type="number" id="input-tiger-btc-cvd" class="field-input text-neg" step="0.1" min="-5.0" max="-1.0" value="-2.5">
-                            <span class="field-help">Vetoes if BTC experiences a -2.5σ CVD selling cascade.</span>
-                        </div>
-
-                        <div class="toggle-row">
-                            <div>
-                                <div class="field-label">1h Macro Trend Anchor Filter</div>
-                                <div class="field-help">Blocks fading strong 60m trends (&gt;2.0%)</div>
-                            </div>
-                            <input type="checkbox" id="check-tiger-macro-trend" checked>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-tiger-outlier">24h Outlier Move Cap (±%)</label>
-                            <input type="number" id="input-tiger-outlier" class="field-input text-amber" step="5" min="20" max="60" value="35">
-                            <span class="field-help">Vetoes runaway meme pumps &gt;35% in 24 hours.</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- CARD 3: VOLATILITY PARITY & CAPITAL SIZING -->
-                <div class="panel panel-accent-green" data-drag-item="st-cfg-3">
-                    <div class="panel-header">
-                        <div class="panel-title-group">
-                            <span class="panel-title text-pos">Section 3: Volatility-Parity Sizing</span>
-                            <span class="panel-subtitle">Inverse-volatility risk parity locking dollar loss to exactly $1.50.</span>
-                        </div>
-                    </div>
-
-                    <div class="form-stack">
-                        <div class="toggle-row">
-                            <div>
-                                <div class="field-label">Volatility-Parity Dollar Sizing</div>
-                                <div class="field-help">Scales notional inversely to stop distance</div>
-                            </div>
-                            <input type="checkbox" id="check-tiger-vol-parity" checked>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-tiger-risk-usd">Target Cash Risk Budget ($ per trade)</label>
-                            <input type="number" id="input-tiger-risk-usd" class="field-input text-pos" step="0.25" min="0.50" max="5.00" value="1.50">
-                            <span class="field-help">Exact dollar amount risked on stop-out.</span>
-                        </div>
-
-                        <div class="field-grid-2">
-                            <div class="field-group">
-                                <label class="field-label-compact" for="input-tiger-min-notional">Min Notional ($)</label>
-                                <input type="number" id="input-tiger-min-notional" class="field-input field-input-sm" value="20.0" step="5">
-                            </div>
-                            <div class="field-group">
-                                <label class="field-label-compact" for="input-tiger-max-notional">Max Notional ($)</label>
-                                <input type="number" id="input-tiger-max-notional" class="field-input field-input-sm" value="300.0" step="25">
-                            </div>
-                        </div>
-
-                        <div class="field-grid-2">
-                            <div class="field-group">
-                                <label class="field-label-compact" for="input-tiger-fast-tp">Fast Vol TP (%)</label>
-                                <input type="number" id="input-tiger-fast-tp" class="field-input field-input-sm text-pos" value="1.10" step="0.05">
-                            </div>
-                            <div class="field-group">
-                                <label class="field-label-compact" for="input-tiger-fast-sl">Fast Vol SL (%)</label>
-                                <input type="number" id="input-tiger-fast-sl" class="field-input field-input-sm text-neg" value="0.70" step="0.05">
-                            </div>
-                        </div>
-
-                        <div class="field-grid-2">
-                            <div class="field-group">
-                                <label class="field-label-compact" for="input-tiger-slow-tp">Slow Vol TP (%)</label>
-                                <input type="number" id="input-tiger-slow-tp" class="field-input field-input-sm text-pos" value="0.80" step="0.05">
-                            </div>
-                            <div class="field-group">
-                                <label class="field-label-compact" for="input-tiger-slow-sl">Slow Vol SL (%)</label>
-                                <input type="number" id="input-tiger-slow-sl" class="field-input field-input-sm text-neg" value="0.55" step="0.05">
-                            </div>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-tiger-cooldown">Post-Exit Asset Cooldown (seconds)</label>
-                            <input type="number" id="input-tiger-cooldown" class="field-input" step="60" min="60" max="3600" value="900">
-                            <span class="field-help">15-minute lock on recently closed assets to eliminate churn.</span>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-
-            <!-- Tiger Autonomous Learning Distillation Deck -->
-            <div class="panel panel-accent-purple" data-drag-item="st-distill" data-collapsible="true">
-                <div class="panel-header">
-                    <div class="panel-header-left">
-                        <div class="panel-title-group">
-                            <span class="panel-title text-purple">Tiger Autonomous Learning Engine &amp; Dynamic Quarantine Deck</span>
-                            <span class="panel-subtitle">Audits historical trades in data/tiger_trades.db, quarantining symbols with &lt;40% win rate and re-calibrating thresholds.</span>
-                        </div>
-                    </div>
-                    <div class="panel-header-actions">
-                        <button type="button" class="btn-purple btn-sm" onclick="triggerTigerDistillation()">Run Learning Audit</button>
-                        <button type="button" class="btn-danger btn-sm" onclick="resetTigerQuarantine()">Clear Quarantines</button>
-                    </div>
-                </div>
-
-                <div class="panel-body-collapsible">
-                    <div class="sub-metrics-grid-4">
-                        <div class="sub-stat-box">
-                            <div class="sub-stat-top">
-                                <span class="sub-stat-label">Empirical Win Rate</span>
-                                <span class="badge regime-bull">AUDITED</span>
-                            </div>
-                            <div class="sub-stat-val" id="tiger-distill-winrate">--%</div>
-                            <div class="field-help" id="tiger-distill-sample">Audited: -- trades · PF: --</div>
-                        </div>
-
-                        <div class="sub-stat-box">
-                            <div class="sub-stat-top">
-                                <span class="sub-stat-label">MFE / MAE Ratio</span>
-                                <span class="badge badge-info">ORDERFLOW</span>
-                            </div>
-                            <div class="sub-stat-val text-cyan" style="font-size: 13px;" id="tiger-distill-mfe-mae">Avg MFE: --% · MAE: --%</div>
-                            <div class="field-help">Peak excursion vs adverse draw</div>
-                        </div>
-
-                        <div class="sub-stat-box">
-                            <div class="sub-stat-top">
-                                <span class="sub-stat-label">Calibrated Thresholds</span>
-                                <span class="badge badge-amber">OPTIMAL</span>
-                            </div>
-                            <div class="sub-stat-val" style="font-size: 12.5px;" id="tiger-distill-thresholds">Min Wick: -- · Min CVD: --σ</div>
-                            <div class="field-help" id="tiger-distill-slow-calib">Slow TP: --% · Slow SL: --%</div>
-                        </div>
-
-                        <div class="sub-stat-box">
-                            <div class="sub-stat-top">
-                                <span class="sub-stat-label">Dynamic Toxic Quarantine</span>
-                                <span class="badge badge-live">FIREWALLED</span>
-                            </div>
-                            <div class="sub-stat-val text-neg" style="font-size: 13px;" id="tiger-distill-quarantined">None (All Clear)</div>
-                            <div class="field-help">Excluded from Stalking radar</div>
-                        </div>
-                    </div>
-                </div>
             </div>
 
             <!-- Stalking Tiger Trade Forensics Table -->
@@ -2175,7 +2309,7 @@
                     <div class="panel-header-left">
                         <div class="panel-title-group">
                             <span class="panel-title">Stalking Tiger Trade Forensics &amp; Fee Realization Audit</span>
-                            <span class="panel-subtitle">Historical forward paper trades logged in data/tiger_trades.db with sub-second orderflow metrics and fee friction.</span>
+                            <span class="panel-subtitle">Click any row to inspect execution metrics &amp; JSON · Historical trades logged in data/tiger_trades.db.</span>
                         </div>
                     </div>
                     <div class="panel-header-actions">
@@ -2231,12 +2365,12 @@
                         </span>
                     </div>
                     <div class="control-metric-item">
-                        <span class="control-metric-label">Scan Pipeline</span>
-                        <span class="control-metric-value text-cyan" style="font-family: var(--font-mono); font-size: 12px;">!forceOrder@arr · !miniTicker@arr</span>
+                        <span class="control-metric-label">Execution Mode</span>
+                        <span class="control-metric-value text-cyan" style="font-family: var(--font-mono); font-size: 12px;" id="scalper-exec-mode-badge">SHADOW_PAPER</span>
                     </div>
                     <div class="control-metric-item">
                         <span class="control-metric-label">Win Sieve Gate</span>
-                        <span class="control-metric-value text-pos" style="font-family: var(--font-mono);" id="scalper-win-gate-badge">≥ 65.0% Prob</span>
+                        <span class="control-metric-value text-pos" style="font-family: var(--font-mono);" id="scalper-win-gate-badge">≥ 70.0% Prob</span>
                     </div>
                     <div class="control-metric-item">
                         <span class="control-metric-label">Ringfenced Capital</span>
@@ -2257,199 +2391,8 @@
                 </div>
             </div>
 
-            <!-- 3-Way Independent Configuration Grid (Draggable Cards) -->
-            <div class="config-grid-3" data-drag-group="scalper-lightning-config" data-drag-item="sl-config">
-
-                <!-- CARD 1: RULES & EXECUTION TARGETS -->
-                <div class="panel panel-accent-cyan" data-drag-item="sl-cfg-1">
-                    <div class="panel-header">
-                        <div class="panel-title-group">
-                            <span class="panel-title text-cyan">Section 1: Execution Rules</span>
-                            <span class="panel-subtitle">Mathematical profit hurdles, time limits, and win probability sieve.</span>
-                        </div>
-                    </div>
-
-                    <div class="form-stack">
-                        <div class="field-group">
-                            <div class="field-label-row">
-                                <label class="field-label" for="input-min-win-prob">Min Win Probability Gate (%)</label>
-                                <span id="val-min-win-prob" class="field-val-badge text-pos">65.0%</span>
-                            </div>
-                            <input type="range" id="input-min-win-prob" class="field-range" min="50" max="90" step="0.5" value="65.0" oninput="document.getElementById('val-min-win-prob').textContent = this.value + '%'; document.getElementById('scalper-win-gate-badge').textContent = '≥ ' + this.value + '% Prob';">
-                            <span class="field-help">Candidates below this probability are instantly rejected.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-tp-pct">Net Take-Profit Snapback (%)</label>
-                            <input type="number" id="input-tp-pct" class="field-input text-pos" step="0.05" min="0.50" max="3.00" value="1.10">
-                            <span class="field-help">Net gain after deducting Binance maker/taker fees and BNB discount.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-ratchet-pct">Two-Tier Profit Ratchet Cushion (%)</label>
-                            <input type="number" id="input-ratchet-pct" class="field-input text-cyan" step="0.05" min="0.40" max="1.50" value="0.80">
-                            <span class="field-help">At +0.80% favorable move, stop moves to entry +0.25% profit buffer.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-sl-pct">Hard Stop-Loss Floor (%)</label>
-                            <input type="number" id="input-sl-pct" class="field-input text-neg" step="0.05" min="0.40" max="2.00" value="0.70">
-                            <span class="field-help">Catastrophic cut-off floor enforcing strict R:R against take-profit.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-max-duration">Max Hold Duration Horizon (seconds)</label>
-                            <input type="number" id="input-max-duration" class="field-input text-amber" step="30" min="60" max="1200" value="600">
-                            <span class="field-help">10-minute scalp horizon; flattens immediately if momentum dies.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-order-type">Execution Order Rails</label>
-                            <select id="input-order-type" class="field-select">
-                                <option value="maker_first" selected>Maker-First Post-Only (Fee-Rebate Preferred)</option>
-                                <option value="taker_immediate">Aggressive Taker Immediate (Zero Fill Latency)</option>
-                            </select>
-                        </div>
-
-                        <div class="toggle-row">
-                            <div>
-                                <div class="field-label">Engine Enabled</div>
-                                <div class="field-help">Master on/off switch for Lightning scalper</div>
-                            </div>
-                            <input type="checkbox" id="check-scalper-enabled" checked>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- CARD 2: HIGH-FREQUENCY ALPHA STRATEGIES -->
-                <div class="panel panel-accent-cyan" data-drag-item="sl-cfg-2">
-                    <div class="panel-header">
-                        <div class="panel-title-group">
-                            <span class="panel-title text-cyan">Section 2: Alpha Strategies</span>
-                            <span class="panel-subtitle">Three independent quantitative edges scanning Binance deep liquidity contracts.</span>
-                        </div>
-                    </div>
-
-                    <div class="form-stack">
-                        <div class="strategy-subcard">
-                            <div class="field-label-row">
-                                <span class="field-label text-cyan">1. Liquidation Vacuum Rebound</span>
-                                <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; font-weight: 700; color: var(--accent-cyan);">
-                                    <input type="checkbox" id="check-strat-liq" checked> Active
-                                </label>
-                            </div>
-                            <div class="field-help">Detects cascading liquidation bursts where bids evaporate, producing an exhaustion wick and rapid mean-reversion snapback.</div>
-                            <div class="field-grid-2">
-                                <div class="field-group">
-                                    <label class="field-label-compact" for="input-strat-liq-min">Min Liquidation ($)</label>
-                                    <input type="number" id="input-strat-liq-min" class="field-input field-input-sm" value="75000" step="5000">
-                                </div>
-                                <div class="field-group">
-                                    <label class="field-label-compact" for="input-strat-liq-wick">Rejection Wick Ratio</label>
-                                    <input type="number" id="input-strat-liq-wick" class="field-input field-input-sm" value="0.40" step="0.05" min="0.10" max="0.80">
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="strategy-subcard">
-                            <div class="field-label-row">
-                                <span class="field-label text-pos">2. Cross-Asset Lead-Lag Delta</span>
-                                <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; font-weight: 700; color: var(--accent-green-bright);">
-                                    <input type="checkbox" id="check-strat-leadlag" checked> Active
-                                </label>
-                            </div>
-                            <div class="field-help">Exploits the multi-second lag between violent BTC/ETH impulse velocity spikes and delayed high-beta altcoin reaction vectors.</div>
-                            <div class="field-grid-2">
-                                <div class="field-group">
-                                    <label class="field-label-compact" for="input-strat-leadlag-spike">BTC 3s Velocity Spike (%)</label>
-                                    <input type="number" id="input-strat-leadlag-spike" class="field-input field-input-sm" value="0.45" step="0.05">
-                                </div>
-                                <div class="field-group">
-                                    <label class="field-label-compact" for="input-strat-leadlag-lag">Max Lag Latency (ms)</label>
-                                    <input type="number" id="input-strat-leadlag-lag" class="field-input field-input-sm" value="3500" step="250">
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="strategy-subcard">
-                            <div class="field-label-row">
-                                <span class="field-label text-amber">3. Stoikov Micro-Price &amp; Iceberg</span>
-                                <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; font-weight: 700; color: var(--accent-amber);">
-                                    <input type="checkbox" id="check-strat-stoikov" checked> Active
-                                </label>
-                            </div>
-                            <div class="field-help">Calculates Avellaneda-Stoikov micro-price divergence and order book imbalance (OBI) absorption walls for immediate spread rebounds.</div>
-                            <div class="field-grid-2">
-                                <div class="field-group">
-                                    <label class="field-label-compact" for="input-strat-stoikov-obi">Min OBI Ratio</label>
-                                    <input type="number" id="input-strat-stoikov-obi" class="field-input field-input-sm" value="0.45" step="0.05" min="0.10" max="0.90">
-                                </div>
-                                <div class="field-group">
-                                    <label class="field-label-compact" for="input-strat-stoikov-skew">Min Skew Threshold</label>
-                                    <input type="number" id="input-strat-stoikov-skew" class="field-input field-input-sm" value="0.25" step="0.05">
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- CARD 3: RINGFENCED GUARDRAILS -->
-                <div class="panel panel-accent-live" data-drag-item="sl-cfg-3">
-                    <div class="panel-header">
-                        <div class="panel-title-group">
-                            <span class="panel-title text-neg">Section 3: Ringfenced Guardrails</span>
-                            <span class="panel-subtitle">Strict firewalls protecting core Macro Swing capital from scalper drawdowns.</span>
-                        </div>
-                    </div>
-
-                    <div class="form-stack">
-                        <div class="field-group">
-                            <label class="field-label" for="input-guard-margin">Ringfenced Isolated Margin ($ USDT)</label>
-                            <input type="number" id="input-guard-margin" class="field-input text-pos" step="5" min="10" max="50" value="20.0" oninput="document.getElementById('scalper-margin-badge').textContent = '$' + Number(this.value).toFixed(2) + ' Isolated · ' + document.getElementById('input-guard-leverage').value + 'x';">
-                            <span class="field-help">Max allocation per scalp; never touches core macro balance.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-guard-leverage">Max Isolated Leverage (x)</label>
-                            <select id="input-guard-leverage" class="field-select" onchange="document.getElementById('scalper-margin-badge').textContent = '$' + Number(document.getElementById('input-guard-margin').value).toFixed(2) + ' Isolated · ' + this.value + 'x';">
-                                <option value="2">2x (Ultra Defensive)</option>
-                                <option value="3">3x (Conservative)</option>
-                                <option value="4" selected>4x (Institutional Standard)</option>
-                                <option value="5">5x (Aggressive Cap)</option>
-                            </select>
-                            <span class="field-help">Strict isolated margin mode capped to prevent liquidation risk.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-guard-daily-loss">Daily Loss Circuit Breaker ($)</label>
-                            <input type="number" id="input-guard-daily-loss" class="field-input text-neg" step="0.5" min="1.0" max="10.0" value="3.0">
-                            <span class="field-help">Engine halts automatically for 24h if daily loss exceeds threshold.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-guard-consec-loss">Max Consecutive Loss Quarantine</label>
-                            <input type="number" id="input-guard-consec-loss" class="field-input" step="1" min="1" max="5" value="2">
-                            <span class="field-help">2 consecutive stop-outs triggers a 1-hour cooling halt.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-guard-cooldown">Post-Exit Asset Cooldown (seconds)</label>
-                            <input type="number" id="input-guard-cooldown" class="field-input" step="60" min="60" max="3600" value="900">
-                            <span class="field-help">15-minute lock on recently closed assets to prevent churn.</span>
-                        </div>
-
-                        <div class="field-group">
-                            <label class="field-label" for="input-guard-min-vol">Min 24h Coin Volume Filter ($)</label>
-                            <input type="number" id="input-guard-min-vol" class="field-input" step="5000000" min="10000000" max="200000000" value="50000000">
-                            <span class="field-help">Filters out low-liquidity contracts with wider bid-ask spreads.</span>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-
-            <!-- Real-Time Radar & Active Scalp Telemetry -->
-            <div class="split-grid-aside" data-drag-item="sl-active-radar" data-split-pane="scalper-lightning-active-split" data-split-default="36">
+            <!-- Real-Time Radar & Active Scalp Telemetry (Resizable Split) -->
+            <div class="split-grid-aside" data-drag-item="sl-active-radar" data-split-pane="scalper-lightning-active-split" data-split-default="34">
 
                 <!-- Active Scalp Telemetry Card -->
                 <div class="panel panel-accent-cyan">
@@ -2461,7 +2404,7 @@
                     <div id="scalper-page-empty" class="empty-cell" style="padding: 36px 14px;">
                         <div style="font-weight: 700; font-size: 13px; color: var(--text-primary); margin-bottom: 6px;">Awaiting Sieve Clearance</div>
                         <div style="font-size: 11.5px; line-height: 1.5;">
-                            Whole-Binance scanner is listening to <code class="text-cyan">!forceOrder@arr</code> for ≥85% probability setups.
+                            Whole-Binance scanner is listening to <code class="text-cyan">!forceOrder@arr</code> for high-probability setups.
                         </div>
                     </div>
 
@@ -2473,7 +2416,7 @@
                             </div>
                             <div style="text-align: right;">
                                 <div class="field-label-compact">Duration</div>
-                                <div id="scalper-card-time" class="text-cyan" style="font-size: 12px; font-weight: 700; font-family: var(--font-mono);">45s / 180s</div>
+                                <div id="scalper-card-time" class="text-cyan" style="font-size: 12px; font-weight: 700; font-family: var(--font-mono);">45s / 900s</div>
                             </div>
                         </div>
 
@@ -2487,11 +2430,11 @@
                                 <span id="scalper-card-notional" class="sub-stat-val text-cyan">--</span>
                             </div>
                             <div class="sub-stat-box">
-                                <span class="sub-stat-label">Take-Profit (+0.55%)</span>
+                                <span class="sub-stat-label">Take-Profit</span>
                                 <span id="scalper-card-tp" class="sub-stat-val text-pos">--</span>
                             </div>
                             <div class="sub-stat-box">
-                                <span class="sub-stat-label">Stop-Loss (-0.60%)</span>
+                                <span class="sub-stat-label">Stop-Loss</span>
                                 <span id="scalper-card-sl" class="sub-stat-val text-neg">--</span>
                             </div>
                         </div>
@@ -2510,14 +2453,25 @@
                     <div class="panel-header">
                         <div class="panel-header-left">
                             <div class="panel-title-group">
-                                <span class="panel-title">Whole-Binance Live Universe Radar (300+ Pairs Evaluated)</span>
-                                <span class="panel-subtitle">Sub-second orderbook physics &amp; liquidation stream sieve: only ≥85% confidence tickets trigger dispatch.</span>
+                                <span class="panel-title">Whole-Binance Live Universe Radar (15+ Deep Liquidity Pairs)</span>
+                                <span class="panel-subtitle">Click any candidate row to open Quick-Inspect Drawer · Orderbook physics &amp; liquidation stream sieve.</span>
                             </div>
                         </div>
                         <div class="panel-header-actions">
                             <span class="badge-regime regime-bull" id="scalper-radar-count-badge">0 Candidates Qualified</span>
                             <button type="button" class="btn-secondary btn-sm" onclick="loadScalperRadar()">Refresh Radar</button>
                         </div>
+                    </div>
+
+                    <div class="sa-filter-bar">
+                        <div class="sa-chip-group" role="group" aria-label="Filter Lightning radar">
+                            <button type="button" class="sa-filter-chip is-active" data-lightning-filter="ALL" onclick="setLightningRadarFilter('ALL')">All Pairs</button>
+                            <button type="button" class="sa-filter-chip" data-lightning-filter="QUALIFIED" onclick="setLightningRadarFilter('QUALIFIED')">Qualified Only</button>
+                            <button type="button" class="sa-filter-chip" data-lightning-filter="LIQ" onclick="setLightningRadarFilter('LIQ')">Liq Vacuum</button>
+                            <button type="button" class="sa-filter-chip" data-lightning-filter="LEADLAG" onclick="setLightningRadarFilter('LEADLAG')">Lead-Lag</button>
+                            <button type="button" class="sa-filter-chip" data-lightning-filter="STOIKOV" onclick="setLightningRadarFilter('STOIKOV')">Stoikov OBI</button>
+                        </div>
+                        <span class="panel-meta-text" id="scalper-radar-stream-meta">Stream: !forceOrder@arr</span>
                     </div>
 
                     <div class="table-scroll-wrap table-max-h-380" data-pannable="x">
@@ -2547,61 +2501,339 @@
 
             </div>
 
-            <!-- LOCAL PC QUANTITATIVE LEARNING & AWS EC2 DISTILLATION DECK -->
-            <div class="panel panel-accent-purple" data-drag-item="sl-distill" data-collapsible="true">
-                <div class="panel-header">
-                    <div class="panel-header-left">
-                        <div class="panel-title-group">
-                            <span class="panel-title text-purple">Local PC Quantitative Learning &amp; AWS Distillation Deck</span>
-                            <span class="panel-subtitle">Heavy 46-item TCA &amp; Bayesian regressions run locally; distilled mathematical rules hot-reload on AWS EC2 (&lt;105MB RAM).</span>
+            <!-- Resizable Split Workbench: 3-Way Config Studio (Left) <-> Fee-Hurdle Simulator & Distillation Deck (Right) -->
+            <div class="sa-workbench-split" data-drag-item="sl-workbench" data-split-pane="scalper-lightning-workbench-split" data-split-default="62">
+
+                <!-- LEFT PANE: 3-Way Independent Configuration Grid -->
+                <div class="config-grid-3" data-drag-group="scalper-lightning-config" data-drag-item="sl-config">
+
+                    <!-- CARD 1: RULES & EXECUTION TARGETS -->
+                    <div class="panel panel-accent-cyan" data-drag-item="sl-cfg-1" data-collapsible="true">
+                        <div class="panel-header">
+                            <div class="panel-header-left">
+                                <div class="panel-title-group">
+                                    <span class="panel-title text-cyan">1. Execution Rules</span>
+                                    <span class="panel-subtitle">Profit hurdles, stagnation &amp; sieve gate.</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="panel-body-collapsible">
+                            <div class="form-stack">
+                                <div class="field-group">
+                                    <div class="field-label-row">
+                                        <label class="field-label" for="input-min-win-prob">Min Win Prob Gate (%)</label>
+                                        <span id="val-min-win-prob" class="field-val-badge text-pos">70.0%</span>
+                                    </div>
+                                    <input type="range" id="input-min-win-prob" class="field-range" min="50" max="90" step="0.5" value="70.0" oninput="document.getElementById('val-min-win-prob').textContent = Number(this.value).toFixed(1) + '%'; document.getElementById('scalper-win-gate-badge').textContent = '≥ ' + Number(this.value).toFixed(1) + '% Prob'; window.updateLightningSimulator && window.updateLightningSimulator();">
+                                </div>
+
+                                <div class="field-grid-2">
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-tp-pct">Net TP (%)</label>
+                                        <input type="number" id="input-tp-pct" class="field-input field-input-sm text-pos" step="0.05" min="0.50" max="3.00" value="1.25" oninput="window.updateLightningSimulator && window.updateLightningSimulator()">
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-sl-pct">Hard SL (%)</label>
+                                        <input type="number" id="input-sl-pct" class="field-input field-input-sm text-neg" step="0.05" min="0.40" max="2.00" value="0.75" oninput="window.updateLightningSimulator && window.updateLightningSimulator()">
+                                    </div>
+                                </div>
+
+                                <div class="field-grid-2">
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-ratchet-pct">Ratchet (%)</label>
+                                        <input type="number" id="input-ratchet-pct" class="field-input field-input-sm text-cyan" step="0.05" min="0.40" max="1.50" value="0.85">
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-max-duration">Max Hold (s)</label>
+                                        <input type="number" id="input-max-duration" class="field-input field-input-sm text-amber" step="30" min="60" max="1800" value="900">
+                                    </div>
+                                </div>
+
+                                <div class="field-grid-2">
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-stagnation-sec">Stagnation Cutoff (s)</label>
+                                        <input type="number" id="input-stagnation-sec" class="field-input field-input-sm" step="30" min="60" max="900" value="480">
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-stagnation-mfe">Min Stag MFE (%)</label>
+                                        <input type="number" id="input-stagnation-mfe" class="field-input field-input-sm" step="0.05" min="0.05" max="1.00" value="0.25">
+                                    </div>
+                                </div>
+
+                                <div class="field-grid-2">
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-plateau-sec">Plateau Ratchet (s)</label>
+                                        <input type="number" id="input-plateau-sec" class="field-input field-input-sm" step="30" min="60" max="600" value="240">
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-scalper-exec-mode">Execution Mode</label>
+                                        <select id="input-scalper-exec-mode" class="field-select field-select-sm" onchange="window.updateLightningSimulator && window.updateLightningSimulator()">
+                                            <option value="SHADOW_PAPER">SHADOW_PAPER</option>
+                                            <option value="LIVE_ISOLATED">LIVE_ISOLATED</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="field-group">
+                                    <label class="field-label" for="input-order-type">Execution Order Rails</label>
+                                    <select id="input-order-type" class="field-select field-select-sm" onchange="window.updateLightningSimulator && window.updateLightningSimulator()">
+                                        <option value="maker_first" selected>Maker-First Post-Only (Fee-Rebate Preferred)</option>
+                                        <option value="taker_immediate">Aggressive Taker Immediate (Zero Fill Latency)</option>
+                                    </select>
+                                </div>
+
+                                <div class="toggle-row">
+                                    <div>
+                                        <div class="field-label">Engine Enabled</div>
+                                        <div class="field-help">Master switch for Lightning scalper</div>
+                                    </div>
+                                    <input type="checkbox" id="check-scalper-enabled" checked>
+                                </div>
+                            </div>
                         </div>
                     </div>
-                    <div class="panel-header-actions">
-                        <button type="button" class="btn-purple btn-sm" onclick="triggerScalperDistillation(true)">Run Audit &amp; Distill to AWS</button>
-                        <button type="button" class="btn-secondary btn-sm" onclick="triggerScalperDistillation(false)">Audit Local Only</button>
-                        <button type="button" class="btn-secondary btn-sm" onclick="loadDistilledRules()">Refresh State</button>
+
+                    <!-- CARD 2: HIGH-FREQUENCY ALPHA STRATEGIES -->
+                    <div class="panel panel-accent-cyan" data-drag-item="sl-cfg-2" data-collapsible="true">
+                        <div class="panel-header">
+                            <div class="panel-header-left">
+                                <div class="panel-title-group">
+                                    <span class="panel-title text-cyan">2. Alpha Strategies</span>
+                                    <span class="panel-subtitle">3 independent HFT edges across deep pairs.</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="panel-body-collapsible">
+                            <div class="form-stack">
+                                <div class="strategy-subcard">
+                                    <div class="field-label-row">
+                                        <span class="field-label text-cyan">1. Liquidation Vacuum</span>
+                                        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; font-weight: 700; color: var(--accent-cyan);">
+                                            <input type="checkbox" id="check-strat-liq" checked> Active
+                                        </label>
+                                    </div>
+                                    <div class="field-grid-2">
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-strat-liq-min">Min Liq ($)</label>
+                                            <input type="number" id="input-strat-liq-min" class="field-input field-input-sm" value="75000" step="5000">
+                                        </div>
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-strat-liq-wick">Wick Ratio</label>
+                                            <input type="number" id="input-strat-liq-wick" class="field-input field-input-sm" value="0.40" step="0.05" min="0.10" max="0.80">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="strategy-subcard">
+                                    <div class="field-label-row">
+                                        <span class="field-label text-pos">2. Cross-Asset Lead-Lag</span>
+                                        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; font-weight: 700; color: var(--accent-green-bright);">
+                                            <input type="checkbox" id="check-strat-leadlag" checked> Active
+                                        </label>
+                                    </div>
+                                    <div class="field-grid-2">
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-strat-leadlag-spike">BTC Spike (%)</label>
+                                            <input type="number" id="input-strat-leadlag-spike" class="field-input field-input-sm" value="0.45" step="0.05">
+                                        </div>
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-strat-leadlag-lag">Max Lag (ms)</label>
+                                            <input type="number" id="input-strat-leadlag-lag" class="field-input field-input-sm" value="3500" step="250">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="strategy-subcard">
+                                    <div class="field-label-row">
+                                        <span class="field-label text-amber">3. Stoikov Iceberg OBI</span>
+                                        <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; font-weight: 700; color: var(--accent-amber);">
+                                            <input type="checkbox" id="check-strat-stoikov" checked> Active
+                                        </label>
+                                    </div>
+                                    <div class="field-grid-2">
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-strat-stoikov-obi">Min OBI</label>
+                                            <input type="number" id="input-strat-stoikov-obi" class="field-input field-input-sm" value="0.45" step="0.05" min="0.10" max="0.90">
+                                        </div>
+                                        <div class="field-group">
+                                            <label class="field-label-compact" for="input-strat-stoikov-skew">Min Skew (bps)</label>
+                                            <input type="number" id="input-strat-stoikov-skew" class="field-input field-input-sm" value="0.25" step="0.05">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- CARD 3: RINGFENCED GUARDRAILS -->
+                    <div class="panel panel-accent-live" data-drag-item="sl-cfg-3" data-collapsible="true">
+                        <div class="panel-header">
+                            <div class="panel-header-left">
+                                <div class="panel-title-group">
+                                    <span class="panel-title text-neg">3. Ringfenced Guardrails</span>
+                                    <span class="panel-subtitle">Firewalls protecting core Macro capital.</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="panel-body-collapsible">
+                            <div class="form-stack">
+                                <div class="field-grid-2">
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-guard-margin">Margin ($)</label>
+                                        <input type="number" id="input-guard-margin" class="field-input field-input-sm text-pos" step="5" min="10" max="100" value="20.0" oninput="document.getElementById('scalper-margin-badge').textContent = '$' + Number(this.value).toFixed(2) + ' Isolated · ' + document.getElementById('input-guard-leverage').value + 'x'; window.updateLightningSimulator && window.updateLightningSimulator();">
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-guard-leverage">Leverage (x)</label>
+                                        <select id="input-guard-leverage" class="field-select field-select-sm" onchange="document.getElementById('scalper-margin-badge').textContent = '$' + Number(document.getElementById('input-guard-margin').value).toFixed(2) + ' Isolated · ' + this.value + 'x'; window.updateLightningSimulator && window.updateLightningSimulator();">
+                                            <option value="2">2x</option>
+                                            <option value="3">3x</option>
+                                            <option value="4" selected>4x</option>
+                                            <option value="5">5x</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="field-grid-2">
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-guard-max-conc">Max Concurrent</label>
+                                        <input type="number" id="input-guard-max-conc" class="field-input field-input-sm" step="1" min="1" max="5" value="3">
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-guard-max-spread">Max Spread (bps)</label>
+                                        <input type="number" id="input-guard-max-spread" class="field-input field-input-sm" step="0.5" min="0.5" max="15.0" value="2.5">
+                                    </div>
+                                </div>
+
+                                <div class="field-grid-2">
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-guard-daily-loss">Daily Loss ($)</label>
+                                        <input type="number" id="input-guard-daily-loss" class="field-input field-input-sm text-neg" step="0.5" min="1.0" max="20.0" value="3.0">
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-guard-atr-mult">ATR Stop Mult</label>
+                                        <input type="number" id="input-guard-atr-mult" class="field-input field-input-sm" step="0.1" min="0.5" max="3.0" value="1.0">
+                                    </div>
+                                </div>
+
+                                <div class="field-grid-2">
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-guard-consec-loss">Loss Quarant. N</label>
+                                        <input type="number" id="input-guard-consec-loss" class="field-input field-input-sm" step="1" min="1" max="8" value="5">
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label-compact" for="input-guard-cooldown">Cooldown (s)</label>
+                                        <input type="number" id="input-guard-cooldown" class="field-input field-input-sm" step="60" min="60" max="3600" value="900">
+                                    </div>
+                                </div>
+
+                                <div class="field-group">
+                                    <label class="field-label" for="input-guard-min-vol">Min 24h Coin Volume ($)</label>
+                                    <input type="number" id="input-guard-min-vol" class="field-input field-input-sm" step="5000000" min="10000000" max="200000000" value="50000000">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- RIGHT PANE: Fee-Hurdle Simulator + AWS Distillation Deck -->
+                <div class="view-stack">
+                    <div class="panel panel-accent-cyan" data-collapsible="true">
+                        <div class="panel-header">
+                            <div class="panel-header-left">
+                                <div class="panel-title-group">
+                                    <span class="panel-title text-cyan">Lightning Fee-Hurdle &amp; Bracket Risk Simulator</span>
+                                    <span class="panel-subtitle">Real-time notional, fee drag &amp; net R:R from current Lightning rules.</span>
+                                </div>
+                            </div>
+                            <span class="badge-regime badge-info" id="lightning-sim-rail-pill">MAKER-FIRST</span>
+                        </div>
+                        <div class="panel-body-collapsible">
+                            <div class="sa-sim-grid">
+                                <div class="sa-sim-box">
+                                    <span class="sa-sim-lbl">Effective Notional</span>
+                                    <span class="sa-sim-val text-cyan" id="lightning-sim-notional">$80.00</span>
+                                    <span class="sa-sim-sub" id="lightning-sim-risk-usd">1R Stop Loss: -$0.60</span>
+                                </div>
+                                <div class="sa-sim-box">
+                                    <span class="sa-sim-lbl">Gross TP / Net TP</span>
+                                    <span class="sa-sim-val text-pos" id="lightning-sim-tp-net">+1.25%</span>
+                                    <span class="sa-sim-sub" id="lightning-sim-rr">Net R:R: 1.54:1</span>
+                                </div>
+                                <div class="sa-sim-box">
+                                    <span class="sa-sim-lbl">Est. RT Fee Drag</span>
+                                    <span class="sa-sim-val text-amber" id="lightning-sim-fee-usd">-$0.0320</span>
+                                    <span class="sa-sim-sub" id="lightning-sim-fee-pct">4.0 bps (Maker RT)</span>
+                                </div>
+                                <div class="sa-sim-box">
+                                    <span class="sa-sim-lbl">Breakeven Win Rate</span>
+                                    <span class="sa-sim-val text-purple" id="lightning-sim-be-wr">39.4%</span>
+                                    <span class="sa-sim-sub" id="lightning-sim-edge-cushion">Sieve Edge: +30.6%</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- LOCAL PC QUANTITATIVE LEARNING & AWS EC2 DISTILLATION DECK -->
+                    <div class="panel panel-accent-purple" data-drag-item="sl-distill" data-collapsible="true">
+                        <div class="panel-header">
+                            <div class="panel-header-left">
+                                <div class="panel-title-group">
+                                    <span class="panel-title text-purple">Local PC Learning &amp; AWS Distillation Deck</span>
+                                    <span class="panel-subtitle" id="distill-audit-id-sub">46-item TCA &amp; Bayesian regressions hot-reloaded to AWS EC2.</span>
+                                </div>
+                            </div>
+                            <div class="panel-header-actions">
+                                <button type="button" class="btn-purple btn-sm" onclick="triggerScalperDistillation(true)">Distill to AWS</button>
+                                <button type="button" class="btn-secondary btn-sm" onclick="triggerScalperDistillation(false)">Local Audit</button>
+                            </div>
+                        </div>
+
+                        <div class="panel-body-collapsible">
+                            <div class="sub-metrics-grid-4" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+                                <div class="sub-stat-box">
+                                    <div class="sub-stat-top">
+                                        <span class="sub-stat-label">Local PC Research Node</span>
+                                        <span class="badge regime-bull">ACTIVE</span>
+                                    </div>
+                                    <div class="sub-stat-val" style="font-size: 13.5px;" id="distill-pc-status">46-Item TCA Engine</div>
+                                    <div class="field-help" id="distill-pc-meta">Audited: -- trades · Win Rate: --%</div>
+                                </div>
+
+                                <div class="sub-stat-box">
+                                    <div class="sub-stat-top">
+                                        <span class="sub-stat-label">AWS EC2 Execution Node</span>
+                                        <span class="badge badge-info" id="distill-aws-badge">SYNCED</span>
+                                    </div>
+                                    <div class="sub-stat-val text-cyan" style="font-size: 13.5px;">13.63.158.94 (Stockholm)</div>
+                                    <div class="field-help" id="distill-aws-meta">Hot-Reload: Active · Memory: &lt;105MB</div>
+                                </div>
+
+                                <div class="sub-stat-box">
+                                    <div class="sub-stat-top">
+                                        <span class="sub-stat-label">Bayesian Calibration</span>
+                                        <span class="badge badge-amber" id="distill-cause-badge">NOMINAL</span>
+                                    </div>
+                                    <div class="sub-stat-val" style="font-size: 12px;" id="distill-params-summary">ATR: 1.00x · TP: +1.25% · Sieve: ≥70%</div>
+                                    <div class="field-help text-cyan" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" id="distill-remedy-text">Baseline parameters calibrated.</div>
+                                </div>
+
+                                <div class="sub-stat-box">
+                                    <div class="sub-stat-top">
+                                        <span class="sub-stat-label">Toxic Asset Quarantine</span>
+                                        <span class="badge badge-live">FIREWALLED</span>
+                                    </div>
+                                    <div class="sub-stat-val text-neg" style="font-size: 12.5px;" id="distill-quarantined-list">None (All Clear)</div>
+                                    <div class="field-help" id="distill-tax-drag-meta">Tax Drag: -- bps</div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <div class="panel-body-collapsible">
-                    <div class="sub-metrics-grid-4">
-                        <div class="sub-stat-box">
-                            <div class="sub-stat-top">
-                                <span class="sub-stat-label">Local PC Research Node</span>
-                                <span class="badge regime-bull">ACTIVE</span>
-                            </div>
-                            <div class="sub-stat-val" style="font-size: 14px;" id="distill-pc-status">46-Item TCA Engine</div>
-                            <div class="field-help" id="distill-pc-meta">Audited: -- trades · Win Rate: --%</div>
-                        </div>
-
-                        <div class="sub-stat-box">
-                            <div class="sub-stat-top">
-                                <span class="sub-stat-label">AWS EC2 Execution Node</span>
-                                <span class="badge badge-info" id="distill-aws-badge">SYNCED</span>
-                            </div>
-                            <div class="sub-stat-val text-cyan" style="font-size: 14px;">13.63.158.94 (Stockholm)</div>
-                            <div class="field-help" id="distill-aws-meta">Hot-Reload: Active · Memory: &lt;105MB</div>
-                        </div>
-
-                        <div class="sub-stat-box">
-                            <div class="sub-stat-top">
-                                <span class="sub-stat-label">Bayesian Calibration</span>
-                                <span class="badge badge-amber" id="distill-cause-badge">NOMINAL</span>
-                            </div>
-                            <div class="sub-stat-val" style="font-size: 12.5px;" id="distill-params-summary">ATR: 1.25x · TP: +1.25% · Sieve: ≥65%</div>
-                            <div class="field-help text-cyan" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" id="distill-remedy-text">Baseline parameters calibrated.</div>
-                        </div>
-
-                        <div class="sub-stat-box">
-                            <div class="sub-stat-top">
-                                <span class="sub-stat-label">Toxic Asset Quarantine</span>
-                                <span class="badge badge-live">FIREWALLED</span>
-                            </div>
-                            <div class="sub-stat-val text-neg" style="font-size: 13px;" id="distill-quarantined-list">None (All Clear)</div>
-                            <div class="field-help">Excluded from scalper universe</div>
-                        </div>
-                    </div>
-                </div>
             </div>
 
             <!-- Scalper Performance Forensics & Closed Scalp Audit -->
@@ -2610,15 +2842,24 @@
                     <div class="panel-header-left">
                         <div class="panel-title-group">
                             <span class="panel-title">Microstructural 46-Item TCA Forensics &amp; Fee Deduction Audit</span>
-                            <span class="panel-subtitle">MFE exhaustion, MAE excess, realization tax drag &amp; root-cause diagnosis.</span>
+                            <span class="panel-subtitle">Click any closed scalp row for full TCA Quick-Inspect · Net PnL vs Fee realization tax breakdown.</span>
                         </div>
                     </div>
                     <div class="panel-header-actions">
                         <span class="panel-meta-text">Cooldown Assets: <strong id="scalper-cooldowns-count" class="text-cyan">0</strong></span>
+                        <button type="button" class="btn-secondary btn-sm" onclick="loadScalperForensics()">Refresh Forensics</button>
                     </div>
                 </div>
 
                 <div class="panel-body-collapsible">
+                    <div class="sa-tca-chart-wrap">
+                        <div class="sa-tca-chart-head">
+                            <span class="sa-recon-lbl">Realized Scalp Net PnL ($) vs Fee Drag (D3 Microstructure Bar Audit)</span>
+                            <span class="panel-meta-text" id="scalper-tca-summary">Loading TCA distribution...</span>
+                        </div>
+                        <div class="sa-tca-chart-host" id="scalper-tca-chart-host"></div>
+                    </div>
+
                     <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
                         <table class="quant-table">
                             <thead>

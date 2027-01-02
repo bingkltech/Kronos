@@ -27,6 +27,8 @@ const renderBotAssetBadge = (symbol, item) => window.KronosUI.renderBotAssetBadg
 
 function switchAppView(viewName) {
     currentActiveView = viewName;
+    window.currentActiveView = viewName;
+    try { localStorage.setItem('kronos_active_view_v1', viewName); } catch (_) {}
     document.querySelectorAll('.app-view').forEach(el => { el.style.display = 'none'; });
     document.querySelectorAll('.nav-tab').forEach(el => el.classList.remove('active'));
 
@@ -296,6 +298,13 @@ document.addEventListener('DOMContentLoaded', function () {
         setTimeout(() => { switchAppView('bot5'); }, 100);
     } else if (window._INITIAL_VIEW === 'bot6' || window.location.pathname.includes('/bot-6') || window.location.hash === '#bot6') {
         setTimeout(() => { switchAppView('bot6'); }, 100);
+    } else {
+        try {
+            const savedView = localStorage.getItem('kronos_active_view_v1');
+            if (savedView && savedView !== 'dashboard' && (savedView === 'swarm' || document.getElementById(`view-${savedView}`))) {
+                setTimeout(() => { switchAppView(savedView); }, 60);
+            }
+        } catch (_) {}
     }
 
     const fastPoll = () => {

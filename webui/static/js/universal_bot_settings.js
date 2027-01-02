@@ -131,6 +131,8 @@
               { key: 'execution_targets.stop_loss_pct', path: 'execution_targets.stop_loss_pct', label: 'Stop Loss (%)', type: 'decimal_num' },
               { key: 'execution_targets.max_duration_seconds', path: 'execution_targets.max_duration_seconds', label: 'Max Hold (sec)', type: 'int' },
               { key: 'execution_targets.stagnation_timeout_seconds', path: 'execution_targets.stagnation_timeout_seconds', label: 'Stagnation Cutoff (sec)', type: 'int' },
+              { key: 'execution_targets.min_stagnation_mfe_pct', path: 'execution_targets.min_stagnation_mfe_pct', label: 'Min Stagnation MFE (%)', type: 'decimal_num' },
+              { key: 'execution_targets.plateau_ratchet_seconds', path: 'execution_targets.plateau_ratchet_seconds', label: 'Plateau Ratchet (sec)', type: 'int' },
               { key: 'execution_targets.maker_first_pricing', path: 'execution_targets.maker_first_pricing', label: 'Maker-First Pricing', type: 'boolean' },
             ],
           },
@@ -142,6 +144,9 @@
               { key: 'guardrails.max_concurrent_scalps', path: 'guardrails.max_concurrent_scalps', label: 'Max Concurrent Scalps', type: 'int' },
               { key: 'guardrails.daily_loss_circuit_breaker_usd', path: 'guardrails.daily_loss_circuit_breaker_usd', label: 'Daily Loss Breaker ($)', type: 'decimal_num' },
               { key: 'guardrails.max_spread_bps', path: 'guardrails.max_spread_bps', label: 'Max Spread (bps)', type: 'decimal_num' },
+              { key: 'guardrails.atr_stop_multiplier', path: 'guardrails.atr_stop_multiplier', label: 'ATR Stop Multiplier', type: 'decimal_num' },
+              { key: 'guardrails.consecutive_loss_quarantine_count', path: 'guardrails.consecutive_loss_quarantine_count', label: 'Loss Quarantine Count', type: 'int' },
+              { key: 'guardrails.min_symbol_24h_volume_usd', path: 'guardrails.min_symbol_24h_volume_usd', label: 'Min 24h Volume ($)', type: 'decimal_num' },
               { key: 'guardrails.post_exit_cooldown_seconds', path: 'guardrails.post_exit_cooldown_seconds', label: 'Post-Exit Cooldown (s)', type: 'int' },
             ],
           },
@@ -195,6 +200,7 @@
               { key: 'btc_1m_dump_threshold_pct', path: 'orderflow.btc_1m_dump_threshold_pct', label: 'BTC 1m Dump Threshold', type: 'decimal_str' },
               { key: 'btc_cvd_dump_sigma', path: 'orderflow.btc_cvd_dump_sigma', label: 'BTC CVD Dump Sigma', type: 'decimal_str' },
               { key: 'macro_trend_filter_enabled', path: 'orderflow.macro_trend_filter_enabled', label: 'Macro Trend Filter', type: 'boolean' },
+              { key: 'max_24h_outlier_move_pct', path: 'orderflow.max_24h_outlier_move_pct', label: 'Max 24h Outlier Cap', type: 'decimal_str' },
               { key: 'absorption_wick_min_ratio', path: 'orderflow.absorption_wick_min_ratio', label: 'Min Absorption Wick', type: 'decimal_str' },
               { key: 'max_candle_close_loc_pct', path: 'orderflow.max_candle_close_loc_pct', label: 'Max Candle Close Loc', type: 'decimal_str' },
             ],
@@ -1036,6 +1042,7 @@
             notify((resp.data && resp.data.message) || `${bot.slot} configuration saved.`, 'success');
           }
           await fetchAllBotConfigs();
+          global.dispatchEvent(new CustomEvent('kronos:config-updated', { detail: { botId: bot.canonicalId } }));
         } catch (err) {
           notify((err.response && err.response.data && err.response.data.error) || `Failed to save ${bot.slot} config`, 'error');
           saveBtn.disabled = false;
@@ -1232,6 +1239,22 @@
     if (focusBotId) state.selectedBotId = focusBotId;
     fetchAllBotConfigs();
   };
+
+  global.openBotInUniversalSettings = function (focusBotId) {
+    if (focusBotId) state.selectedBotId = focusBotId;
+    if (typeof global.switchAppView === 'function') {
+      global.switchAppView('bot-settings');
+    } else {
+      fetchAllBotConfigs();
+    }
+  };
+
+  global.addEventListener('kronos:config-updated', () => {
+    const viewEl = document.getElementById('view-bot-settings');
+    if (viewEl && viewEl.style.display !== 'none') {
+      fetchAllBotConfigs();
+    }
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initBindings);
