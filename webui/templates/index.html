@@ -4926,102 +4926,211 @@
         <div class="ta-root">
             <div class="ta-cmd-bar">
                 <div class="ta-cmd-left">
-                    <span class="ta-badge">⚖️ TWIN ARBITRAGE STUDIO · BOT-05 vs BOT-06</span>
+                    <span class="ta-badge">⚖️ TWIN ARBITRAGE WORKSTATION · BOT-05 vs BOT-06</span>
                     <span class="twin-chip" id="ta-sync-chip">Ready</span>
                     <span class="twin-chip" id="ta-b5-fnd-chip">BOT-05 Cohort: --</span>
                     <span class="twin-chip" id="ta-b6-fnd-chip">BOT-06 Cohort: --</span>
                 </div>
                 <div class="ta-cmd-right">
-                    <select id="ta-symbol-select" class="field-select field-select-sm" onchange="window.loadTwinArbitrageStudio(this.value)">
+                    <select id="ta-symbol-select" class="field-select field-select-sm" aria-label="Select Twin Symbol" onchange="window.loadTwinArbitrageStudio(this.value)">
                         <option value="BTCUSDT" selected>BTCUSDT</option>
                         <option value="ETHUSDT">ETHUSDT</option>
                         <option value="SOLUSDT">SOLUSDT</option>
                         <option value="BNBUSDT">BNBUSDT</option>
                         <option value="LINKUSDT">LINKUSDT</option>
+                        <option value="XRPUSDT">XRPUSDT</option>
+                        <option value="AVAXUSDT">AVAXUSDT</option>
+                        <option value="DOGEUSDT">DOGEUSDT</option>
+                        <option value="ADAUSDT">ADAUSDT</option>
+                        <option value="SUIUSDT">SUIUSDT</option>
                     </select>
                     <div class="twin-tf-group" role="group" aria-label="Synchronized Twin Chart Timeframe">
                         <button type="button" class="twin-tf-btn" data-ta-tf="15m" onclick="window.loadTwinArbitrageStudio(null, '15m')">15m</button>
                         <button type="button" class="twin-tf-btn active" data-ta-tf="1h" onclick="window.loadTwinArbitrageStudio(null, '1h')">1h</button>
                         <button type="button" class="twin-tf-btn" data-ta-tf="4h" onclick="window.loadTwinArbitrageStudio(null, '4h')">4h</button>
                     </div>
+                    <button type="button" class="btn-secondary btn-sm" id="ta-autosync-btn" onclick="window.toggleTwinAutoSync && window.toggleTwinAutoSync()" title="Toggle 15s automatic Twin telemetry sync">Auto-Sync: OFF</button>
                     <button type="button" class="btn-primary btn-sm" onclick="window.loadTwinArbitrageStudio()">Sync Twins</button>
                 </div>
             </div>
 
-            <!-- Resizable Side-by-Side Twin Charts -->
-            <div class="ta-split-grid" data-split-pane="twin-arbitrage-split" data-split-default="50">
-                <div class="ta-bot-card is-bot5">
-                    <div class="ta-card-hdr">
-                        <div>
-                            <div class="twin-panel-title text-cyan">BOT-05 · NEON-5 Confirmed-Close Trend Runner</div>
-                            <div class="twin-panel-sub" id="ta-b5-verdict">Awaiting scan...</div>
+            <!-- Twin Workstation Tab Bar -->
+            <div class="ta-wb-bar">
+                <div class="ta-wb-tabs" role="tablist" aria-label="Twin Arbitrage Workstation Tabs">
+                    <button type="button" role="tab" class="ta-wb-tab is-active" data-ta-tab="charts" aria-selected="true" onclick="window.switchTwinArenaTab('charts')">
+                        <span>1. Twin Charts &amp; Gate Diff</span>
+                        <span class="ta-wb-badge" id="ta-tab-diff-badge">0/6 DIFF</span>
+                    </button>
+                    <button type="button" role="tab" class="ta-wb-tab" data-ta-tab="scanner" aria-selected="false" onclick="window.switchTwinArenaTab('scanner')">
+                        <span>2. Tier-1 Scanner &amp; Execution</span>
+                        <span class="ta-wb-badge" id="ta-tab-scan-badge">0 SYMS</span>
+                    </button>
+                    <button type="button" role="tab" class="ta-wb-tab" data-ta-tab="backtest" aria-selected="false" onclick="window.switchTwinArenaTab('backtest')">
+                        <span>3. 512h Backtest Duel &amp; Foundation</span>
+                        <span class="ta-wb-badge" id="ta-tab-bt-badge">512H</span>
+                    </button>
+                </div>
+                <div class="macro-wb-meta">
+                    <span>[ / ] Step Symbol · Click Gate Card or Scanner Row to Inspect</span>
+                </div>
+            </div>
+
+            <!-- TAB 1: CHARTS & GATE DIFF -->
+            <div class="ta-wb-pane is-active" data-ta-pane="charts">
+                <!-- Resizable Side-by-Side Twin Charts -->
+                <div class="ta-split-grid" data-split-pane="twin-arbitrage-split" data-split-default="50">
+                    <div class="ta-bot-card is-bot5">
+                        <div class="ta-card-hdr">
+                            <div>
+                                <div class="twin-panel-title text-cyan">BOT-05 · NEON-5 Confirmed-Close Trend Runner</div>
+                                <div class="twin-panel-sub" id="ta-b5-verdict">Awaiting scan...</div>
+                            </div>
+                            <div style="display:flex;gap:6px;">
+                                <button type="button" class="btn-secondary btn-sm" onclick="window.inspectTwinActive('BOT-05')">Inspect</button>
+                                <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot5')">Open Cockpit</button>
+                            </div>
                         </div>
-                        <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot5')">Open Cockpit</button>
+                        <div id="ta-b5-chart" class="ta-chart-host"></div>
+                        <div class="twin-bracket-strip">
+                            <div class="twin-bracket-cell"><span>Confirmed Entry</span><strong class="text-cyan" id="ta-b5-entry">--</strong></div>
+                            <div class="twin-bracket-cell"><span>Stop Loss</span><strong class="text-neg" id="ta-b5-sl">--</strong></div>
+                            <div class="twin-bracket-cell"><span>0.85R BE</span><strong class="text-amber" id="ta-b5-be">--</strong></div>
+                            <div class="twin-bracket-cell"><span>2.30R TP</span><strong class="text-pos" id="ta-b5-tp">--</strong></div>
+                            <div class="twin-bracket-cell"><span>Fee / TP</span><strong id="ta-b5-fee">--</strong></div>
+                        </div>
                     </div>
-                    <div id="ta-b5-chart" class="ta-chart-host"></div>
-                    <div class="twin-bracket-strip">
-                        <div class="twin-bracket-cell"><span>Confirmed Entry</span><strong class="text-cyan" id="ta-b5-entry">--</strong></div>
-                        <div class="twin-bracket-cell"><span>Stop Loss</span><strong class="text-neg" id="ta-b5-sl">--</strong></div>
-                        <div class="twin-bracket-cell"><span>0.85R BE</span><strong class="text-amber" id="ta-b5-be">--</strong></div>
-                        <div class="twin-bracket-cell"><span>2.30R TP</span><strong class="text-pos" id="ta-b5-tp">--</strong></div>
-                        <div class="twin-bracket-cell"><span>Fee / TP</span><strong id="ta-b5-fee">--</strong></div>
+
+                    <div class="ta-bot-card is-bot6">
+                        <div class="ta-card-hdr">
+                            <div>
+                                <div class="twin-panel-title" style="color:#2dd4bf;">BOT-06 · NEON-6 Post-Only GTX Maker Arbiter</div>
+                                <div class="twin-panel-sub" id="ta-b6-verdict">Awaiting scan...</div>
+                            </div>
+                            <div style="display:flex;gap:6px;">
+                                <button type="button" class="btn-secondary btn-sm" onclick="window.inspectTwinActive('BOT-06')">Inspect</button>
+                                <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot6')">Open Cockpit</button>
+                            </div>
+                        </div>
+                        <div id="ta-b6-chart" class="ta-chart-host"></div>
+                        <div class="twin-bracket-strip">
+                            <div class="twin-bracket-cell"><span>GTX Limit</span><strong style="color:#2dd4bf;" id="ta-b6-limit">--</strong></div>
+                            <div class="twin-bracket-cell"><span>Stop Loss</span><strong class="text-neg" id="ta-b6-sl">--</strong></div>
+                            <div class="twin-bracket-cell"><span>0.65R BE</span><strong class="text-amber" id="ta-b6-be">--</strong></div>
+                            <div class="twin-bracket-cell"><span>1.55R Maker TP</span><strong class="text-pos" id="ta-b6-tp">--</strong></div>
+                            <div class="twin-bracket-cell"><span>Fee / TP</span><strong id="ta-b6-fee">--</strong></div>
+                        </div>
                     </div>
                 </div>
 
-                <div class="ta-bot-card is-bot6">
-                    <div class="ta-card-hdr">
+                <!-- 6-Gate Verdict Diff Matrix -->
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
                         <div>
-                            <div class="twin-panel-title" style="color:#2dd4bf;">BOT-06 · NEON-6 Post-Only GTX Maker Arbiter</div>
-                            <div class="twin-panel-sub" id="ta-b6-verdict">Awaiting scan...</div>
+                            <div class="twin-panel-title">BOT-05 vs BOT-06 6-Gate Divergence Matrix</div>
+                            <div class="twin-panel-sub">Shows where Trend Continuation (BOT-05) and Value-Pocket Maker Absorption (BOT-06) agree or diverge</div>
                         </div>
-                        <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot6')">Open Cockpit</button>
+                        <div class="ta-filter-strip" id="ta-gate-filter-strip">
+                            <button type="button" class="ta-filter-pill is-active" data-ta-gate-filter="ALL">All Gates</button>
+                            <button type="button" class="ta-filter-pill" data-ta-gate-filter="DIVERGENT">Divergent Only</button>
+                            <button type="button" class="ta-filter-pill" data-ta-gate-filter="ALIGNED">Aligned Only</button>
+                        </div>
                     </div>
-                    <div id="ta-b6-chart" class="ta-chart-host"></div>
-                    <div class="twin-bracket-strip">
-                        <div class="twin-bracket-cell"><span>GTX Limit</span><strong style="color:#2dd4bf;" id="ta-b6-limit">--</strong></div>
-                        <div class="twin-bracket-cell"><span>Stop Loss</span><strong class="text-neg" id="ta-b6-sl">--</strong></div>
-                        <div class="twin-bracket-cell"><span>0.65R BE</span><strong class="text-amber" id="ta-b6-be">--</strong></div>
-                        <div class="twin-bracket-cell"><span>1.55R Maker TP</span><strong class="text-pos" id="ta-b6-tp">--</strong></div>
-                        <div class="twin-bracket-cell"><span>Fee / TP</span><strong id="ta-b6-fee">--</strong></div>
+                    <div id="ta-gate-diff-grid" class="ta-gate-diff-grid"></div>
+                </div>
+            </div>
+
+            <!-- TAB 2: SYNCHRONIZED TIER-1 SCANNER & EXECUTION -->
+            <div class="ta-wb-pane" data-ta-pane="scanner">
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">Synchronized Tier-1 Twin Scanner (/api/bot5/scan &amp; /api/bot6/scan)</div>
+                            <div class="twin-panel-sub">Click row to focus Twin charts · Inspect for full bracket &amp; gate forensics · Stage direct paper orders</div>
+                        </div>
+                        <div class="ta-filter-strip" id="ta-scan-filter-strip">
+                            <button type="button" class="ta-filter-pill is-active" data-ta-scan-filter="ALL">All</button>
+                            <button type="button" class="ta-filter-pill" data-ta-scan-filter="BOTH_READY">Both Ready</button>
+                            <button type="button" class="ta-filter-pill" data-ta-scan-filter="B5_ONLY">BOT-05 Ready</button>
+                            <button type="button" class="ta-filter-pill" data-ta-scan-filter="B6_ONLY">BOT-06 Ready</button>
+                            <button type="button" class="ta-filter-pill" data-ta-scan-filter="DIVERGENT">Divergent</button>
+                        </div>
+                    </div>
+                    <div class="table-scroll-wrap" data-pannable="x">
+                        <table class="quant-table">
+                            <thead>
+                                <tr>
+                                    <th>Symbol</th>
+                                    <th>Mark Price</th>
+                                    <th>BOT-05 Bias / Score</th>
+                                    <th>BOT-05 Verdict</th>
+                                    <th>BOT-06 GTX Limit</th>
+                                    <th>BOT-06 Bias / Score</th>
+                                    <th>BOT-06 Verdict</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ta-scanner-tbody">
+                                <tr><td colspan="8" class="empty-cell">Click Sync Twins to run side-by-side Tier-1 evaluation...</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>
 
-            <!-- 6-Gate Verdict Diff Matrix -->
-            <div class="twin-panel">
-                <div class="twin-panel-hdr">
-                    <div>
-                        <div class="twin-panel-title">BOT-05 vs BOT-06 6-Gate Divergence Matrix</div>
-                        <div class="twin-panel-sub">Shows where Trend Continuation (BOT-05) and Value-Pocket Maker Absorption (BOT-06) agree or diverge</div>
+            <!-- TAB 3: 512H TWIN BACKTEST DUEL & 293-TRADE FOUNDATION -->
+            <div class="ta-wb-pane" data-ta-pane="backtest">
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">512h Causal OOS Twin Backtest Duel (/api/bot5/backtest vs /api/bot6/backtest)</div>
+                            <div class="twin-panel-sub">Head-to-head 512-bar evaluation on <strong id="ta-duel-symbol-lbl">BTCUSDT</strong> using exact Decimal execution realism</div>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:8px;">
+                            <button type="button" class="btn-primary btn-sm" id="ta-run-duel-btn" onclick="window.runTwinBacktestDuel()">Run 512h Twin Duel</button>
+                        </div>
+                    </div>
+                    <div class="ta-duel-grid" id="ta-duel-grid">
+                        <div class="ta-duel-card is-b5">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <strong class="text-cyan">BOT-05 NEON-5 · Confirmed-Close Trend Runner</strong>
+                                <span class="twin-chip" id="ta-duel-b5-status">Standby</span>
+                            </div>
+                            <div class="ta-duel-kpis" id="ta-duel-b5-kpis">
+                                <div class="ta-duel-kpi"><span>Trades</span><strong>--</strong></div>
+                                <div class="ta-duel-kpi"><span>Win Rate</span><strong>--</strong></div>
+                                <div class="ta-duel-kpi"><span>Profit Factor</span><strong>--</strong></div>
+                                <div class="ta-duel-kpi"><span>Net Return</span><strong>--</strong></div>
+                                <div class="ta-duel-kpi"><span>Final Equity</span><strong>--</strong></div>
+                                <div class="ta-duel-kpi"><span>Max DD</span><strong>--</strong></div>
+                            </div>
+                        </div>
+                        <div class="ta-duel-card is-b6">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <strong style="color:#2dd4bf;">BOT-06 NEON-6 · Post-Only GTX Maker Arbiter</strong>
+                                <span class="twin-chip" id="ta-duel-b6-status">Standby</span>
+                            </div>
+                            <div class="ta-duel-kpis" id="ta-duel-b6-kpis">
+                                <div class="ta-duel-kpi"><span>Trades</span><strong>--</strong></div>
+                                <div class="ta-duel-kpi"><span>Win Rate</span><strong>--</strong></div>
+                                <div class="ta-duel-kpi"><span>Profit Factor</span><strong>--</strong></div>
+                                <div class="ta-duel-kpi"><span>Net Return</span><strong>--</strong></div>
+                                <div class="ta-duel-kpi"><span>Final Equity</span><strong>--</strong></div>
+                                <div class="ta-duel-kpi"><span>Max DD</span><strong>--</strong></div>
+                            </div>
+                        </div>
                     </div>
                 </div>
-                <div id="ta-gate-diff-grid" class="ta-gate-diff-grid"></div>
-            </div>
 
-            <!-- Synchronized Fleet Scanner Matrix -->
-            <div class="twin-panel">
-                <div class="twin-panel-hdr">
-                    <div class="twin-panel-title">Synchronized Tier-1 Twin Scanner (/api/bot5/scan &amp; /api/bot6/scan)</div>
-                    <span class="twin-panel-sub">Click any row to synchronize both charts &amp; brackets</span>
-                </div>
-                <div class="table-scroll-wrap" data-pannable="x">
-                    <table class="quant-table">
-                        <thead>
-                            <tr>
-                                <th>Symbol</th>
-                                <th>Mark Price</th>
-                                <th>BOT-05 Bias / Score</th>
-                                <th>BOT-05 Verdict</th>
-                                <th>BOT-06 GTX Limit</th>
-                                <th>BOT-06 Bias / Score</th>
-                                <th>BOT-06 Verdict</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="ta-scanner-tbody">
-                            <tr><td colspan="8" class="empty-cell">Click Sync Twins to run side-by-side Tier-1 evaluation...</td></tr>
-                        </tbody>
-                    </table>
+                <div class="twin-panel">
+                    <div class="twin-panel-hdr">
+                        <div>
+                            <div class="twin-panel-title">293-Trade Live Foundation Benchmark (/api/neon-twins/foundation)</div>
+                            <div class="twin-panel-sub">Empirical live cohort comparison grounding BOT-05 and BOT-06 design constraints</div>
+                        </div>
+                    </div>
+                    <div id="ta-foundation-summary" class="ta-duel-grid">
+                        <div class="ta-duel-card"><div class="empty-cell">Sync Twins to load 293-Trade Foundation breakdown.</div></div>
+                    </div>
                 </div>
             </div>
         </div>
