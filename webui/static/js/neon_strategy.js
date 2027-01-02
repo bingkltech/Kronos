@@ -15,6 +15,44 @@
         if (el) el.textContent = text;
     }
 
+    const NEON_TAB_KEY = 'kronos_neon_workstation_tab_v1';
+    let neonLastBacktest = null;
+
+    function getSavedNeonTab() {
+        try {
+            return localStorage.getItem(NEON_TAB_KEY) || 'scanner';
+        } catch (_) {
+            return 'scanner';
+        }
+    }
+
+    function setNeonWorkstationTab(tabId) {
+        const valid = ['all', 'scanner', 'charts', 'forensics', 'config'].includes(tabId) ? tabId : 'scanner';
+        try { localStorage.setItem(NEON_TAB_KEY, valid); } catch (_) {}
+
+        document.querySelectorAll('#neon-workstation-tabs .neon-ws-tab').forEach((btn) => {
+            const on = btn.getAttribute('data-neon-tab-btn') === valid;
+            btn.classList.toggle('active', on);
+            btn.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+
+        document.querySelectorAll('#view-neon [data-neon-tab]').forEach((panel) => {
+            const groups = String(panel.getAttribute('data-neon-tab') || '').split(/\s+/).filter(Boolean);
+            const show = valid === 'all' || groups.includes(valid);
+            panel.classList.toggle('neon-panel-hidden-by-tab', !show);
+        });
+
+        if (valid === 'all' || valid === 'charts') {
+            setTimeout(() => {
+                if (typeof window.resizeNeonCandlestickChart === 'function') window.resizeNeonCandlestickChart();
+                if (typeof window.loadNeonEquityCurve === 'function') window.loadNeonEquityCurve();
+                window.dispatchEvent(new Event('resize'));
+            }, 60);
+        } else {
+            setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
+        }
+    }
+
     function renderConfigControls(cfg) {
         if (!cfg) return;
         const badge = document.getElementById('neon-state-badge');
@@ -30,7 +68,7 @@
 
         const setVal = (id, v) => {
             const el = document.getElementById(id);
-            if (el) el.value = String(v);
+            if (el && v !== undefined && v !== null) el.value = String(v);
         };
         const setChk = (id, v) => {
             const el = document.getElementById(id);
@@ -42,6 +80,12 @@
         setVal('neon-cfg-tp-r', cfg.tp_r_multiple);
         setVal('neon-cfg-cooldown', cfg.sl_cooldown_minutes);
         setVal('neon-cfg-max-pos', cfg.max_concurrent_positions);
+        setVal('neon-cfg-sl-atr', cfg.sl_atr_multiplier);
+        setVal('neon-cfg-be-r', cfg.be_lock_r_multiple);
+        setVal('neon-cfg-trail-r', cfg.trail_start_r_multiple);
+        setVal('neon-cfg-max-hold', cfg.max_hold_hours);
+        setVal('neon-cfg-max-lev', cfg.max_leverage);
+        setVal('neon-cfg-exec-mode', cfg.execution_mode || 'MAKER_FIRST_LIMIT');
         setChk('neon-cfg-session-gate', cfg.session_gate_enabled);
         setChk('neon-cfg-quarantine-allow', cfg.allow_quarantined_symbols);
     }
@@ -73,13 +117,117 @@
             setElText('neon-live-approved', `${scanner.approved_count} / ${(scanner.evaluations || []).length}`);
         }
 
-        // Render key findings list
         const findingsEl = document.getElementById('neon-key-findings');
         if (findingsEl && Array.isArray(audit.key_findings)) {
             findingsEl.innerHTML = audit.key_findings
-                .map((item) => `<li class="neon-finding-item">${item}</li>`)
+                .map((item) => `<li class="neon-finding-item">${escapeHtml(item)}</li>`)
                 .join('');
         }
+    }
+
+    function inspectNeonScannerSymbol(symbol) {
+        const ev = (neonCachedData?.live_scanner?.evaluations || []).find((x) => x.symbol === symbol);
+        if (!ev || typeof window.openKronosInspector !== 'function') return;
+        const t = ev.ticket || {};
+        const gateFields = (ev.gates || []).map((g) => ({
+            label: `Gate: ${g.gate}`,
+            value: `${g.passed ? 'PASS' : 'FAIL'} · ${g.detail || ''}`,
+        }));
+        const actions = [
+            {
+                label: 'Inspect Candlesticks',
+                className: 'btn-secondary btn-sm',
+                onClick: () => {
+                    setNeonWorkstationTab('charts');
+                    if (typeof window.setNeonCandlestickSymbol === 'function') {
+                        window.setNeonCandlestickSymbol(ev.symbol);
+                    }
+                    document.getElementById('neon-candlestick-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                },
+            },
+            {
+                label: 'Run 1h Backtest',
+                className: 'btn-secondary btn-sm',
+                onClick: () => {
+                    setNeonWorkstationTab('config');
+                    const sel = document.getElementById('neon-bt-symbol');
+                    if (sel) sel.value = ev.symbol;
+                    runNeonInteractiveBacktest();
+                },
+            },
+        ];
+        if (ev.ticket) {
+            actions.push({
+                label: ev.approved ? 'Execute NEON Ticket' : 'Stage Paper Ticket',
+                className: 'btn-primary btn-sm',
+                onClick: () => dispatchNeonTicket(ev.symbol),
+            });
+        }
+        window.openKronosInspector({
+            eyebrow: 'NEON 6-GATE ARBITER',
+            title: `${ev.symbol} · ${ev.side || 'FLAT'} (${ev.approved ? 'APPROVED' : 'GATED'})`,
+            fields: [
+                { label: 'Mark Price', value: fmtPrice(ev.price) },
+                { label: 'Conviction Score', value: `${ev.conviction_pct ?? 0}%` },
+                { label: 'ADX(14) / Extension', value: `${ev.adx_14 ?? '--'} / ${ev.extension_atr ?? '--'}σ` },
+                { label: 'ATR(14) %', value: `${ev.atr_14_pct ?? '--'}%` },
+                { label: 'Veto / Reason', value: ev.veto_reason || 'All 6 Institutional Gates Passed' },
+                { label: 'Bracket SL / TP', value: t.stop_loss ? `${fmtPrice(t.stop_loss)} / ${fmtPrice(t.take_profit)}` : '--' },
+                ...gateFields,
+            ],
+            raw: ev,
+            actions,
+        });
+    }
+
+    function inspectNeonSymbolHealth(symbol) {
+        const list = neonDynamicState?.bleed_telemetry?.symbol_health || [];
+        const s = list.find((x) => x.symbol === symbol);
+        if (!s || typeof window.openKronosInspector !== 'function') return;
+        window.openKronosInspector({
+            eyebrow: 'NEON PER-SYMBOL BLEED HEALTH',
+            title: `${s.symbol} · ${s.status || 'NOMINAL'}`,
+            fields: [
+                { label: 'Observed Trades', value: String(s.trades ?? 0) },
+                { label: 'Win Rate', value: `${s.win_rate_pct ?? 0}%` },
+                { label: 'Net PnL (USD)', value: fmtUsd(s.net_pnl_usd, true) },
+                { label: 'Health Status', value: String(s.status || 'NOMINAL') },
+            ],
+            raw: s,
+            actions: [
+                {
+                    label: 'Open Candlestick Confluence',
+                    className: 'btn-primary btn-sm',
+                    onClick: () => {
+                        setNeonWorkstationTab('charts');
+                        if (typeof window.setNeonCandlestickSymbol === 'function') {
+                            window.setNeonCandlestickSymbol(s.symbol);
+                        }
+                    },
+                },
+            ],
+        });
+    }
+
+    function inspectNeonBacktestTrade(idx) {
+        const trades = neonLastBacktest?.trades || [];
+        const t = trades[idx];
+        if (!t || typeof window.openKronosInspector !== 'function') return;
+        window.openKronosInspector({
+            eyebrow: `NEON 1H BACKTEST · ${neonLastBacktest?.symbol || ''}`,
+            title: `${t.side || ''} Trade · ${t.exit_reason || 'CLOSED'}`,
+            fields: [
+                { label: 'Entry Time', value: String(t.entry_time || '--').replace('T', ' ').slice(0, 19) },
+                { label: 'Entry Price', value: fmtPrice(t.entry_price) },
+                { label: 'Exit Price', value: fmtPrice(t.exit_price) },
+                { label: 'Notional USD', value: fmtUsd(t.notional_usd, false) },
+                { label: 'Hold Duration', value: `${t.bars_held ?? 0}h` },
+                { label: 'Fee USD', value: fmtUsd(t.fee_usd, false) },
+                { label: 'Net PnL USD', value: fmtUsd(t.net_pnl_usd, true) },
+                { label: 'Exit Reason', value: String(t.exit_reason || '--') },
+            ],
+            raw: t,
+        });
     }
 
     function renderScannerTable(scanner) {
@@ -93,10 +241,11 @@
 
         tbody.innerHTML = rows
             .map((ev) => {
+                const symSafe = escapeHtml(ev.symbol);
                 const gatesHtml = (ev.gates || [])
                     .map(
                         (g) =>
-                            `<span class="neon-gate-chip ${g.passed ? 'gate-pass' : 'gate-fail'}" title="${g.gate}: ${g.detail}">${g.gate.slice(0, 2)}</span>`
+                            `<span class="neon-gate-chip ${g.passed ? 'gate-pass' : 'gate-fail'}" title="${escapeHtml(g.gate)}: ${escapeHtml(g.detail)}">${escapeHtml(String(g.gate || '').slice(0, 2))}</span>`
                     )
                     .join('');
 
@@ -109,28 +258,28 @@
                 const t = ev.ticket;
                 const levelsHtml = t
                     ? `<div class="mono-stack">
-                         <span>SL: <strong class="text-neg">${fmtPrice(t.stop_loss)}</strong> (-${t.sl_distance_pct}%)</span>
-                         <span>TP: <strong class="text-pos">${fmtPrice(t.take_profit)}</strong> (+${t.tp_distance_pct}%)</span>
-                         <span class="text-muted">BE Lock: ${fmtPrice(t.be_lock_price)} · Fee/TP: ${t.fee_to_tp_ratio_pct}%</span>
+                         <span>SL: <strong class="text-neg">${fmtPrice(t.stop_loss)}</strong> (-${escapeHtml(t.sl_distance_pct)}%)</span>
+                         <span>TP: <strong class="text-pos">${fmtPrice(t.take_profit)}</strong> (+${escapeHtml(t.tp_distance_pct)}%)</span>
+                         <span class="text-muted">BE Lock: ${fmtPrice(t.be_lock_price)} · Fee/TP: ${escapeHtml(t.fee_to_tp_ratio_pct)}%</span>
                        </div>`
                     : '<span class="text-muted">Awaiting Regime Alignment</span>';
 
                 const actionBtn = t
-                    ? `<button type="button" class="${ev.approved ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="dispatchNeonTicket('${ev.symbol}')">${ev.approved ? 'Execute Neon' : 'Stage Paper'}</button>`
-                    : '<span class="text-muted">--</span>';
+                    ? `<button type="button" class="${ev.approved ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="event.stopPropagation(); dispatchNeonTicket('${symSafe}')">${ev.approved ? 'Execute Neon' : 'Stage Paper'}</button>`
+                    : `<button type="button" class="btn-secondary btn-sm" onclick="event.stopPropagation(); inspectNeonScannerSymbol('${symSafe}')">Inspect</button>`;
 
-                return `<tr>
+                return `<tr class="neon-scanner-row" onclick="inspectNeonScannerSymbol('${symSafe}')" title="Click row to Quick-Inspect 6 gates &amp; jump to Candlesticks / Backtest">
                     <td>
-                        <strong>${ev.symbol}</strong>
+                        <strong>${symSafe}</strong>
                         <div class="text-muted" style="font-size:10px;">${ev.tier === 'CORE_TIER_1' ? 'Tier-1 Core' : 'Quarantined'}</div>
                     </td>
                     <td class="mono">${fmtPrice(ev.price)}</td>
-                    <td><span class="badge-regime ${sideClass}">${ev.side}</span></td>
-                    <td class="mono">${ev.adx_14} / ${ev.extension_atr}σ</td>
-                    <td class="mono">${ev.atr_14_pct}%</td>
+                    <td><span class="badge-regime ${sideClass}">${escapeHtml(ev.side)}</span></td>
+                    <td class="mono">${escapeHtml(ev.adx_14)} / ${escapeHtml(ev.extension_atr)}σ</td>
+                    <td class="mono">${escapeHtml(ev.atr_14_pct)}%</td>
                     <td><div class="neon-gates-row">${gatesHtml}</div></td>
-                    <td class="mono"><strong>${ev.conviction_pct}%</strong></td>
-                    <td>${statusBadge}<div class="text-muted" style="font-size:10.5px;margin-top:3px;max-width:200px;white-space:normal;">${ev.veto_reason || 'All 6 Institutional Gates Passed'}</div></td>
+                    <td class="mono"><strong>${escapeHtml(ev.conviction_pct)}%</strong></td>
+                    <td>${statusBadge}<div class="text-muted" style="font-size:10.5px;margin-top:3px;max-width:200px;white-space:normal;">${escapeHtml(ev.veto_reason || 'All 6 Institutional Gates Passed')}</div></td>
                     <td>${levelsHtml}</td>
                     <td>${actionBtn}</td>
                 </tr>`;
@@ -149,13 +298,13 @@
                     ? `<td><span class="badge-regime ${r.tier === 'CORE_TIER_1' ? 'regime-bull' : 'regime-bear'}">${r.tier === 'CORE_TIER_1' ? 'CORE TIER-1' : 'QUARANTINE'}</span></td>`
                     : '';
                 return `<tr>
-                    <td><strong>${r.label}</strong></td>
+                    <td><strong>${escapeHtml(r.label)}</strong></td>
                     ${tierCell}
-                    <td class="mono">${r.trades}</td>
-                    <td class="mono ${wrClass}"><strong>${r.win_rate_pct}%</strong></td>
-                    <td class="mono">${r.profit_factor}x</td>
+                    <td class="mono">${escapeHtml(r.trades)}</td>
+                    <td class="mono ${wrClass}"><strong>${escapeHtml(r.win_rate_pct)}%</strong></td>
+                    <td class="mono">${escapeHtml(r.profit_factor)}x</td>
                     <td class="mono ${pnlClass}"><strong>${fmtUsd(r.net_pnl_usd, true)}</strong></td>
-                    <td class="mono">${fmtUsd(r.fees_usd, false)} (${r.fee_drag_pct}%)</td>
+                    <td class="mono">${fmtUsd(r.fees_usd, false)} (${escapeHtml(r.fee_drag_pct)}%)</td>
                     <td class="mono text-neg">-${fmtUsd(r.max_drawdown_usd, false)}</td>
                 </tr>`;
             })
@@ -164,6 +313,7 @@
 
     function renderBacktestResult(bt) {
         if (!bt) return;
+        neonLastBacktest = bt;
         const verdictBadge = bt.honesty_verdict ? ` · ${bt.honesty_verdict}` : '';
         setElText('neon-bt-source', `${bt.symbol} · ${bt.regime_mode === 'MIRRORED_BULL_STRESS' ? 'Mirrored Bull Stress Test' : 'Real Market 1h OHLCV'} · ${bt.source}${verdictBadge}`);
         const beTag = typeof bt.breakeven_win_rate_pct === 'number' ? ` · BE ${bt.breakeven_win_rate_pct}%` : '';
@@ -189,17 +339,17 @@
         }
 
         tbody.innerHTML = trades
-            .map((t) => {
+            .map((t, idx) => {
                 const pnlClass = t.net_pnl_usd >= 0 ? 'text-pos' : 'text-neg';
                 const sideClass = t.side === 'LONG' ? 'regime-bull' : 'regime-bear';
-                return `<tr>
-                    <td class="mono">${String(t.entry_time || '').replace('T', ' ').slice(0, 16)}</td>
-                    <td><span class="badge-regime ${sideClass}">${t.side}</span></td>
+                return `<tr class="neon-bt-trade-row" onclick="inspectNeonBacktestTrade(${idx})" title="Click to Quick-Inspect backtest trade details">
+                    <td class="mono">${escapeHtml(String(t.entry_time || '').replace('T', ' ').slice(0, 16))}</td>
+                    <td><span class="badge-regime ${sideClass}">${escapeHtml(t.side)}</span></td>
                     <td class="mono">${fmtPrice(t.entry_price)}</td>
                     <td class="mono">${fmtPrice(t.exit_price)}</td>
                     <td class="mono">${fmtUsd(t.notional_usd, false)}</td>
-                    <td class="mono">${t.bars_held}h</td>
-                    <td><span class="badge-regime badge-info">${t.exit_reason}</span></td>
+                    <td class="mono">${escapeHtml(t.bars_held)}h</td>
+                    <td><span class="badge-regime badge-info">${escapeHtml(t.exit_reason)}</span></td>
                     <td class="mono">${fmtUsd(t.fee_usd, false)}</td>
                     <td class="mono ${pnlClass}"><strong>${fmtUsd(t.net_pnl_usd, true)}</strong></td>
                 </tr>`;
@@ -265,6 +415,12 @@
                 tp_r_multiple: Number(document.getElementById('neon-cfg-tp-r')?.value || 2.0),
                 sl_cooldown_minutes: Number(document.getElementById('neon-cfg-cooldown')?.value || 45),
                 max_concurrent_positions: Number(document.getElementById('neon-cfg-max-pos')?.value || 3),
+                sl_atr_multiplier: Number(document.getElementById('neon-cfg-sl-atr')?.value || 1.4),
+                be_lock_r_multiple: Number(document.getElementById('neon-cfg-be-r')?.value || 0.85),
+                trail_start_r_multiple: Number(document.getElementById('neon-cfg-trail-r')?.value || 1.3),
+                max_hold_hours: Number(document.getElementById('neon-cfg-max-hold')?.value || 12),
+                max_leverage: Number(document.getElementById('neon-cfg-max-lev')?.value || 3.5),
+                execution_mode: document.getElementById('neon-cfg-exec-mode')?.value || 'MAKER_FIRST_LIMIT',
                 session_gate_enabled: Boolean(document.getElementById('neon-cfg-session-gate')?.checked),
                 allow_quarantined_symbols: Boolean(document.getElementById('neon-cfg-quarantine-allow')?.checked),
             };
@@ -442,11 +598,12 @@
         if (symBox && Array.isArray(bleed.symbol_health)) {
             symBox.innerHTML = bleed.symbol_health
                 .map((s) => {
+                    const symSafe = escapeHtml(s.symbol);
                     const stCls = s.status === 'BLEEDING' ? 'text-neg' : s.status === 'DRIFTING' ? 'text-amber' : 'text-pos';
                     const pnlCls = s.net_pnl_usd >= 0 ? 'text-pos' : 'text-neg';
-                    return `<div class="neon-dyn-sym-row">
-                        <span class="mono"><strong>${escapeHtml(s.symbol)}</strong></span>
-                        <span class="mono text-muted">${s.trades}T (${s.win_rate_pct}% WR)</span>
+                    return `<div class="neon-dyn-sym-row is-clickable" onclick="inspectNeonSymbolHealth('${symSafe}')" title="Click to Quick-Inspect ${symSafe} bleed health">
+                        <span class="mono"><strong>${symSafe}</strong></span>
+                        <span class="mono text-muted">${escapeHtml(s.trades)}T (${escapeHtml(s.win_rate_pct)}% WR)</span>
                         <span class="mono ${pnlCls}"><strong>${fmtUsd(s.net_pnl_usd, true)}</strong></span>
                         <span class="mono ${stCls}">${escapeHtml(s.status)}</span>
                     </div>`;
@@ -666,6 +823,38 @@
         }
     }
 
+    function openNeonInUniversalSettings() {
+        if (typeof window.switchAppView === 'function') window.switchAppView('bot-settings');
+        if (typeof window.loadUniversalBotSettings === 'function') window.loadUniversalBotSettings('NEON');
+    }
+
+    function initNeonWorkstation() {
+        setNeonWorkstationTab(getSavedNeonTab());
+        document.addEventListener('keydown', (e) => {
+            if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            const view = document.getElementById('view-neon');
+            if (!view || view.style.display === 'none') return;
+            const tag = (e.target && e.target.tagName) || '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            const map = { '1': 'all', '2': 'scanner', '3': 'charts', '4': 'forensics', '5': 'config' };
+            if (map[e.key]) {
+                e.preventDefault();
+                setNeonWorkstationTab(map[e.key]);
+            }
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initNeonWorkstation);
+    } else {
+        initNeonWorkstation();
+    }
+
+    window.setNeonWorkstationTab = setNeonWorkstationTab;
+    window.inspectNeonScannerSymbol = inspectNeonScannerSymbol;
+    window.inspectNeonSymbolHealth = inspectNeonSymbolHealth;
+    window.inspectNeonBacktestTrade = inspectNeonBacktestTrade;
+    window.openNeonInUniversalSettings = openNeonInUniversalSettings;
     window.loadNeonStrategy = loadNeonStrategy;
     window.saveNeonStrategyConfig = saveNeonStrategyConfig;
     window.toggleNeonEngine = toggleNeonEngine;

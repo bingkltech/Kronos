@@ -3997,3 +3997,101 @@ code {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+
+/* ============================================================================
+ * NEON FOUNDATION WORKSTATION TABBED RIBBON & INTERACTIVE INSPECTOR ROWS
+ * ============================================================================ */
+.neon-ws-ribbon {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    background: linear-gradient(180deg, rgba(13, 19, 31, 0.96), rgba(9, 14, 24, 0.94));
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+}
+
+.neon-ws-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.neon-ws-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: rgba(15, 23, 42, 0.65);
+    color: var(--text-secondary);
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.neon-ws-tab:hover {
+    color: var(--text-primary);
+    background: rgba(56, 189, 248, 0.08);
+    border-color: rgba(148, 163, 184, 0.25);
+}
+
+.neon-ws-tab.active {
+    color: #f472b6;
+    background: rgba(236, 72, 153, 0.14);
+    border-color: rgba(244, 114, 182, 0.45);
+    box-shadow: 0 0 14px rgba(236, 72, 153, 0.14);
+}
+
+.neon-ws-tab:focus-visible {
+    outline: 2px solid #38bdf8;
+    outline-offset: 2px;
+}
+
+.neon-ws-tab-kbd {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--text-muted);
+    background: rgba(2, 6, 23, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 4px;
+    padding: 1px 4px;
+}
+
+.neon-ws-ribbon-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+}
+
+.neon-scanner-row,
+.neon-bt-trade-row,
+.neon-dyn-sym-row.is-clickable {
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.neon-scanner-row:hover td,
+.neon-bt-trade-row:hover td {
+    background: rgba(56, 189, 248, 0.06);
+}
+
+.neon-dyn-sym-row.is-clickable:hover {
+    background: rgba(56, 189, 248, 0.08);
+    border-color: rgba(56, 189, 248, 0.3);
+}
+
+.neon-panel-hidden-by-tab {
+    display: none !important;
+}
+

@@ -3217,8 +3217,32 @@
             </div>
         </div>
 
+        <!-- NEON Workstation Tab Ribbon -->
+        <div class="neon-ws-ribbon" id="neon-workstation-tabs" data-drag-item="neon-ws-ribbon">
+            <div class="neon-ws-tabs" role="tablist" aria-label="NEON Workstation Sections">
+                <button type="button" role="tab" class="neon-ws-tab" aria-selected="false" data-neon-tab-btn="all" onclick="setNeonWorkstationTab('all')">
+                    <span>All Panels</span><kbd class="neon-ws-tab-kbd">Alt+1</kbd>
+                </button>
+                <button type="button" role="tab" class="neon-ws-tab active" aria-selected="true" data-neon-tab-btn="scanner" onclick="setNeonWorkstationTab('scanner')">
+                    <span>1. Scanner &amp; Adaptive AI</span><kbd class="neon-ws-tab-kbd">Alt+2</kbd>
+                </button>
+                <button type="button" role="tab" class="neon-ws-tab" aria-selected="false" data-neon-tab-btn="charts" onclick="setNeonWorkstationTab('charts')">
+                    <span>2. Candlesticks &amp; Win Sim</span><kbd class="neon-ws-tab-kbd">Alt+3</kbd>
+                </button>
+                <button type="button" role="tab" class="neon-ws-tab" aria-selected="false" data-neon-tab-btn="forensics" onclick="setNeonWorkstationTab('forensics')">
+                    <span>3. Reality Gap &amp; Forensics</span><kbd class="neon-ws-tab-kbd">Alt+4</kbd>
+                </button>
+                <button type="button" role="tab" class="neon-ws-tab" aria-selected="false" data-neon-tab-btn="config" onclick="setNeonWorkstationTab('config')">
+                    <span>4. Config &amp; Backtest</span><kbd class="neon-ws-tab-kbd">Alt+5</kbd>
+                </button>
+            </div>
+            <div class="neon-ws-ribbon-meta">
+                <span>Click scanner/bleed/backtest rows to Quick-Inspect</span>
+            </div>
+        </div>
+
         <!-- NEON v2.0 Dynamic Adaptive Quant Engine & AI-Assisted Bleed Auditor -->
-        <div class="panel" id="neon-dynamic-ai-panel" data-drag-item="neon-dynamic-ai" data-collapsible="true">
+        <div class="panel" id="neon-dynamic-ai-panel" data-drag-item="neon-dynamic-ai" data-neon-tab="scanner" data-collapsible="true">
             <div class="panel-header neon-eq-header">
                 <div class="panel-header-left">
                     <div class="panel-title-group">
@@ -3264,7 +3288,7 @@
                 </div>
 
                 <!-- Band 2: Two-Column Dynamic Quant Telemetry vs AI Bleed Assessment -->
-                <div class="neon-dyn-split">
+                <div class="neon-dyn-split" data-split-pane="neon-dyn-split" data-split-default="48">
                     <!-- Left: Real-Time Adaptive Overrides & Per-Symbol Bleed Health -->
                     <div class="neon-dyn-col">
                         <div class="neon-dyn-col-head">
@@ -3352,7 +3376,7 @@
         </div>
 
         <!-- NEON Dual-Bot Win Simulator (NEON-5 Trend Hunter + NEON-6 Maker Arbiter) -->
-        <div class="panel" id="neon-win-sim-panel" data-drag-item="neon-win-sim" data-collapsible="true">
+        <div class="panel" id="neon-win-sim-panel" data-drag-item="neon-win-sim" data-neon-tab="charts" data-collapsible="true">
             <div class="panel-header neon-eq-header">
                 <div class="panel-header-left">
                     <div class="panel-title-group">
@@ -3420,7 +3444,7 @@
                 </div>
 
                 <!-- Band 2: NEON-5 Trend Hunter vs NEON-6 Maker Arbiter Split -->
-                <div class="neon-win-bots-grid">
+                <div class="neon-win-bots-grid" data-split-pane="neon-win-bots-split" data-split-default="50">
                     <div class="neon-win-bot-col">
                         <div class="neon-win-bot-head">
                             <div>
@@ -3575,7 +3599,7 @@
         </div>
 
         <!-- NEON Reality Gap Panel: Simulated Win/Loss vs. Observed Historical Live Binance Outcomes -->
-        <div class="panel" id="neon-reality-gap-panel" data-drag-item="neon-reality-gap" data-collapsible="true">
+        <div class="panel" id="neon-reality-gap-panel" data-drag-item="neon-reality-gap" data-neon-tab="forensics" data-collapsible="true">
             <div class="panel-header neon-eq-header">
                 <div class="panel-header-left">
                     <div class="panel-title-group">
@@ -3623,7 +3647,7 @@
                 </div>
 
                 <!-- Band 2: Visual Fee Drag & Slippage Variance Comparison Bars -->
-                <div class="neon-rg-bars-grid">
+                <div class="neon-rg-bars-grid" data-split-pane="neon-rg-bars-split" data-split-default="50">
                     <div class="neon-rg-bar-card">
                         <div class="neon-rg-bar-head">
                             <span class="neon-dyn-col-title">Fee Drag Variance (% of Gross Profit &amp; bps)</span>
@@ -3669,7 +3693,7 @@
         </div>
 
         <!-- NEON Top 25 Candlestick Confluence Engine (ATR & Volume Weighted Decision Gate) -->
-        <div class="panel" id="neon-candlestick-panel" data-drag-item="neon-candlesticks" data-collapsible="true">
+        <div class="panel" id="neon-candlestick-panel" data-drag-item="neon-candlesticks" data-neon-tab="charts" data-collapsible="true">
             <div class="panel-header neon-eq-header">
                 <div class="panel-header-left">
                     <div class="panel-title-group">
@@ -3820,7 +3844,7 @@
         </div>
 
         <!-- D3.js Equity Curve: NEON Strategy vs. Buy-and-Hold -->
-        <div class="panel" id="neon-equity-curve-panel" data-drag-item="neon-equity-curve" data-collapsible="true">
+        <div class="panel" id="neon-equity-curve-panel" data-drag-item="neon-equity-curve" data-neon-tab="charts config" data-collapsible="true">
             <div class="panel-header neon-eq-header">
                 <div class="panel-header-left">
                     <div class="panel-title-group">
@@ -3903,7 +3927,7 @@
         </div>
 
         <!-- Live 6-Gate NEON Signal Arbitrator Table -->
-        <div class="panel" data-drag-item="neon-scanner" data-collapsible="true">
+        <div class="panel" data-drag-item="neon-scanner" data-neon-tab="scanner" data-collapsible="true">
             <div class="panel-header">
                 <div class="panel-header-left">
                     <div class="panel-title-group">
@@ -3942,7 +3966,7 @@
         </div>
 
         <!-- Strategy Parameters + Bidirectional Proof Split -->
-        <div class="split-grid-2" data-drag-group="neon-mid-split" data-drag-item="neon-mid-row" data-split-pane="neon-mid-split" data-split-default="50">
+        <div class="split-grid-2" data-drag-group="neon-mid-split" data-drag-item="neon-mid-row" data-neon-tab="config forensics" data-split-pane="neon-mid-split" data-split-default="50">
             <!-- Left: Live Neon Parameters -->
             <div class="panel" data-drag-item="neon-config-panel" data-collapsible="true">
                 <div class="panel-header">
@@ -3953,6 +3977,7 @@
                         </div>
                     </div>
                     <div class="panel-header-actions">
+                        <button type="button" class="btn-secondary btn-sm" onclick="openNeonInUniversalSettings()" title="Open full NEON schema inside Universal Bot Settings Base">Full Schema</button>
                         <button type="button" class="btn-primary btn-sm" onclick="saveNeonStrategyConfig()">Apply Rules</button>
                     </div>
                 </div>
@@ -3972,14 +3997,45 @@
                                 <input type="number" step="0.1" min="1.2" max="4.0" id="neon-cfg-tp-r" class="field-input" value="2.0">
                             </div>
                         </div>
-                        <div class="sub-metrics-grid-4" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+                        <div class="sub-metrics-grid-4" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
                             <div class="field-group">
-                                <label class="field-label" for="neon-cfg-cooldown">Post-SL Cooldown (min)</label>
+                                <label class="field-label" for="neon-cfg-sl-atr">SL ATR Mult</label>
+                                <input type="number" step="0.05" min="0.9" max="2.5" id="neon-cfg-sl-atr" class="field-input" value="1.4">
+                            </div>
+                            <div class="field-group">
+                                <label class="field-label" for="neon-cfg-be-r">BE Lock (R)</label>
+                                <input type="number" step="0.05" min="0.4" max="2.0" id="neon-cfg-be-r" class="field-input" value="0.85">
+                            </div>
+                            <div class="field-group">
+                                <label class="field-label" for="neon-cfg-trail-r">Trail Start (R)</label>
+                                <input type="number" step="0.05" min="0.8" max="3.0" id="neon-cfg-trail-r" class="field-input" value="1.3">
+                            </div>
+                        </div>
+                        <div class="sub-metrics-grid-4" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+                            <div class="field-group">
+                                <label class="field-label" for="neon-cfg-cooldown">Post-SL Cooldown (m)</label>
                                 <input type="number" step="5" min="0" max="180" id="neon-cfg-cooldown" class="field-input" value="45">
                             </div>
                             <div class="field-group">
-                                <label class="field-label" for="neon-cfg-max-pos">Max Concurrent Slots</label>
+                                <label class="field-label" for="neon-cfg-max-pos">Max Slots</label>
                                 <input type="number" step="1" min="1" max="5" id="neon-cfg-max-pos" class="field-input" value="3">
+                            </div>
+                            <div class="field-group">
+                                <label class="field-label" for="neon-cfg-max-hold">Max Hold (h)</label>
+                                <input type="number" step="1" min="1" max="48" id="neon-cfg-max-hold" class="field-input" value="12">
+                            </div>
+                        </div>
+                        <div class="sub-metrics-grid-4" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+                            <div class="field-group">
+                                <label class="field-label" for="neon-cfg-max-lev">Max Leverage (x)</label>
+                                <input type="number" step="0.5" min="1" max="10" id="neon-cfg-max-lev" class="field-input" value="3.5">
+                            </div>
+                            <div class="field-group">
+                                <label class="field-label" for="neon-cfg-exec-mode">Execution Mode</label>
+                                <select id="neon-cfg-exec-mode" class="field-select">
+                                    <option value="MAKER_FIRST_LIMIT">MAKER_FIRST_LIMIT</option>
+                                    <option value="HYBRID_LIMIT_MARKET">HYBRID_LIMIT_MARKET</option>
+                                </select>
                             </div>
                         </div>
                         <label class="toggle-row">
@@ -4023,7 +4079,7 @@
         </div>
 
         <!-- Interactive Exact-Decimal OHLCV Backtester -->
-        <div class="panel" data-drag-item="neon-backtester" data-collapsible="true">
+        <div class="panel" data-drag-item="neon-backtester" data-neon-tab="config" data-collapsible="true">
             <div class="panel-header">
                 <div class="panel-header-left">
                     <div class="panel-title-group">
@@ -4094,7 +4150,7 @@
         </div>
 
         <!-- Deep Forensic Breakdown Tables (Counterfactual + Session + Duration + Symbol) -->
-        <div class="split-grid-2" data-drag-group="neon-forensic-grid-1" data-drag-item="neon-forensics-1" data-split-pane="neon-forensic-1-split" data-split-default="50">
+        <div class="split-grid-2" data-drag-group="neon-forensic-grid-1" data-drag-item="neon-forensics-1" data-neon-tab="forensics" data-split-pane="neon-forensic-1-split" data-split-default="50">
             <div class="panel" data-drag-item="neon-prog-panel" data-collapsible="true">
                 <div class="panel-header">
                     <div class="panel-header-left">
@@ -4154,7 +4210,7 @@
             </div>
         </div>
 
-        <div class="split-grid-2" data-drag-group="neon-forensic-grid-2" data-drag-item="neon-forensics-2" data-split-pane="neon-forensic-2-split" data-split-default="50">
+        <div class="split-grid-2" data-drag-group="neon-forensic-grid-2" data-drag-item="neon-forensics-2" data-neon-tab="forensics" data-split-pane="neon-forensic-2-split" data-split-default="50">
             <div class="panel" data-drag-item="neon-dur-panel" data-collapsible="true">
                 <div class="panel-header">
                     <div class="panel-header-left">
