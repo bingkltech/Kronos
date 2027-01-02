@@ -6,18 +6,33 @@
 (function () {
   'use strict';
 
+  const WL_PREFS_KEY = 'kronos_bot_wl_prefs_v1';
+  const CHART_H_KEY = 'kronos_bot_chart_h_v1';
+
   const kbState = {
     active: false,
     selectedSymbol: 'BTCUSDT',
     activeTab: 'positions',
     showPaths: true,
     showBracket: true,
+    wlSearch: '',
+    wlFilter: 'ALL',
+    wlSort: 'EV',
     botSnapshot: null,
     symbolSnapshot: null,
     pollTimer: null,
     countdownTimer: null,
     lastChartGeom: null,
   };
+
+  try {
+    const rawWl = localStorage.getItem(WL_PREFS_KEY);
+    if (rawWl) {
+      const p = JSON.parse(rawWl);
+      if (p.filter) kbState.wlFilter = p.filter;
+      if (p.sort) kbState.wlSort = p.sort;
+    }
+  } catch (_) {}
 
   const kbEsc = (val) => (window.KronosUI ? window.KronosUI.escapeHtml(val) : String(val ?? ''));
 
@@ -68,6 +83,7 @@
         renderCommandBar(s);
         renderWatchlist(s);
         renderDrawer(s);
+        if (kbState.symbolSnapshot) renderDiagStrip(s, kbState.symbolSnapshot);
       }
       if (alsoSymbol !== false) {
         await loadSymbolDetail(kbState.selectedSymbol);
@@ -85,6 +101,7 @@
       kbState.symbolSnapshot = snap;
       renderHero(snap);
       renderConeChart();
+      renderDiagStrip(kbState.botSnapshot, snap);
     } catch (err) {
       const ov = document.getElementById('kb-chart-overlay');
       if (ov) ov.textContent = `Unable to load ${targetSym}: ${err.message || err}`;
@@ -125,7 +142,7 @@
 
     if (eqChip && s.account) {
       const modeTag = s.execution_mode || 'PC_PAPER';
-      eqChip.textContent = `${modeTag} · $${fmtNum(s.account.equity_usd, 2)} · Slots ${s.account.open_slots}/${s.account.max_slots}`;
+      eqChip.textContent = `${modeTag} · $${kbEsc(s.account.equity_usd ?? '200.00')} · Slots ${s.account.open_slots}/${s.account.max_slots}`;
     }
 
     if (modeSel && s.config && s.config.model_mode) {
@@ -144,10 +161,34 @@
 
   function renderWatchlist(s) {
     const body = document.getElementById('kb-watchlist-body');
+    const countEl = document.getElementById('kb-wl-count');
     if (!body) return;
-    const rows = Array.isArray(s.watchlist) ? s.watchlist : [];
+    const allRows = Array.isArray(s.watchlist) ? s.watchlist : [];
+    const q = (kbState.wlSearch || '').trim().toLowerCase();
+    let rows = allRows.filter((r) => {
+      if (kbState.wlFilter === 'QUAL' && !r.qualified) return false;
+      if (kbState.wlFilter === 'POS' && !r.in_position) return false;
+      if (q) {
+        const txt = `${r.symbol || ''} ${r.direction || ''} ${r.veto_reason || ''}`.toLowerCase();
+        if (!txt.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (kbState.wlSort === 'PDIR') {
+      rows = [...rows].sort((a, b) => Number(b.p_dir || 0) - Number(a.p_dir || 0));
+    } else if (kbState.wlSort === 'SYM') {
+      rows = [...rows].sort((a, b) => String(a.symbol || '').localeCompare(String(b.symbol || '')));
+    } else {
+      rows = [...rows].sort((a, b) => Number(b.ev_net_pct || 0) - Number(a.ev_net_pct || 0));
+    }
+
+    if (countEl) {
+      countEl.textContent = `${rows.length} / ${allRows.length}`;
+    }
+
     if (!rows.length) {
-      body.innerHTML = '<div style="padding:14px;color:#64748b;font-size:12px;">No symbols in watchlist.</div>';
+      body.innerHTML = '<div style="padding:14px;color:#64748b;font-size:12px;">No watchlist symbols match filter.</div>';
       return;
     }
 
@@ -178,6 +219,25 @@
         `;
       })
       .join('');
+  }
+
+  function renderDiagStrip(botSnap, symSnap) {
+    const brkEl = document.getElementById('kb-diag-bracket');
+    const cycEl = document.getElementById('kb-diag-cycle');
+    const ev = symSnap && symSnap.evaluation;
+    if (brkEl) {
+      if (ev && Number(ev.entry_price) > 0 && ev.direction !== 'FLAT') {
+        brkEl.innerHTML = `Bracket (${kbEsc(ev.direction)}): Entry <strong style="color:#38bdf8;">$${kbEsc(ev.entry_price)}</strong> · SL <strong style="color:#f87171;">$${kbEsc(ev.stop_loss)}</strong> · TP <strong style="color:#34d399;">$${kbEsc(ev.take_profit)}</strong>`;
+      } else {
+        brkEl.textContent = 'Bracket: Entry -- · SL -- · TP -- (FLAT)';
+      }
+    }
+    if (cycEl) {
+      const ms = botSnap && botSnap.last_cycle_ms ? `${botSnap.last_cycle_ms}ms` : '--';
+      const pathsCnt = ev && Array.isArray(ev.sample_close_paths) ? ev.sample_close_paths.length : 0;
+      const errTxt = botSnap && botSnap.last_cycle_error ? ` · Err: ${kbEsc(botSnap.last_cycle_error)}` : '';
+      cycEl.textContent = `Cycle: ${ms} · Paths: ${pathsCnt}${errTxt}`;
+    }
   }
 
   function renderHero(snap) {
@@ -453,6 +513,12 @@
     kbState.lastChartGeom = { pad, plotW, plotH, minP, maxP, totalCols, candles, cone, w, h, dpr };
   }
 
+  function enhanceKbTable(id, title, placeholder) {
+    if (window.KronosTableEngine && typeof window.KronosTableEngine.enhanceTable === 'function') {
+      window.KronosTableEngine.enhanceTable({ id, title, placeholder });
+    }
+  }
+
   function renderDrawer(s) {
     const body = document.getElementById('kb-drawer-body');
     if (!body) return;
@@ -462,39 +528,76 @@
       const openPos = Array.isArray(s.active_positions) ? s.active_positions : [];
       const closed = Array.isArray(s.closed_trades) ? s.closed_trades : [];
 
-      const openHtml = openPos.length
-        ? `<table class="kb-table"><thead><tr><th>Symbol</th><th>Dir</th><th>Entry</th><th>Mark</th><th>SL / TP</th><th>Notional</th><th>uPnL</th><th>Note</th></tr></thead><tbody>${openPos
-            .map(
-              (p) =>
-                `<tr><td class="kb-mono">${kbEsc(p.symbol)}</td><td>${kbEsc(p.direction)}</td><td class="kb-mono">$${fmtPriceSmart(p.entry_price)}</td><td class="kb-mono">$${fmtPriceSmart(p.last_mark_price)}</td><td class="kb-mono">$${fmtPriceSmart(p.stop_loss)} / $${fmtPriceSmart(p.take_profit)}</td><td class="kb-mono">$${fmtNum(p.notional_usd, 2)}</td><td class="kb-mono" style="color:${Number(p.unrealized_pnl_usd) >= 0 ? '#34d399' : '#f87171'};">$${fmtNum(p.unrealized_pnl_usd, 2)}</td><td>${kbEsc(p.last_alignment_note)}</td></tr>`
-            )
-            .join('')}</tbody></table>`
-        : '<div style="color:#64748b;font-size:12px;margin-bottom:10px;">No active Pure Kronos positions.</div>';
+      if (!document.getElementById('kb-open-positions-tbody')) {
+        body.innerHTML = `
+          <div style="margin-bottom:14px;">
+            <table class="kb-table quant-table">
+              <thead><tr><th>Symbol</th><th>Dir</th><th>Entry</th><th>Mark</th><th>SL / TP</th><th>Notional</th><th>uPnL</th><th>Note</th></tr></thead>
+              <tbody id="kb-open-positions-tbody"></tbody>
+            </table>
+          </div>
+          <div>
+            <h4 style="margin:12px 0 6px;font-size:11px;color:#94a3b8;">RECENT CLOSED TRADES (<span id="kb-closed-cnt">0</span>)</h4>
+            <table class="kb-table quant-table">
+              <thead><tr><th>Symbol</th><th>Dir</th><th>Entry → Exit</th><th>Reason</th><th>Fees</th><th>Net PnL</th><th>Equity</th></tr></thead>
+              <tbody id="kb-closed-trades-tbody"></tbody>
+            </table>
+          </div>`;
+        enhanceKbTable('kb-open-positions-tbody', 'BOT-08 Open Positions', 'Filter symbol, dir, note...');
+        enhanceKbTable('kb-closed-trades-tbody', 'BOT-08 Closed Trades', 'Filter symbol, reason, pnl...');
+      }
 
-      const closedHtml = closed.length
-        ? `<h4 style="margin:12px 0 6px;font-size:11px;color:#94a3b8;">RECENT CLOSED TRADES (${closed.length})</h4><table class="kb-table"><thead><tr><th>Symbol</th><th>Dir</th><th>Entry → Exit</th><th>Reason</th><th>Fees</th><th>Net PnL</th><th>Equity</th></tr></thead><tbody>${closed
-            .slice(0, 15)
-            .map(
-              (t) =>
-                `<tr><td class="kb-mono">${kbEsc(t.symbol)}</td><td>${kbEsc(t.direction)}</td><td class="kb-mono">$${fmtPriceSmart(t.entry_price)} → $${fmtPriceSmart(t.exit_price)}</td><td>${kbEsc(t.exit_reason)}</td><td class="kb-mono">$${fmtNum(t.fees_and_funding_usd, 4)}</td><td class="kb-mono" style="color:${Number(t.net_pnl_usd) >= 0 ? '#34d399' : '#f87171'};">$${fmtNum(t.net_pnl_usd, 2)}</td><td class="kb-mono">$${fmtNum(t.equity_after_usd, 2)}</td></tr>`
-            )
-            .join('')}</tbody></table>`
-        : '';
+      const openTbody = document.getElementById('kb-open-positions-tbody');
+      if (openTbody) {
+        openTbody.innerHTML = openPos.length
+          ? openPos
+              .map((p) => {
+                const isPos = !String(p.unrealized_pnl_usd ?? '0').startsWith('-');
+                return `<tr><td class="kb-mono"><strong>${kbEsc(p.symbol)}</strong></td><td>${kbEsc(p.direction)}</td><td class="kb-mono">$${kbEsc(p.entry_price)}</td><td class="kb-mono">$${kbEsc(p.last_mark_price)}</td><td class="kb-mono">$${kbEsc(p.stop_loss)} / $${kbEsc(p.take_profit)}</td><td class="kb-mono">$${kbEsc(p.notional_usd)}</td><td class="kb-mono" style="color:${isPos ? '#34d399' : '#f87171'};">${isPos ? '+' : ''}$${kbEsc(p.unrealized_pnl_usd)}</td><td>${kbEsc(p.last_alignment_note)}</td></tr>`;
+              })
+              .join('')
+          : '<tr><td colspan="8" class="empty-cell" style="color:#64748b;">No active Pure Kronos positions.</td></tr>';
+      }
 
-      body.innerHTML = openHtml + closedHtml;
+      const closedCntEl = document.getElementById('kb-closed-cnt');
+      if (closedCntEl) closedCntEl.textContent = String(closed.length);
+
+      const closedTbody = document.getElementById('kb-closed-trades-tbody');
+      if (closedTbody) {
+        closedTbody.innerHTML = closed.length
+          ? closed
+              .slice(0, 30)
+              .map((t) => {
+                const isPos = !String(t.net_pnl_usd ?? '0').startsWith('-');
+                return `<tr><td class="kb-mono"><strong>${kbEsc(t.symbol)}</strong></td><td>${kbEsc(t.direction)}</td><td class="kb-mono">$${kbEsc(t.entry_price)} → $${kbEsc(t.exit_price)}</td><td>${kbEsc(t.exit_reason)}</td><td class="kb-mono">$${kbEsc(t.fees_and_funding_usd)}</td><td class="kb-mono" style="color:${isPos ? '#34d399' : '#f87171'};">${isPos ? '+' : ''}$${kbEsc(t.net_pnl_usd)}</td><td class="kb-mono">$${kbEsc(t.equity_after_usd)}</td></tr>`;
+              })
+              .join('')
+          : '<tr><td colspan="7" class="empty-cell" style="color:#64748b;">No closed Pure Kronos trades yet.</td></tr>';
+      }
       return;
     }
 
     if (tab === 'audit') {
       const logs = Array.isArray(s.audit_log) ? s.audit_log : [];
-      body.innerHTML = logs.length
-        ? `<table class="kb-table"><thead><tr><th>UTC</th><th>Event</th><th>Details</th></tr></thead><tbody>${logs
-            .map(
-              (l) =>
-                `<tr><td class="kb-mono" style="white-space:nowrap;">${kbEsc(l.ts_utc)}</td><td><span class="kb-chip">${kbEsc(l.type)}</span></td><td>${kbEsc(l.message)}</td></tr>`
-            )
-            .join('')}</tbody></table>`
-        : '<div style="color:#64748b;font-size:12px;">No audit events recorded yet.</div>';
+      if (!document.getElementById('kb-audit-log-tbody')) {
+        body.innerHTML = `
+          <table class="kb-table quant-table">
+            <thead><tr><th>UTC</th><th>Event</th><th>Details</th></tr></thead>
+            <tbody id="kb-audit-log-tbody"></tbody>
+          </table>`;
+        enhanceKbTable('kb-audit-log-tbody', 'BOT-08 Execution Audit Log', 'Filter event, timestamp, detail...');
+      }
+      const auditTbody = document.getElementById('kb-audit-log-tbody');
+      if (auditTbody) {
+        auditTbody.innerHTML = logs.length
+          ? logs
+              .map(
+                (l) =>
+                  `<tr><td class="kb-mono" style="white-space:nowrap;">${kbEsc(l.ts_utc)}</td><td><span class="kb-chip">${kbEsc(l.type)}</span></td><td>${kbEsc(l.message)}</td></tr>`
+              )
+              .join('')
+          : '<tr><td colspan="3" class="empty-cell" style="color:#64748b;">No audit events recorded yet.</td></tr>';
+      }
       return;
     }
 
@@ -565,9 +668,123 @@
     });
   }
 
+  function saveWlPrefs() {
+    try {
+      localStorage.setItem(WL_PREFS_KEY, JSON.stringify({ filter: kbState.wlFilter, sort: kbState.wlSort }));
+    } catch (_) {}
+  }
+
+  function setupWatchlistAndResizer() {
+    const searchEl = document.getElementById('kb-wl-search');
+    if (searchEl && !searchEl.dataset.kbWired) {
+      searchEl.dataset.kbWired = '1';
+      searchEl.addEventListener('input', () => {
+        kbState.wlSearch = searchEl.value;
+        if (kbState.botSnapshot) renderWatchlist(kbState.botSnapshot);
+      });
+    }
+
+    const sortEl = document.getElementById('kb-wl-sort');
+    if (sortEl && !sortEl.dataset.kbWired) {
+      sortEl.dataset.kbWired = '1';
+      sortEl.value = kbState.wlSort;
+      sortEl.addEventListener('change', () => {
+        kbState.wlSort = sortEl.value;
+        saveWlPrefs();
+        if (kbState.botSnapshot) renderWatchlist(kbState.botSnapshot);
+      });
+    }
+
+    document.querySelectorAll('[data-kb-wl-filter]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-kb-wl-filter') === kbState.wlFilter);
+      if (btn.dataset.kbWired) return;
+      btn.dataset.kbWired = '1';
+      btn.addEventListener('click', () => {
+        kbState.wlFilter = btn.getAttribute('data-kb-wl-filter') || 'ALL';
+        saveWlPrefs();
+        document.querySelectorAll('[data-kb-wl-filter]').forEach((b) => {
+          b.classList.toggle('active', b.getAttribute('data-kb-wl-filter') === kbState.wlFilter);
+        });
+        if (kbState.botSnapshot) renderWatchlist(kbState.botSnapshot);
+      });
+    });
+
+    const host = document.getElementById('kb-canvas-host');
+    const resizer = document.getElementById('kb-chart-resizer');
+    if (host && resizer && !resizer.dataset.kbWired) {
+      resizer.dataset.kbWired = '1';
+      try {
+        const savedH = Number(localStorage.getItem(CHART_H_KEY));
+        if (Number.isFinite(savedH) && savedH >= 220 && savedH <= 620) {
+          host.style.height = `${savedH}px`;
+        }
+      } catch (_) {}
+
+      const setHostHeight = (px, persist) => {
+        const clamped = Math.max(220, Math.min(620, Math.round(px)));
+        host.style.height = `${clamped}px`;
+        renderConeChart();
+        if (persist) {
+          try {
+            localStorage.setItem(CHART_H_KEY, String(clamped));
+          } catch (_) {}
+        }
+      };
+
+      let dragging = false;
+      let startY = 0;
+      let startH = 360;
+      resizer.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        dragging = true;
+        startY = e.clientY;
+        startH = host.getBoundingClientRect().height || 360;
+        resizer.classList.add('dragging');
+        if (resizer.setPointerCapture) {
+          try { resizer.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+        e.preventDefault();
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        setHostHeight(startH + (e.clientY - startY), false);
+      });
+      window.addEventListener('pointerup', () => {
+        if (!dragging) return;
+        dragging = false;
+        resizer.classList.remove('dragging');
+        setHostHeight(host.getBoundingClientRect().height || 360, true);
+      });
+      resizer.addEventListener('dblclick', () => setHostHeight(360, true));
+      resizer.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const cur = host.getBoundingClientRect().height || 360;
+          setHostHeight(cur + (e.key === 'ArrowDown' ? 24 : -24), true);
+        }
+      });
+    }
+
+    const tabBar = document.querySelector('#view-forecaster .kb-tabs-bar');
+    if (tabBar && !tabBar.dataset.kbWired) {
+      tabBar.dataset.kbWired = '1';
+      tabBar.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const tabs = Array.from(tabBar.querySelectorAll('[role="tab"]'));
+        const idx = tabs.indexOf(document.activeElement);
+        if (idx < 0) return;
+        e.preventDefault();
+        const nextIdx = e.key === 'ArrowRight' ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
+        tabs[nextIdx].focus();
+        tabs[nextIdx].click();
+      });
+    }
+  }
+
   window.enterPureKronosDash = function () {
     kbState.active = true;
     setupCrosshair();
+    setupWatchlistAndResizer();
     refreshKronosBotState(true);
     if (!kbState.pollTimer) {
       kbState.pollTimer = setInterval(() => {
@@ -719,9 +936,14 @@
 
   window.kbSwitchTab = function (tab) {
     kbState.activeTab = tab || 'positions';
-    document.querySelectorAll('.kb-tab-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.tab === kbState.activeTab);
+    document.querySelectorAll('#view-forecaster .kb-tab-btn').forEach((btn) => {
+      const isAct = btn.dataset.tab === kbState.activeTab;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      btn.setAttribute('tabindex', isAct ? '0' : '-1');
     });
+    const body = document.getElementById('kb-drawer-body');
+    if (body) body.innerHTML = '';
     if (kbState.botSnapshot) renderDrawer(kbState.botSnapshot);
   };
 
@@ -769,6 +991,7 @@
         };
         renderHero(kbState.symbolSnapshot);
         renderConeChart();
+        renderDiagStrip(kbState.botSnapshot, kbState.symbolSnapshot);
       }
     } catch (err) {
       if (out) out.textContent = `Replay error: ${err.message || err}`;

@@ -96,6 +96,32 @@ async function loadBotDashboard() {
             renderScanDecisions(data.last_cycle);
         }
 
+        const calibBadge = document.getElementById('bot-calib-badge');
+        if (calibBadge) {
+            calibBadge.textContent = `CALIBRATION: ${data.calibration_status || 'PRISTINE'}`;
+        }
+        const riskChip = document.getElementById('bot-risk-budget-chip');
+        if (riskChip && data.base_risk_budget_pct) {
+            riskChip.textContent = String(data.base_risk_budget_pct);
+        }
+        const levChip = document.getElementById('bot-max-lev-chip');
+        if (levChip && data.max_leverage !== undefined) {
+            levChip.textContent = `${data.max_leverage}x`;
+        }
+        const memChip = document.getElementById('bot-memory-counts-chip');
+        if (memChip && data.memory_status) {
+            memChip.textContent = `${data.memory_status.open_positions_persisted ?? 0} Open · ${data.memory_status.closed_trades_persisted ?? 0} Closed`;
+        }
+        const cycleChip = document.getElementById('bot-last-cycle-chip');
+        if (cycleChip) {
+            if (data.last_cycle && data.last_cycle.timestamp) {
+                const ts = String(data.last_cycle.timestamp).replace('T', ' ').slice(0, 19);
+                cycleChip.textContent = `Last Cycle: ${ts} UTC · ${data.last_cycle.macro_regime || '--'} (${data.last_cycle.breadth_pct || '--'}) · ${data.last_cycle.evaluated_count ?? 0} eval / ${data.last_cycle.dispatched_count ?? 0} disp`;
+            } else if (data.autopilot && data.autopilot.last_scan_utc) {
+                cycleChip.textContent = `Last Scan: ${String(data.autopilot.last_scan_utc).replace('T', ' ').slice(0, 19)} UTC`;
+            }
+        }
+
         loadLearningStats();
         if (data.paper_report) {
             renderPaperTradingReport(data.paper_report);
@@ -304,24 +330,33 @@ async function loadLearningStats(retryCount = 0) {
         if (!data.recent_outcomes || data.recent_outcomes.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 20px;">
+                    <td colspan="10" style="text-align: center; color: var(--text-muted); padding: 20px;">
                         No closed trade post-mortems logged yet in SQLite lessons.db.
                     </td>
                 </tr>
             `;
         } else {
+            const esc = (v) => (window.KronosUI ? window.KronosUI.escapeHtml(v) : String(v ?? ''));
             data.recent_outcomes.forEach(o => {
                 const tr = document.createElement('tr');
-                const pnlColor = o.pnl_usd >= 0 ? '#3fb950' : '#f85149';
+                const pnlNum = Number(o.pnl_usd || 0);
+                const pnlColor = pnlNum >= 0 ? '#3fb950' : '#f85149';
+                const feeText = o.fee_usd !== undefined ? `-$${esc(o.fee_usd)}` : '--';
+                const grossNum = o.gross_pnl_usd !== undefined ? Number(o.gross_pnl_usd) : null;
+                const grossHtml = grossNum !== null
+                    ? `<span style="color: ${grossNum >= 0 ? '#3fb950' : '#f85149'}; font-family: var(--font-mono);">${grossNum >= 0 ? '+' : ''}$${esc(o.gross_pnl_usd)}</span>`
+                    : '<span style="color: var(--text-muted);">--</span>';
                 tr.innerHTML = `
-                    <td><code>${o.trade_id}</code></td>
-                    <td><strong>${o.symbol}</strong></td>
-                    <td>${o.side}</td>
-                    <td>${(o.confidence * 100).toFixed(0)}%</td>
+                    <td><code>${esc(o.trade_id)}</code></td>
+                    <td><strong>${esc(o.symbol)}</strong></td>
+                    <td>${esc(o.side)}</td>
+                    <td style="font-family: var(--font-mono);">${(Number(o.confidence || 0) * 100).toFixed(0)}%</td>
                     <td>${o.hit === 1 ? '<span style="color: #3fb950;">HIT (WIN)</span>' : '<span style="color: #f85149;">MISS (LOSS)</span>'}</td>
-                    <td style="color: ${pnlColor}; font-weight: 700;">${o.pnl_usd >= 0 ? '+' : ''}$${o.pnl_usd.toFixed(2)}</td>
-                    <td><span class="badge-regime">${o.exit_reason}</span></td>
-                    <td style="color: var(--text-muted); font-size: 11px;">${o.timestamp.replace('T', ' ').slice(0, 19)}</td>
+                    <td style="font-family: var(--font-mono); color: var(--text-muted);">${feeText}</td>
+                    <td>${grossHtml}</td>
+                    <td style="color: ${pnlColor}; font-weight: 700; font-family: var(--font-mono);">${pnlNum >= 0 ? '+' : '-'}$${Math.abs(pnlNum).toFixed(2)}</td>
+                    <td><span class="badge-regime">${esc(o.exit_reason)}</span></td>
+                    <td style="color: var(--text-muted); font-size: 11px;">${esc(String(o.timestamp || '').replace('T', ' ').slice(0, 19))}</td>
                 `;
                 tbody.appendChild(tr);
             });

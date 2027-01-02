@@ -926,7 +926,22 @@
                 <div class="kb-panel">
                     <div class="kb-panel-hdr">
                         <span>WATCHLIST · RANKED BY NET EV</span>
-                        <span class="kb-mono" style="font-size:10px;color:#64748b;">PURE KRONOS</span>
+                        <span class="kb-mono" id="kb-wl-count" style="font-size:10px;color:#38bdf8;">0 / 9</span>
+                    </div>
+                    <div class="kb-wl-controls">
+                        <input type="text" id="kb-wl-search" class="kb-wl-search" placeholder="Filter symbol or veto..." autocomplete="off" aria-label="Filter Kronos watchlist">
+                        <div class="kb-wl-pills">
+                            <div style="display:flex;gap:4px;" role="group" aria-label="Watchlist qualification filter">
+                                <button type="button" class="kb-wl-pill active" data-kb-wl-filter="ALL">All</button>
+                                <button type="button" class="kb-wl-pill" data-kb-wl-filter="QUAL">Qualified</button>
+                                <button type="button" class="kb-wl-pill" data-kb-wl-filter="POS">In Pos</button>
+                            </div>
+                            <select id="kb-wl-sort" class="kb-wl-sort" aria-label="Sort watchlist">
+                                <option value="EV">Sort: Net EV</option>
+                                <option value="PDIR">Sort: P(dir)</option>
+                                <option value="SYM">Sort: Symbol</option>
+                            </select>
+                        </div>
                     </div>
                     <div class="kb-watchlist" id="kb-watchlist-body">
                         <div style="padding:16px;color:#64748b;font-size:12px;">Loading Pure Kronos watchlist...</div>
@@ -985,8 +1000,8 @@
                         <div class="kb-chart-toolbar">
                             <span class="kb-mono" style="font-size:11px;color:#cbd5e1;">REAL CLOSED 1H CANDLES + KRONOS p10/p25/p50/p75/p90 CONE</span>
                             <div style="display:flex;gap:6px;">
-                                <button type="button" id="kb-tog-paths" class="kb-btn" style="padding:3px 8px;font-size:10.5px;" onclick="kbToggleChartOpt('paths')">Sample Paths</button>
-                                <button type="button" id="kb-tog-bracket" class="kb-btn" style="padding:3px 8px;font-size:10.5px;" onclick="kbToggleChartOpt('bracket')">Entry / SL / TP</button>
+                                <button type="button" id="kb-tog-paths" class="kb-btn kb-btn-primary" style="padding:3px 8px;font-size:10.5px;" onclick="kbToggleChartOpt('paths')">Sample Paths</button>
+                                <button type="button" id="kb-tog-bracket" class="kb-btn kb-btn-primary" style="padding:3px 8px;font-size:10.5px;" onclick="kbToggleChartOpt('bracket')">Entry / SL / TP</button>
                             </div>
                         </div>
                         <div class="kb-canvas-host" id="kb-canvas-host">
@@ -994,18 +1009,23 @@
                             <canvas id="kb-canvas-crosshair"></canvas>
                             <div class="kb-canvas-overlay-msg" id="kb-chart-overlay"></div>
                         </div>
+                        <div class="kb-diag-strip" id="kb-diag-strip">
+                            <span id="kb-diag-bracket">Bracket: Entry -- · SL -- · TP --</span>
+                            <span id="kb-diag-cycle">Cycle: --ms · Paths: 0</span>
+                        </div>
+                        <div class="kb-chart-resizer" id="kb-chart-resizer" role="separator" aria-orientation="horizontal" tabindex="0" title="Drag up/down to resize Neural Cone Chart · Double-click to reset"></div>
                     </div>
                 </div>
             </div>
 
             <!-- ZONE 5: BOTTOM 3-TAB OPERATIONAL DRAWER -->
             <div class="kb-drawer">
-                <div class="kb-tabs-bar">
-                    <button type="button" class="kb-tab-btn active" data-tab="positions" onclick="kbSwitchTab('positions')">1. Active Position &amp; Risk Ledger</button>
-                    <button type="button" class="kb-tab-btn" data-tab="audit" onclick="kbSwitchTab('audit')">2. Decision &amp; Execution Audit Log</button>
-                    <button type="button" class="kb-tab-btn" data-tab="lab" onclick="kbSwitchTab('lab')">3. Calibration, Replay &amp; Kronos Knobs</button>
+                <div class="kb-tabs-bar" role="tablist" aria-label="BOT-08 Operational Drawer">
+                    <button type="button" role="tab" class="kb-tab-btn active" id="kb-tab-positions" aria-selected="true" aria-controls="kb-drawer-body" data-tab="positions" onclick="kbSwitchTab('positions')">1. Active Position &amp; Risk Ledger</button>
+                    <button type="button" role="tab" class="kb-tab-btn" id="kb-tab-audit" aria-selected="false" aria-controls="kb-drawer-body" data-tab="audit" onclick="kbSwitchTab('audit')">2. Decision &amp; Execution Audit Log</button>
+                    <button type="button" role="tab" class="kb-tab-btn" id="kb-tab-lab" aria-selected="false" aria-controls="kb-drawer-body" data-tab="lab" onclick="kbSwitchTab('lab')">3. Calibration, Replay &amp; Kronos Knobs</button>
                 </div>
-                <div class="kb-tab-body" id="kb-drawer-body">
+                <div class="kb-tab-body" role="tabpanel" id="kb-drawer-body">
                     <div style="color:#64748b;font-size:12px;">Awaiting bot state...</div>
                 </div>
             </div>
@@ -1059,6 +1079,19 @@
                 <button type="button" class="btn-success" id="btn-toggle-autopilot" onclick="toggleAutopilot()">Auto-Pilot: ON</button>
                 <button type="button" class="btn-secondary" id="bot-scan-btn" onclick="triggerBotScan()">Scan Now</button>
                 <button type="button" class="btn-danger" onclick="flattenAllPositions()">Flatten All</button>
+            </div>
+        </div>
+
+        <!-- Paper Bot Memory, Calibration & Last Cycle Strip -->
+        <div class="info-banner" id="bot-memory-status-strip" data-drag-item="bot-memory-strip" style="padding: 8px 14px; font-family: var(--font-mono); font-size: 11px;">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <span class="badge-regime badge-info" id="bot-calib-badge">CALIBRATION: PRISTINE</span>
+                <span>Risk Budget: <strong id="bot-risk-budget-chip" class="text-cyan">1.5%</strong></span>
+                <span>Max Lev: <strong id="bot-max-lev-chip">5x</strong></span>
+                <span>Memory: <strong id="bot-memory-counts-chip" class="text-pos">0 Open · 0 Closed</strong></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="bot-last-cycle-chip" class="panel-meta-text">Last Cycle: Awaiting scan</span>
             </div>
         </div>
 
@@ -1421,6 +1454,18 @@
             <div class="btn-row">
                 <span class="badge-regime badge-info">Shared Brain &amp; ONNX</span>
                 <span class="badge-regime badge-amber">2.5x Weight on Live Lessons</span>
+            </div>
+        </div>
+
+        <!-- Distributed Guard & Live Cycle Telemetry Strip -->
+        <div class="info-banner" id="live-distributed-guard-strip" data-drag-item="live-guard-strip" style="padding: 8px 14px; font-family: var(--font-mono); font-size: 11px;">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <span class="badge-regime badge-info" id="live-guard-role-badge">INSTANCE: PC · ACTIVE_PRIMARY</span>
+                <span id="live-guard-msg" style="color: var(--text-secondary);">Active Primary Instance</span>
+                <span>Paper Guard: <strong id="live-mutex-paper-chip" class="text-cyan">STANDBY</strong></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="live-last-cycle-chip" class="panel-meta-text">Last Live Scan: Awaiting cycle</span>
             </div>
         </div>
 
@@ -3952,10 +3997,25 @@
                         <option value="LINKUSDT">LINKUSDT</option>
                     </select>
                     <button type="button" class="btn-primary btn-sm" onclick="window.loadBot5Dashboard()">Scan Closed Bars</button>
+                    <button type="button" class="btn-secondary btn-sm" id="bot5-autotrade-btn" onclick="window.toggleBot5AutoTrade()" title="Toggle autonomous BOT-05 paper execution">Auto-Trade: OFF</button>
                     <button type="button" class="btn-danger btn-sm" id="bot5-toggle-btn" onclick="window.toggleBot5Engine()">Pause BOT-05</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="window.resetBot5PaperUI()">Reset $200</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('twin-arena')" title="Compare BOT-05 vs BOT-06 Side-by-Side">Twin Studio ⚖️</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot6')" title="Jump to Sibling Bot 6 (GTX Maker Arbiter)">Compare Bot 6 →</button>
+                </div>
+            </div>
+
+            <!-- Friction, Drawdown & Quarantine Telemetry Strip -->
+            <div class="twin-friction-strip" id="bot5-friction-strip">
+                <div class="twin-friction-items">
+                    <span>W/L: <strong id="bot5-wl-chip" class="text-cyan">0W / 0L</strong></span>
+                    <span>Max DD: <strong id="bot5-dd-chip" class="text-amber">0.00%</strong></span>
+                    <span>Fees: <strong id="bot5-fees-chip">$0.0000</strong></span>
+                    <span>Slippage: <strong id="bot5-slip-chip">$0.0000</strong></span>
+                    <span>Funding: <strong id="bot5-fund-chip">$0.0000</strong></span>
+                </div>
+                <div class="twin-friction-items">
+                    <span class="twin-chip" id="bot5-last-scan-chip">Last Scan: --</span>
                 </div>
             </div>
 
@@ -4018,6 +4078,18 @@
                             <div class="twin-panel-title">2-Stage Ratchet vs. Unratcheted Round-Trip Bleed (D3 Attribution)</div>
                             <div class="twin-panel-sub">Cyan: BOT-05 w/ Live Ratchet · Red: Old Unratcheted Live Behavior · Dashed: Buy &amp; Hold</div>
                         </div>
+                        <div class="twin-bt-toolbar">
+                            <label for="bot5-bt-eq" class="field-label-compact" style="margin:0;">Eq $</label>
+                            <input type="number" id="bot5-bt-eq" class="twin-bt-eq-input" value="200" min="25" max="100000" step="50" aria-label="BOT-05 backtest initial equity">
+                            <button type="button" id="bot5-bt-run-btn" class="btn-primary btn-sm" onclick="window.runBot5BacktestUI()" title="POST /api/bot5/backtest">Run 512h Backtest</button>
+                        </div>
+                    </div>
+                    <div class="twin-bt-summary" id="bot5-bt-summary">
+                        <span class="twin-bt-pill">Bars: <strong id="bot5-bt-bars">512</strong></span>
+                        <span class="twin-bt-pill">Trades: <strong id="bot5-bt-trades">0</strong></span>
+                        <span class="twin-bt-pill">PF: <strong id="bot5-bt-pf">0.00x</strong></span>
+                        <span class="twin-bt-pill">MaxDD: <strong id="bot5-bt-dd">0.00%</strong></span>
+                        <span class="twin-bt-pill">Friction: <strong id="bot5-bt-friction">$0.00</strong></span>
                     </div>
                     <div id="bot5-d3-curve" class="twin-d3-host"></div>
                     <div class="twin-config-grid">
@@ -4064,7 +4136,7 @@
                 <div id="bot5-gates-grid" class="twin-gates-grid"></div>
             </div>
 
-            <!-- Tier-1 Scanner + Open Positions & Live Lessons Split -->
+            <!-- Tier-1 Scanner + Tabbed Execution Workbench & Live Lessons Split -->
             <div class="twin-panel">
                 <div class="twin-panel-hdr">
                     <div class="twin-panel-title">BOT-05 Live Tier-1 Confirmed-Close Trend Scanner</div>
@@ -4093,28 +4165,85 @@
                 </div>
             </div>
 
-            <div class="twin-split-2" data-split-pane="bot5-bottom-split" data-split-default="50">
+            <div class="twin-split-2" data-split-pane="bot5-bottom-split" data-split-default="56">
                 <div class="twin-panel">
-                    <div class="twin-panel-hdr">
-                        <div class="twin-panel-title">BOT-05 Active Runner Positions &amp; Live Ratchet State</div>
+                    <div class="twin-tabs-bar" role="tablist" aria-label="BOT-05 Execution Workbench" data-twin-tablist="bot5">
+                        <button type="button" role="tab" class="twin-tab-btn active" id="bot5-tab-positions" aria-selected="true" aria-controls="bot5-panel-positions" data-twin-tab="bot5:positions" onclick="window.switchBot5Tab('positions')">Active Runners (<span id="bot5-tab-cnt-pos">0</span>)</button>
+                        <button type="button" role="tab" class="twin-tab-btn" id="bot5-tab-closed" aria-selected="false" aria-controls="bot5-panel-closed" data-twin-tab="bot5:closed" onclick="window.switchBot5Tab('closed')">Closed Trades (<span id="bot5-tab-cnt-closed">0</span>)</button>
+                        <button type="button" role="tab" class="twin-tab-btn" id="bot5-tab-audit" aria-selected="false" aria-controls="bot5-panel-audit" data-twin-tab="bot5:audit" onclick="window.switchBot5Tab('audit')">Audit Log (<span id="bot5-tab-cnt-audit">0</span>)</button>
+                        <button type="button" role="tab" class="twin-tab-btn" id="bot5-tab-bt" aria-selected="false" aria-controls="bot5-panel-bt" data-twin-tab="bot5:bt" onclick="window.switchBot5Tab('bt')">512h Backtest (<span id="bot5-tab-cnt-bt">0</span>)</button>
                     </div>
-                    <div class="table-scroll-wrap" data-pannable="x">
-                        <table class="quant-table">
-                            <thead>
-                                <tr>
-                                    <th>Symbol</th>
-                                    <th>Dir</th>
-                                    <th>Entry</th>
-                                    <th>Current SL</th>
-                                    <th>Runner TP</th>
-                                    <th>Ratchet Stage</th>
-                                    <th>MFE / MAE</th>
-                                    <th>Unrealized</th>
-                                    <th>Action</th>
-                                </tr>
-                            </thead>
-                            <tbody id="bot5-positions-tbody"></tbody>
-                        </table>
+                    <div class="twin-tabpanel active" role="tabpanel" id="bot5-panel-positions" aria-labelledby="bot5-tab-positions">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Symbol</th>
+                                        <th>Dir</th>
+                                        <th>Entry</th>
+                                        <th>Current SL</th>
+                                        <th>Runner TP</th>
+                                        <th>Ratchet Stage</th>
+                                        <th>MFE / MAE</th>
+                                        <th>Unrealized</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bot5-positions-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="twin-tabpanel" role="tabpanel" id="bot5-panel-closed" aria-labelledby="bot5-tab-closed">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Closed (UTC)</th>
+                                        <th>Symbol</th>
+                                        <th>Dir</th>
+                                        <th>Entry &rarr; Exit</th>
+                                        <th>Fees</th>
+                                        <th>Net PnL</th>
+                                        <th>Return</th>
+                                        <th>MFE / MAE</th>
+                                        <th>Reason</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bot5-closed-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="twin-tabpanel" role="tabpanel" id="bot5-panel-audit" aria-labelledby="bot5-tab-audit">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Timestamp (UTC)</th>
+                                        <th>Event</th>
+                                        <th>Detail</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bot5-audit-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="twin-tabpanel" role="tabpanel" id="bot5-panel-bt" aria-labelledby="bot5-tab-bt">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Exit Time (UTC)</th>
+                                        <th>Dir</th>
+                                        <th>Entry &rarr; Exit</th>
+                                        <th>R-Mult</th>
+                                        <th>Net PnL</th>
+                                        <th>Bars</th>
+                                        <th>Reason</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bot5-bt-trades-tbody"></tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
 
@@ -4153,10 +4282,25 @@
                         <option value="BNBUSDT">BNBUSDT</option>
                     </select>
                     <button type="button" class="btn-primary btn-sm" onclick="window.loadBot6Dashboard()">Scan Value Pockets</button>
+                    <button type="button" class="btn-secondary btn-sm" id="bot6-autotrade-btn" onclick="window.toggleBot6AutoTrade()" title="Toggle autonomous BOT-06 maker execution">Auto-Trade: OFF</button>
                     <button type="button" class="btn-danger btn-sm" id="bot6-toggle-btn" onclick="window.toggleBot6Engine()">Pause BOT-06</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="window.resetBot6PaperUI()">Reset $200</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('twin-arena')" title="Compare BOT-05 vs BOT-06 Side-by-Side">Twin Studio ⚖️</button>
                     <button type="button" class="btn-secondary btn-sm" onclick="switchAppView('bot5')" title="Jump to Sibling Bot 5 (Confirmed-Close Trend Runner)">← Compare Bot 5</button>
+                </div>
+            </div>
+
+            <!-- Maker Savings, Friction & Watchdog Telemetry Strip -->
+            <div class="twin-friction-strip" id="bot6-friction-strip">
+                <div class="twin-friction-items">
+                    <span>W/L: <strong id="bot6-wl-chip" style="color:#2dd4bf;">0W / 0L</strong></span>
+                    <span>Maker Fills: <strong id="bot6-fills-chip" class="text-pos">0</strong></span>
+                    <span>Expired Limits: <strong id="bot6-exp-chip" class="text-amber">0</strong></span>
+                    <span>Fee Savings: <strong id="bot6-savings-chip" class="text-pos">$0.0000</strong></span>
+                    <span>Fees: <strong id="bot6-fees-chip">$0.0000</strong></span>
+                </div>
+                <div class="twin-friction-items">
+                    <span class="twin-chip" id="bot6-last-scan-chip">Last Scan: --</span>
                 </div>
             </div>
 
@@ -4219,6 +4363,18 @@
                             <div class="twin-panel-title">GTX Post-Only Maker (2bps) vs. Market Taker Chasing (10bps) Curve</div>
                             <div class="twin-panel-sub">Teal: BOT-06 GTX Limit · Red: Market Taker Chasing · Dashed: Buy &amp; Hold</div>
                         </div>
+                        <div class="twin-bt-toolbar">
+                            <label for="bot6-bt-eq" class="field-label-compact" style="margin:0;">Eq $</label>
+                            <input type="number" id="bot6-bt-eq" class="twin-bt-eq-input" value="200" min="25" max="100000" step="50" aria-label="BOT-06 backtest initial equity">
+                            <button type="button" id="bot6-bt-run-btn" class="btn-primary btn-sm" onclick="window.runBot6BacktestUI()" title="POST /api/bot6/backtest">Run 512h Backtest</button>
+                        </div>
+                    </div>
+                    <div class="twin-bt-summary" id="bot6-bt-summary">
+                        <span class="twin-bt-pill">Fill Rate: <strong id="bot6-bt-fill">0.0%</strong></span>
+                        <span class="twin-bt-pill">Trades: <strong id="bot6-bt-trades">0</strong></span>
+                        <span class="twin-bt-pill">PF: <strong id="bot6-bt-pf">0.00x</strong></span>
+                        <span class="twin-bt-pill">MaxDD: <strong id="bot6-bt-dd">0.00%</strong></span>
+                        <span class="twin-bt-pill">Fee Saved: <strong id="bot6-bt-saved" class="text-pos">$0.00</strong></span>
                     </div>
                     <div id="bot6-d3-curve" class="twin-d3-host"></div>
                     <div class="twin-config-grid">
@@ -4294,28 +4450,85 @@
                 </div>
             </div>
 
-            <div class="twin-split-2" data-split-pane="bot6-bottom-split" data-split-default="50">
+            <div class="twin-split-2" data-split-pane="bot6-bottom-split" data-split-default="56">
                 <div class="twin-panel">
-                    <div class="twin-panel-hdr">
-                        <div class="twin-panel-title">BOT-06 Resting GTX Limit Queue &amp; Active Maker Positions</div>
+                    <div class="twin-tabs-bar" role="tablist" aria-label="BOT-06 Execution Workbench" data-twin-tablist="bot6">
+                        <button type="button" role="tab" class="twin-tab-btn active" id="bot6-tab-positions" aria-selected="true" aria-controls="bot6-panel-positions" data-twin-tab="bot6:positions" onclick="window.switchBot6Tab('positions')">Resting &amp; Open (<span id="bot6-tab-cnt-pos">0</span>)</button>
+                        <button type="button" role="tab" class="twin-tab-btn" id="bot6-tab-closed" aria-selected="false" aria-controls="bot6-panel-closed" data-twin-tab="bot6:closed" onclick="window.switchBot6Tab('closed')">Closed Trades (<span id="bot6-tab-cnt-closed">0</span>)</button>
+                        <button type="button" role="tab" class="twin-tab-btn" id="bot6-tab-audit" aria-selected="false" aria-controls="bot6-panel-audit" data-twin-tab="bot6:audit" onclick="window.switchBot6Tab('audit')">Audit Log (<span id="bot6-tab-cnt-audit">0</span>)</button>
+                        <button type="button" role="tab" class="twin-tab-btn" id="bot6-tab-bt" aria-selected="false" aria-controls="bot6-panel-bt" data-twin-tab="bot6:bt" onclick="window.switchBot6Tab('bt')">512h Backtest (<span id="bot6-tab-cnt-bt">0</span>)</button>
                     </div>
-                    <div class="table-scroll-wrap" data-pannable="x">
-                        <table class="quant-table">
-                            <thead>
-                                <tr>
-                                    <th>Symbol</th>
-                                    <th>Queue Status</th>
-                                    <th>Dir</th>
-                                    <th>GTX Limit</th>
-                                    <th>Stop Loss</th>
-                                    <th>Maker TP</th>
-                                    <th>Mark</th>
-                                    <th>Unrealized</th>
-                                    <th>Action</th>
-                                </tr>
-                            </thead>
-                            <tbody id="bot6-positions-tbody"></tbody>
-                        </table>
+                    <div class="twin-tabpanel active" role="tabpanel" id="bot6-panel-positions" aria-labelledby="bot6-tab-positions">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Symbol</th>
+                                        <th>Queue Status</th>
+                                        <th>Dir</th>
+                                        <th>GTX Limit</th>
+                                        <th>Stop Loss</th>
+                                        <th>Maker TP</th>
+                                        <th>Mark</th>
+                                        <th>Unrealized</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bot6-positions-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="twin-tabpanel" role="tabpanel" id="bot6-panel-closed" aria-labelledby="bot6-tab-closed">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Closed (UTC)</th>
+                                        <th>Symbol</th>
+                                        <th>Dir</th>
+                                        <th>Entry &rarr; Exit</th>
+                                        <th>Fees</th>
+                                        <th>Net PnL</th>
+                                        <th>Return</th>
+                                        <th>MFE / MAE</th>
+                                        <th>Reason</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bot6-closed-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="twin-tabpanel" role="tabpanel" id="bot6-panel-audit" aria-labelledby="bot6-tab-audit">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Timestamp (UTC)</th>
+                                        <th>Event</th>
+                                        <th>Detail</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bot6-audit-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="twin-tabpanel" role="tabpanel" id="bot6-panel-bt" aria-labelledby="bot6-tab-bt">
+                        <div class="table-scroll-wrap table-max-h-340" data-pannable="x">
+                            <table class="quant-table">
+                                <thead>
+                                    <tr>
+                                        <th>Exit Time (UTC)</th>
+                                        <th>Dir</th>
+                                        <th>Entry &rarr; Exit</th>
+                                        <th>R-Mult</th>
+                                        <th>Fee Saved</th>
+                                        <th>Net PnL</th>
+                                        <th>Reason</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bot6-bt-trades-tbody"></tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
 

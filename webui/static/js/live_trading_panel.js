@@ -92,6 +92,33 @@ async function loadLiveDashboard() {
 
         if (cdEl && data.autopilot) cdEl.textContent = `${data.autopilot.next_scan_seconds}s`;
 
+        const guardRoleBadge = document.getElementById('live-guard-role-badge');
+        const guardMsgEl = document.getElementById('live-guard-msg');
+        const mutexPaperChip = document.getElementById('live-mutex-paper-chip');
+        const liveCycleChip = document.getElementById('live-last-cycle-chip');
+        if (data.distributed_guard) {
+            const dg = data.distributed_guard;
+            if (guardRoleBadge) {
+                guardRoleBadge.textContent = `INSTANCE: ${dg.instance_tag || 'PC'} · ${dg.role || 'PRIMARY'}`;
+                guardRoleBadge.className = `badge-regime ${dg.remote_cloud_active ? 'regime-bear' : 'badge-info'}`;
+            }
+            if (guardMsgEl && dg.message) {
+                guardMsgEl.textContent = String(dg.message);
+            }
+        }
+        if (data.mutual_exclusion && mutexPaperChip) {
+            mutexPaperChip.textContent = data.mutual_exclusion.paper_trading_paused ? 'PAUSED (MUTEX)' : 'ACTIVE';
+            mutexPaperChip.className = data.mutual_exclusion.paper_trading_paused ? 'text-amber' : 'text-pos';
+        }
+        if (liveCycleChip) {
+            if (data.last_cycle && data.last_cycle.timestamp) {
+                const ts = String(data.last_cycle.timestamp).replace('T', ' ').slice(0, 19);
+                liveCycleChip.textContent = `Last Live Scan: ${ts} UTC · ${data.last_cycle.evaluated_count ?? 0} eval / ${data.last_cycle.dispatched_count ?? 0} disp`;
+            } else if (data.autopilot && data.autopilot.last_scan_utc) {
+                liveCycleChip.textContent = `Last Live Scan: ${String(data.autopilot.last_scan_utc).replace('T', ' ').slice(0, 19)} UTC`;
+            }
+        }
+
         if (data.trade_quota) {
             const q = data.trade_quota;
             const cap = Number(q.trade_cap || 50);
@@ -200,7 +227,7 @@ async function loadLiveDashboard() {
                 if (positions.length === 0) {
                     posTbody.innerHTML = `
                         <tr>
-                            <td colspan="11" style="text-align: center; color: var(--text-muted); padding: 30px;">
+                            <td colspan="12" style="text-align: center; color: var(--text-muted); padding: 30px;">
                                 No active real live positions on Binance Futures. Real positions will appear here when filled.
                             </td>
                         </tr>

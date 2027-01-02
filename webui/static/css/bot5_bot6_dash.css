@@ -300,3 +300,125 @@
   gap: 10px;
   padding: 12px 14px;
 }
+
+.twin-bt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.twin-bt-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  background: rgba(10, 15, 26, 0.85);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.55);
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.twin-bt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(51, 65, 85, 0.72);
+  color: #cbd5e1;
+}
+
+.twin-bt-pill strong {
+  color: #f8fafc;
+}
+
+.twin-friction-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: rgba(11, 16, 28, 0.92);
+  border: 1px solid rgba(51, 65, 85, 0.65);
+  border-radius: 9px;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.twin-friction-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.twin-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 0 10px;
+  background: rgba(15, 23, 42, 0.82);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+}
+
+.twin-tab-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: #94a3b8;
+  padding: 9px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.twin-tab-btn:hover {
+  color: #e2e8f0;
+  background: rgba(30, 41, 59, 0.45);
+}
+
+.twin-tab-btn:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: -2px;
+}
+
+.twin-tab-btn.active {
+  color: #22d3ee;
+  border-bottom-color: #22d3ee;
+  background: rgba(34, 211, 238, 0.09);
+}
+
+.twin-root.twin-bot6 .twin-tab-btn.active {
+  color: #2dd4bf;
+  border-bottom-color: #2dd4bf;
+  background: rgba(45, 212, 191, 0.09);
+}
+
+.twin-tabpanel {
+  display: none;
+}
+
+.twin-tabpanel.active {
+  display: block;
+}
+
+.twin-bt-eq-input {
+  width: 72px;
+  background: #090e1a;
+  color: #f8fafc;
+  border: 1px solid rgba(71, 85, 105, 0.75);
+  border-radius: 5px;
+  padding: 4px 7px;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
+  font-size: 11px;
+}
+

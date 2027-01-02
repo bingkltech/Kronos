@@ -416,10 +416,23 @@
       toggleBtn.textContent = cfg.enabled ? 'Pause BOT-05' : 'Activate BOT-05';
       toggleBtn.className = cfg.enabled ? 'btn-danger btn-sm' : 'btn-primary btn-sm';
     }
+    const autoBtn = document.getElementById('bot5-autotrade-btn');
+    if (autoBtn) {
+      autoBtn.textContent = cfg.auto_trade ? 'Auto-Trade: ON' : 'Auto-Trade: OFF';
+      autoBtn.className = cfg.auto_trade ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+    }
+
+    // Friction, W/L & Scan Strip
+    setText('bot5-wl-chip', `${acct.wins ?? 0}W / ${acct.losses ?? 0}L (${acct.win_rate_pct ?? 0}%)`);
+    setText('bot5-dd-chip', `${acct.drawdown_pct ?? 0}%`);
+    setText('bot5-fees-chip', `$${acct.total_fees_usd ?? '0.0000'}`);
+    setText('bot5-slip-chip', `$${acct.total_slippage_usd ?? '0.0000'}`);
+    setText('bot5-fund-chip', `$${acct.total_funding_usd ?? '0.0000'}`);
+    setText('bot5-last-scan-chip', `Last Scan: ${acct.last_scan_utc ? String(acct.last_scan_utc).replace('T', ' ').slice(0, 19) + ' UTC' : 'Live Sync'}`);
 
     // 5 KPI Cards
     setText('bot5-kpi-eq', `$${acct.equity_usd || '200.00'}`);
-    setText('bot5-kpi-eq-sub', `Net ${fmtUsd(acct.realized_pnl_usd, true)} (${acct.return_pct >= 0 ? '+' : ''}${acct.return_pct ?? 0}%)`);
+    setText('bot5-kpi-eq-sub', `Net ${fmtUsd(acct.realized_pnl_usd, true)} (${Number(acct.return_pct ?? 0) >= 0 ? '+' : ''}${acct.return_pct ?? 0}%)`);
     setText('bot5-kpi-live-wr', `${fnd.win_rate_pct ?? 0}% WR (${fnd.profit_factor ?? 0}x PF)`);
     setText('bot5-kpi-live-sub', `293-Trade Live Cohort (1h–10h): ${fmtUsd(fnd.net_pnl_usd, true)} across ${fnd.trades ?? 0} live trades`);
     setText('bot5-kpi-bt', `${fmtUsd(bt.net_pnl_usd, true)} (${bt.win_rate_pct ?? 0}% WR)`);
@@ -428,6 +441,13 @@
     setText('bot5-kpi-ratchet-sub', `0.85R -> +${cfg.be_fee_buffer_pct}% BE · 1.30R -> 1.0x ATR Trail`);
     setText('bot5-kpi-guard', `${cfg.sl_cooldown_minutes}m SL / Closed-Bar`);
     setText('bot5-kpi-guard-sub', `Drops unclosed 1h wick · Top-25 Anti-Knife Veto ON`);
+
+    // Backtest Summary Pills
+    setText('bot5-bt-bars', String(bt.bars_analyzed ?? 512));
+    setText('bot5-bt-trades', `${bt.trades_count ?? 0} (${bt.wins ?? 0}W/${bt.losses ?? 0}L)`);
+    setText('bot5-bt-pf', `${bt.profit_factor ?? 0}x`);
+    setText('bot5-bt-dd', `${bt.max_drawdown_pct ?? 0}%`);
+    setText('bot5-bt-friction', `$${bt.fees_and_friction_usd ?? '0.00'}`);
 
     // Primary Candlestick Chart + Bracket Strip
     renderLightweightCandleChart('bot5-candle-chart', chart, { upColor: '#22d3ee', showTrail: true });
@@ -492,10 +512,19 @@
         .join('');
     }
 
-    // Open Positions & Closed Trades Table
+    // Open Positions, Closed Trades, Audit Log & Backtest Trades Workbench
+    const open = Array.isArray(s.open_positions) ? s.open_positions : [];
+    const closed = Array.isArray(s.closed_trades) ? s.closed_trades : [];
+    const audits = Array.isArray(s.audit_log) ? s.audit_log : [];
+    const btTrades = Array.isArray(bt.trades) ? bt.trades : [];
+
+    setText('bot5-tab-cnt-pos', String(open.length));
+    setText('bot5-tab-cnt-closed', String(closed.length));
+    setText('bot5-tab-cnt-audit', String(audits.length));
+    setText('bot5-tab-cnt-bt', String(btTrades.length));
+
     const posTbody = document.getElementById('bot5-positions-tbody');
     if (posTbody) {
-      const open = s.open_positions || [];
       if (!open.length) {
         posTbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No open BOT-05 positions. Monitoring confirmed 1h trend continuations.</td></tr>';
       } else {
@@ -513,6 +542,69 @@
               <td><button type="button" class="btn-danger btn-sm" onclick="window.closeBot5PosUI('${esc(p.position_id)}')">Flatten</button></td>
             </tr>`
           )
+          .join('');
+      }
+    }
+
+    const closedTbody = document.getElementById('bot5-closed-tbody');
+    if (closedTbody) {
+      if (!closed.length) {
+        closedTbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No closed BOT-05 trades yet.</td></tr>';
+      } else {
+        closedTbody.innerHTML = closed
+          .map((tRow) => {
+            const isPos = !String(tRow.net_pnl_usd || '0').startsWith('-');
+            return `<tr>
+              <td class="mono" style="white-space:nowrap;">${esc(String(tRow.closed_at_utc || '--').replace('T', ' ').slice(0, 19))}</td>
+              <td><strong>${esc(tRow.symbol)}</strong></td>
+              <td><span class="badge-regime ${tRow.direction === 'LONG' ? 'regime-bull' : 'regime-bear'}">${esc(tRow.direction)}</span></td>
+              <td class="mono">$${esc(tRow.entry_price)} &rarr; $${esc(tRow.exit_price)}</td>
+              <td class="mono text-muted">-$${esc(tRow.fee_usd || '0.00')}</td>
+              <td class="mono ${isPos ? 'text-pos' : 'text-neg'}">${isPos ? '+' : ''}$${esc(tRow.net_pnl_usd)}</td>
+              <td class="mono ${isPos ? 'text-pos' : 'text-neg'}">${esc(tRow.return_pct)}%</td>
+              <td class="mono">+${esc(tRow.mfe_pct)}% / -${esc(tRow.mae_pct)}%</td>
+              <td style="font-size:11px;">${esc(tRow.exit_reason)}</td>
+            </tr>`;
+          })
+          .join('');
+      }
+    }
+
+    const auditTbody = document.getElementById('bot5-audit-tbody');
+    if (auditTbody) {
+      if (!audits.length) {
+        auditTbody.innerHTML = '<tr><td colspan="3" class="empty-cell">No BOT-05 audit log events yet.</td></tr>';
+      } else {
+        auditTbody.innerHTML = audits
+          .map(
+            (a) => `<tr>
+              <td class="mono" style="white-space:nowrap;">${esc(String(a.ts_utc || '--').replace('T', ' ').slice(0, 19))}</td>
+              <td><span class="twin-chip">${esc(a.event)}</span></td>
+              <td style="font-size:11.5px;">${esc(a.detail)}</td>
+            </tr>`
+          )
+          .join('');
+      }
+    }
+
+    const btTbody = document.getElementById('bot5-bt-trades-tbody');
+    if (btTbody) {
+      if (!btTrades.length) {
+        btTbody.innerHTML = '<tr><td colspan="7" class="empty-cell">No simulated trades in this 512h window.</td></tr>';
+      } else {
+        btTbody.innerHTML = btTrades
+          .map((tr) => {
+            const isPos = !String(tr.net_pnl_usd ?? '0').startsWith('-');
+            return `<tr>
+              <td class="mono" style="white-space:nowrap;">${esc(String(tr.exit_time || '--').replace('T', ' ').slice(0, 16))}</td>
+              <td><span class="badge-regime ${tr.direction === 'LONG' ? 'regime-bull' : 'regime-bear'}">${esc(tr.direction)}</span></td>
+              <td class="mono">${esc(tr.entry_price)} &rarr; ${esc(tr.exit_price)}</td>
+              <td class="mono">${esc(tr.r_multiple)}R</td>
+              <td class="mono ${isPos ? 'text-pos' : 'text-neg'}">${isPos ? '+' : ''}$${esc(tr.net_pnl_usd)}</td>
+              <td class="mono">${esc(tr.bars_held)}h</td>
+              <td style="font-size:11px;">${esc(tr.exit_reason)}</td>
+            </tr>`;
+          })
           .join('');
       }
     }
@@ -601,10 +693,23 @@
       toggleBtn.textContent = cfg.enabled ? 'Pause BOT-06' : 'Activate BOT-06';
       toggleBtn.className = cfg.enabled ? 'btn-danger btn-sm' : 'btn-primary btn-sm';
     }
+    const autoBtn = document.getElementById('bot6-autotrade-btn');
+    if (autoBtn) {
+      autoBtn.textContent = cfg.auto_trade ? 'Auto-Trade: ON' : 'Auto-Trade: OFF';
+      autoBtn.className = cfg.auto_trade ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+    }
+
+    // Maker Savings, Friction & Watchdog Strip
+    setText('bot6-wl-chip', `${acct.wins ?? 0}W / ${acct.losses ?? 0}L (${acct.win_rate_pct ?? 0}%)`);
+    setText('bot6-fills-chip', String(acct.maker_fills_count ?? 0));
+    setText('bot6-exp-chip', String(acct.expired_unfilled_limits_count ?? 0));
+    setText('bot6-savings-chip', `$${acct.maker_fee_savings_usd ?? '0.0000'}`);
+    setText('bot6-fees-chip', `$${acct.total_fees_usd ?? '0.0000'}`);
+    setText('bot6-last-scan-chip', `Last Scan: ${acct.last_scan_utc ? String(acct.last_scan_utc).replace('T', ' ').slice(0, 19) + ' UTC' : 'Live Sync'}`);
 
     // 5 KPI Cards
     setText('bot6-kpi-eq', `$${acct.equity_usd || '200.00'}`);
-    setText('bot6-kpi-eq-sub', `Net ${fmtUsd(acct.realized_pnl_usd, true)} · Saved $${Number(acct.maker_fee_savings_usd || 0).toFixed(2)} fees`);
+    setText('bot6-kpi-eq-sub', `Net ${fmtUsd(acct.realized_pnl_usd, true)} · Saved $${acct.maker_fee_savings_usd ?? '0.00'} fees`);
     setText('bot6-kpi-live-wr', `${fnd.win_rate_pct ?? 0}% WR (${fnd.profit_factor ?? 0}x PF)`);
     setText('bot6-kpi-live-sub', `293-Trade Maker Cohort: ${fmtUsd(fnd.net_pnl_usd, true)} (+$${fnd.maker_fee_savings_usd ?? 0} fee saved)`);
     setText('bot6-kpi-bt', `${fmtUsd(bt.net_pnl_usd, true)} (${bt.win_rate_pct ?? 0}% WR)`);
@@ -613,6 +718,13 @@
     setText('bot6-kpi-fee-sub', `4 bps RT vs 10 bps Taker (-60% exchange fee cut)`);
     setText('bot6-kpi-watchdog', `${cfg.limit_cancel_timeout_minutes}m Auto-Cancel`);
     setText('bot6-kpi-watchdog-sub', `${(acct.expired_unfilled_limits_count ?? 0) + (bt.unfilled_expired_limits ?? 0)} stale limits canceled ($0 fee)`);
+
+    // Backtest Summary Pills
+    setText('bot6-bt-fill', `${bt.maker_fill_rate_pct ?? 0}%`);
+    setText('bot6-bt-trades', `${bt.trades_count ?? 0} (${bt.wins ?? 0}W/${bt.losses ?? 0}L)`);
+    setText('bot6-bt-pf', `${bt.profit_factor ?? 0}x`);
+    setText('bot6-bt-dd', `${bt.max_drawdown_pct ?? 0}%`);
+    setText('bot6-bt-saved', `$${bt.maker_fee_savings_usd ?? '0.00'}`);
 
     // Primary Candlestick Chart + Passive Limit Bracket Strip
     renderLightweightCandleChart('bot6-candle-chart', chart, { upColor: '#2dd4bf', showTrail: false });
@@ -677,10 +789,19 @@
         .join('');
     }
 
-    // Resting Limits & Active Maker Positions Table
+    // Resting Limits, Active Maker Positions, Closed Trades, Audit Log & Backtest Trades Workbench
+    const open = Array.isArray(s.open_positions) ? s.open_positions : [];
+    const closed = Array.isArray(s.closed_trades) ? s.closed_trades : [];
+    const audits = Array.isArray(s.audit_log) ? s.audit_log : [];
+    const btTrades = Array.isArray(bt.trades) ? bt.trades : [];
+
+    setText('bot6-tab-cnt-pos', String(open.length));
+    setText('bot6-tab-cnt-closed', String(closed.length));
+    setText('bot6-tab-cnt-audit', String(audits.length));
+    setText('bot6-tab-cnt-bt', String(btTrades.length));
+
     const posTbody = document.getElementById('bot6-positions-tbody');
     if (posTbody) {
-      const open = s.open_positions || [];
       if (!open.length) {
         posTbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No resting GTX limits or open Maker positions in BOT-06.</td></tr>';
       } else {
@@ -702,6 +823,69 @@
               <td class="mono">${fmtPrice(p.last_mark_price)}</td>
               <td class="mono ${Number(p.unrealized_pnl_usd) >= 0 ? 'text-pos' : 'text-neg'}">${isResting ? '$0.00 (Queue)' : fmtUsd(p.unrealized_pnl_usd, true)}</td>
               <td><button type="button" class="btn-danger btn-sm" onclick="window.closeBot6PosUI('${esc(p.position_id)}')">${isResting ? 'Cancel GTX' : 'Flatten'}</button></td>
+            </tr>`;
+          })
+          .join('');
+      }
+    }
+
+    const closedTbody = document.getElementById('bot6-closed-tbody');
+    if (closedTbody) {
+      if (!closed.length) {
+        closedTbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No closed BOT-06 trades yet.</td></tr>';
+      } else {
+        closedTbody.innerHTML = closed
+          .map((tRow) => {
+            const isPos = !String(tRow.net_pnl_usd || '0').startsWith('-');
+            return `<tr>
+              <td class="mono" style="white-space:nowrap;">${esc(String(tRow.closed_at_utc || '--').replace('T', ' ').slice(0, 19))}</td>
+              <td><strong>${esc(tRow.symbol)}</strong></td>
+              <td><span class="badge-regime ${tRow.direction === 'LONG' ? 'regime-bull' : 'regime-bear'}">${esc(tRow.direction)}</span></td>
+              <td class="mono">$${esc(tRow.entry_price)} &rarr; $${esc(tRow.exit_price)}</td>
+              <td class="mono text-muted">-$${esc(tRow.fee_usd || '0.00')}</td>
+              <td class="mono ${isPos ? 'text-pos' : 'text-neg'}">${isPos ? '+' : ''}$${esc(tRow.net_pnl_usd)}</td>
+              <td class="mono ${isPos ? 'text-pos' : 'text-neg'}">${esc(tRow.return_pct)}%</td>
+              <td class="mono">+${esc(tRow.mfe_pct)}% / -${esc(tRow.mae_pct)}%</td>
+              <td style="font-size:11px;">${esc(tRow.exit_reason)}</td>
+            </tr>`;
+          })
+          .join('');
+      }
+    }
+
+    const auditTbody = document.getElementById('bot6-audit-tbody');
+    if (auditTbody) {
+      if (!audits.length) {
+        auditTbody.innerHTML = '<tr><td colspan="3" class="empty-cell">No BOT-06 audit log events yet.</td></tr>';
+      } else {
+        auditTbody.innerHTML = audits
+          .map(
+            (a) => `<tr>
+              <td class="mono" style="white-space:nowrap;">${esc(String(a.ts_utc || '--').replace('T', ' ').slice(0, 19))}</td>
+              <td><span class="twin-chip">${esc(a.event)}</span></td>
+              <td style="font-size:11.5px;">${esc(a.detail)}</td>
+            </tr>`
+          )
+          .join('');
+      }
+    }
+
+    const btTbody = document.getElementById('bot6-bt-trades-tbody');
+    if (btTbody) {
+      if (!btTrades.length) {
+        btTbody.innerHTML = '<tr><td colspan="7" class="empty-cell">No simulated maker trades in this 512h window.</td></tr>';
+      } else {
+        btTbody.innerHTML = btTrades
+          .map((tr) => {
+            const isPos = !String(tr.net_pnl_usd ?? '0').startsWith('-');
+            return `<tr>
+              <td class="mono" style="white-space:nowrap;">${esc(String(tr.exit_time || '--').replace('T', ' ').slice(0, 16))}</td>
+              <td><span class="badge-regime ${tr.direction === 'LONG' ? 'regime-bull' : 'regime-bear'}">${esc(tr.direction)}</span></td>
+              <td class="mono">${esc(tr.entry_price)} &rarr; ${esc(tr.exit_price)}</td>
+              <td class="mono">${esc(tr.r_multiple)}R</td>
+              <td class="mono text-pos">+$${esc(tr.fee_saved_usd ?? '0.000')}</td>
+              <td class="mono ${isPos ? 'text-pos' : 'text-neg'}">${isPos ? '+' : ''}$${esc(tr.net_pnl_usd)}</td>
+              <td style="font-size:11px;">${esc(tr.exit_reason)}</td>
             </tr>`;
           })
           .join('');
@@ -936,4 +1120,147 @@
       notify(`BOT-06 fast scan failed: ${err.message}`, 'error');
     }
   };
+
+  const TWIN_TAB_PREFS_KEY = 'kronos_twin_tabs_v1';
+
+  function switchTwinTab(botKey, tabName, persist = true) {
+    const valid = ['positions', 'closed', 'audit', 'bt'];
+    const tab = valid.includes(tabName) ? tabName : 'positions';
+    valid.forEach((t) => {
+      const btn = document.getElementById(`${botKey}-tab-${t}`);
+      const panel = document.getElementById(`${botKey}-panel-${t}`);
+      const isAct = t === tab;
+      if (btn) {
+        btn.classList.toggle('active', isAct);
+        btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        btn.setAttribute('tabindex', isAct ? '0' : '-1');
+      }
+      if (panel) {
+        panel.classList.toggle('active', isAct);
+      }
+    });
+    if (persist) {
+      try {
+        const raw = localStorage.getItem(TWIN_TAB_PREFS_KEY);
+        const prefs = raw ? JSON.parse(raw) : {};
+        prefs[botKey] = tab;
+        localStorage.setItem(TWIN_TAB_PREFS_KEY, JSON.stringify(prefs));
+      } catch (_) {}
+    }
+  }
+
+  window.switchBot5Tab = function (tabName) {
+    switchTwinTab('bot5', tabName, true);
+  };
+  window.switchBot6Tab = function (tabName) {
+    switchTwinTab('bot6', tabName, true);
+  };
+
+  window.toggleBot5AutoTrade = async function () {
+    const autoTrade = !(b5.snapshot && b5.snapshot.config && b5.snapshot.config.auto_trade);
+    try {
+      const resp = await axios.post('/api/bot5/config', { auto_trade: autoTrade });
+      if (resp.data && resp.data.success) {
+        notify(`BOT-05 Auto-Trade ${autoTrade ? 'ENABLED' : 'PAUSED'}`, 'success');
+        loadBot5Dashboard();
+      }
+    } catch (err) {
+      notify(`BOT-05 Auto-Trade toggle failed: ${err.message}`, 'error');
+    }
+  };
+
+  window.toggleBot6AutoTrade = async function () {
+    const autoTrade = !(b6.snapshot && b6.snapshot.config && b6.snapshot.config.auto_trade);
+    try {
+      const resp = await axios.post('/api/bot6/config', { auto_trade: autoTrade });
+      if (resp.data && resp.data.success) {
+        notify(`BOT-06 Auto-Trade ${autoTrade ? 'ENABLED' : 'PAUSED'}`, 'success');
+        loadBot6Dashboard();
+      }
+    } catch (err) {
+      notify(`BOT-06 Auto-Trade toggle failed: ${err.message}`, 'error');
+    }
+  };
+
+  window.runBot5BacktestUI = async function () {
+    const btn = document.getElementById('bot5-bt-run-btn');
+    const eqInput = document.getElementById('bot5-bt-eq');
+    const initialEquity = Math.max(25, Number((eqInput && eqInput.value) || 200));
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Running 512h...';
+    }
+    try {
+      const resp = await axios.post('/api/bot5/backtest', { symbol: b5.symbol, initial_equity: initialEquity }, { timeout: 20000 });
+      if (resp.data && resp.data.success && resp.data.backtest) {
+        if (!b5.snapshot) b5.snapshot = {};
+        b5.snapshot.backtest = resp.data.backtest;
+        renderBot5(b5.snapshot);
+        notify(`BOT-05 512h backtest (${b5.symbol} @ $${initialEquity}): ${resp.data.backtest.trades_count} trades, PF ${resp.data.backtest.profit_factor}x`, 'success');
+      }
+    } catch (err) {
+      notify(`BOT-05 backtest failed: ${err.message}`, 'error');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Run 512h Backtest';
+      }
+    }
+  };
+
+  window.runBot6BacktestUI = async function () {
+    const btn = document.getElementById('bot6-bt-run-btn');
+    const eqInput = document.getElementById('bot6-bt-eq');
+    const initialEquity = Math.max(25, Number((eqInput && eqInput.value) || 200));
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Running 512h...';
+    }
+    try {
+      const resp = await axios.post('/api/bot6/backtest', { symbol: b6.symbol, initial_equity: initialEquity }, { timeout: 20000 });
+      if (resp.data && resp.data.success && resp.data.backtest) {
+        if (!b6.snapshot) b6.snapshot = {};
+        b6.snapshot.backtest = resp.data.backtest;
+        renderBot6(b6.snapshot);
+        notify(`BOT-06 512h backtest (${b6.symbol} @ $${initialEquity}): ${resp.data.backtest.trades_count} fills, Fill Rate ${resp.data.backtest.maker_fill_rate_pct}%`, 'success');
+      }
+    } catch (err) {
+      notify(`BOT-06 backtest failed: ${err.message}`, 'error');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Run 512h Backtest';
+      }
+    }
+  };
+
+  function initTwinTablists() {
+    try {
+      const raw = localStorage.getItem(TWIN_TAB_PREFS_KEY);
+      const prefs = raw ? JSON.parse(raw) : {};
+      if (prefs.bot5) switchTwinTab('bot5', prefs.bot5, false);
+      if (prefs.bot6) switchTwinTab('bot6', prefs.bot6, false);
+    } catch (_) {}
+
+    document.querySelectorAll('[data-twin-tablist]').forEach((bar) => {
+      if (bar.dataset.kbTabsBound === 'true') return;
+      bar.dataset.kbTabsBound = 'true';
+      bar.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        const tabs = Array.from(bar.querySelectorAll('[role="tab"]'));
+        const curIdx = tabs.indexOf(document.activeElement);
+        if (curIdx < 0) return;
+        e.preventDefault();
+        const nextIdx = e.key === 'ArrowRight' ? (curIdx + 1) % tabs.length : (curIdx - 1 + tabs.length) % tabs.length;
+        tabs[nextIdx].focus();
+        tabs[nextIdx].click();
+      });
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initTwinTablists);
+  } else {
+    initTwinTablists();
+  }
 })();
